@@ -9,7 +9,7 @@
 | ⏳ | 선택 모듈로 미룸 (M10) |
 | ❌ | 구현하지 않음 — 사유 기재 |
 
-원본 위치는 `keepassxc/` 또는 `ha-webauthn-mfa/` 기준 경로다. 구현이 끝나면 이 표의 해당 줄에 테스트 파일 경로를 덧붙인다.
+원본 위치는 `keepassxc/`, `ha-webauthn-mfa/` 또는 `keepassxc-browser/keepassxc-browser/`(G-2) 기준 경로다. 구현이 끝나면 이 표의 해당 줄에 테스트 파일 경로를 덧붙인다.
 
 ---
 
@@ -174,23 +174,42 @@
 
 ### G-2. 확장프로그램 쪽 기능 (KeePassXC-Browser)
 
-확장프로그램 소스는 로컬에 없다. 아래는 `docs/topics/BrowserIntegration.adoc` 기준이며, M0에서 소스를 받아 이 표를 보강한다.
+참고 사본: `keepassxc-browser/`(1.10.4.1, 커밋 `f1e156b`, 2026-11-27, GPL-3.0). 아래 원본 위치는 그 안의 `keepassxc-browser/` 폴더 기준이다. 설정 이름은 `background/page.js`의 `defaultSettings`, 관리자 정책 스키마는 `managed_storage.json`에 모두 있다. 코드를 옮길 때는 GPL 출처 표기를 지키고 아이콘·번역은 가져오지 않는다.
 
-| 기능 | 처리 | M | 비고 |
-|---|---|---|---|
-| 아이콘 상태(미연결·미연동·잠김·준비됨)와 일치 개수 배지 | ✅ | M2 | |
-| 팝업에서 계정 선택·입력 | ✅ | M2 | |
-| 연결 다시 시도 | ✅ | M2 | |
-| 사용자명 필드 아이콘·드롭다운 | ✅ | M4 | 확장 출처 iframe |
-| 비밀번호 필드에서 생성기 열기 | ✅ | M4 | |
-| 저장·갱신 제안 | ✅ | M2, M4 | 수동(M2), 자동 제안(M4) |
-| 사용자 지정 로그인 필드 선택 | ✅ | M4 | |
-| 단축키·컨텍스트 메뉴 | ✅ | M4 | |
-| 페이지 로드 자동 입력, 자동 제출 | ✅ | M4 | 기본 꺼짐 |
-| 사이트별 설정 | ✅ | M4 | |
-| TOTP 필드 입력 | ✅ | M4 | |
-| 패스키 사용, 브라우저 기본 동작으로 넘기기 | ✅ | M8 | |
-| 설정 가져오기·내보내기 | ✅ | M7 | |
+**권한 모델이 다르다.** KeePassXC-Browser는 `<all_urls>` 호스트 권한과 모든 프레임 콘텐츠 스크립트를 처음부터 요구하고 `nativeMessaging`·`cookies`·`tabs`·`webRequest`를 쓴다. 이 프로젝트는 1단계 최소 권한(HA 출처만) + 2단계 선택 권한이다(PLAN §4.8). 참고로 KeePassXC-Browser도 MV3 offscreen 문서를 쓴다(이유 `MATCH_MEDIA`, 색 구성 확인).
+
+| 기능 | 원본 위치 | 처리 | M | 비고 |
+|---|---|---|---|---|
+| 아이콘 상태(미연결·미연동·잠김·준비됨)와 일치 개수 배지 | `background/browserAction.js` | ✅ | M2 | 모노크롬 아이콘(`useMonochromeToolbarIcon`)은 M7 |
+| 팝업에서 계정 선택·입력, 여러 계정 선택 창 | `popups/popup.js`, `popups/popup_login.js` | ✅ | M2 | |
+| 연결 다시 시도, 자동 재연결 | `popups/popup.js`, `autoReconnect` | ✅ | M2 | HA 연결 재시도 |
+| 사용자명 필드 아이콘·드롭다운(자동완성 메뉴) | `content/username-field.js`, `content/credential-autocomplete.js`, `content/icon-handler.js` | ✅ | M4 | 확장 출처 iframe, `showLoginFormIcon`·`autoCompleteUsernames` |
+| 자동완성 정렬·그룹 이름 표시 | `credentialSorting`, `afterFillSorting`, `showGroupNameInAutocomplete` | ✅ | M4 | |
+| 비밀번호 필드에서 생성기 열기 | `content/pwgen.js`, `usePasswordGeneratorIcons` | ✅ | M4 | |
+| 저장·갱신 제안 배너(위치 선택) | `content/banner.js`, `showLoginNotifications`, `bannerPosition` | ✅ | M2, M4 | 수동(M2), 자동 제안(M4) |
+| 저장 시 도메인만 저장, 기본 저장 그룹·매번 묻기 | `saveDomainOnly`, `defaultGroup`, `defaultGroupAlwaysAsk` | ✅ | M2, M4 | 기본 그룹 `HA Secure KeyPass`(§4.4) |
+| 저장 후 파비콘 받기 | `downloadFaviconAfterSave` | 🔁 | M4 | 탭의 파비콘을 넣는다(B 표 파비콘 행) |
+| 사용자 지정 로그인 필드 선택 | `content/custom-fields-banner.js` | ✅ | M4 | |
+| 단축키 | `manifest.json` `commands`(12개), `options/shortcuts.*` | ✅ | M4 | 입력·비밀번호만·TOTP·생성기·저장·필드 다시 감지·필드 지정·강제 다시 가져오기·잠금·다시 열기. `request_autotype` ❌(Auto-Type 없음), `reload_extension` ❌(개발용) |
+| 컨텍스트 메뉴 | `background/init.js`, `background/page.js` | ✅ | M4 | |
+| 페이지 로드 자동 입력, 관련 계정 자동 입력, 자동 제출 | `autoFillSingleEntry`, `autoFillRelevantCredential`, `autoSubmit` | ✅ | M4 | 모두 기본 꺼짐(I10) |
+| 계정 자동 가져오기 | `autoRetrieveCredentials` | 🔁 | M4 | 2단계 권한일 때만 |
+| 2단계 로그인에서 이동 후에도 계정 유지 | `background/page.js` `redirectAllowance`(3) | ✅ | M4 | |
+| SPA·동적 폼 감지 | `content/observer-helper.js`, `useObserver` | ✅ | M4 | |
+| 사전 정의 사이트(필드 감지 예외 목록) | `common/sites.js`, `usePredefinedSites` | ✅ | M4 | 목록을 옮기면 GPL 출처 표기 |
+| 사이트별 설정: 무시(없음·일반·전체·자동 제출·패스키), 사용자명만, 개선된 필드 감지, iframe 허용 | `options/options.js` `sitePreferences`, `common/global.js` `IGNORE_*` | ✅ | M4 | |
+| TOTP 필드 입력·아이콘·자동완성 | `content/totp-field.js`, `content/totp-autocomplete.js`, `showOTPIcon`, `autoFillSingleTotp` | ✅ | M4 | |
+| HTTP 기본 인증(계정 선택 창, 자동 입력·전송) | `background/httpauth.js`, `popups/popup_httpauth.*`, `autoFillAndSend` | ✅ | M4 | 자동 전송 기본 꺼짐 |
+| 패스키 사용, 브라우저 기본 동작으로 넘기기, 기본 패스키 그룹 | `content/passkeys*.js`, `passkeys`, `passkeysFallback`, `defaultPasskeyGroup` | ✅ | M8 | |
+| 기본 비밀번호 관리자로 설정(브라우저 저장 끄기) | `defaultPasswordManager`, `common/global_ui.js`(`privacy.services.passwordSavingEnabled`) | ✅ | M4 | 2단계 선택 권한에 `privacy` 추가 필요 |
+| 가져온 계정 메모리 정리 시간 | `clearCredentialsTimeout`(10초) | 🔁 | M2 | offscreen 엔진의 잠금·정리 타이머 |
+| 알림, 시작 가이드, 문제 해결 가이드 | `showNotifications`, `options/getting_started.*` | ✅ | M2, M7 | 온보딩(2단계 권한 설명 포함) |
+| 테마(시스템·라이트·다크), 컴팩트 모드 | `colorTheme`, `useCompactMode`, `offscreen/` | ✅ | M7 | |
+| 설정 가져오기·내보내기 | `options/options.js` | ✅ | M7 | |
+| 관리자 정책 | `managed_storage.json`(`chrome.storage.managed`) | ⏳ | M10 | J 표와 같음 |
+| 디버그 로그 | `debugLogging` | 🔁 | M2 | 비밀 없는 진단만(I6) |
+| KeePassXC 업데이트 확인 | `checkUpdateKeePassXC` | ❌ | — | HACS·스토어가 담당(J 표) |
+| 연결 방식(네이티브 메시징), NaCl 메시지 암호화 | `background/keepass.js`, `connectionMethod`, `nacl*.js` | ❌ | — | HTTPS API + 금고 종단간 암호화(G-1) |
 
 ## H. 패스키
 

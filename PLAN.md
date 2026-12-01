@@ -3,7 +3,7 @@
 > Home Assistant에 비밀번호 금고를 두고, 크롬 확장프로그램으로 불러와 입력·저장하는 자체 호스팅 비밀번호 관리자.
 >
 > - 작성일: 2026-12-01 · 계획: Fable 5.2 → 구현: Opus 5.5
-> - 참고 코드(로컬 사본): `ha-webauthn-mfa/` (v1.7.2, MIT) · `keepassxc/` (GPL-2/3)
+> - 참고 코드(로컬 사본): `ha-webauthn-mfa/` (v1.7.2, MIT) · `keepassxc/` (GPL-2/3) · `keepassxc-browser/` (1.10.4.1, GPL-3, M0에서 받음)
 > - 기능 대응표: [docs/PARITY.md](docs/PARITY.md) · 세션 부트스트랩: [CLAUDE.md](CLAUDE.md)
 > - 공통 규칙: `../MASTER_PLAN.md` (보안·후원 메타·무료·코드 스타일·다국어)
 
@@ -706,7 +706,7 @@ HA 로그인 패스키 내장(`webauthn_mfa`가 있으면 비활성 + 수리 항
 | `share/demo.kdbx`, `share/demo_readme.md` | 상호 운용 테스트용 금고 |
 | `share/wordlists/eff_large.wordlist` | 패스프레이즈 단어 목록 |
 
-KeePassXC-Browser 확장프로그램 소스(`keepassxreboot/keepassxc-browser`)는 로컬에 없다. 확장 UX를 맞추려면 M0에서 참고용으로 받는다.
+KeePassXC-Browser 확장프로그램 소스(`keepassxreboot/keepassxc-browser`)는 M0에서 `keepassxc-browser/`에 받았다(1.10.4.1, 커밋 `f1e156b`, `.gitignore` 등록). 확장 UX 대응은 [docs/PARITY.md](docs/PARITY.md) G-2 표에 원본 위치와 함께 정리했다.
 
 ### 본인 자산
 

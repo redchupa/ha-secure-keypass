@@ -39,7 +39,7 @@ Home Assistant에 비밀번호 금고(KDBX 4)를 암호문으로 보관하고, �
 - 실제 Home Assistant 주소, 사설 IP, 도메인, 토큰, 비밀번호, 실명, 이메일
 - 실제 금고 파일. 테스트 금고는 합성 데이터만 (`example.com`, `user@example.com`)
 - 확장프로그램 서명 개인키(`.pem`), `.env`
-- 참고 사본 `ha-webauthn-mfa/`, `keepassxc/` (`.gitignore`에 등록됨)
+- 참고 사본 `ha-webauthn-mfa/`, `keepassxc/`, `keepassxc-browser/` (`.gitignore`에 등록됨)
 
 예외로 공개하는 것: 후원 메타(기기 엔트리, README 후원 섹션) — `../MASTER_PLAN.md` 참고.
 
@@ -48,12 +48,15 @@ Home Assistant에 비밀번호 금고(KDBX 4)를 암호문으로 보관하고, �
 | 경로 | 내용 |
 |---|---|
 | `PLAN.md` | 개발 계획서 |
-| `docs/PARITY.md` | KeePassXC · ha-webauthn-mfa 기능 대응표 |
+| `docs/PARITY.md` | KeePassXC · KeePassXC-Browser · ha-webauthn-mfa 기능 대응표 |
+| `docs/spikes/` | M0 기술 검증 결과(S1–S6), 사용자 확인 절차 |
+| `docs/DEVELOPMENT.md` | 개발 환경(WSL/Docker), 스파이크 재실행, hassfest 로컬 실행 |
 | `ha-webauthn-mfa/` | 참고 사본 (MIT). 패널·설정 흐름·저장소·번역·CI 패턴 |
 | `keepassxc/` | 참고 사본 (GPL). 기능 명세(`docs/topics/`)와 알고리즘(`src/browser/`, `src/core/`) |
+| `keepassxc-browser/` | 참고 사본 (GPL, 1.10.4.1). 확장 UX·폼 감지·자동완성·배너·사이트별 설정·단축키(`keepassxc-browser/` 하위) |
 | `../ha_secure_space/` | 본인 통합. 패널 등록, WebSocket 명령, 10개 언어, README 구성 |
 
-M0에서 만들 구조는 `PLAN.md` §5.
+저장소 구조는 `PLAN.md` §5를 따른다. 스파이크 전용 코드는 `spikes/`(개발용 HA 컴포넌트)와 `scripts/spike-*.mjs`에 있고 배포물에 들어가지 않는다.
 
 ## 코드 원칙
 
