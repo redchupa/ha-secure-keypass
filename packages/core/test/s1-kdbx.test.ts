@@ -151,6 +151,20 @@ describe('S1 create, save and open KDBX 4', () => {
     );
   });
 
+  it('reads KDBX 3.1 (AES-KDF), the format keepassxc-cli db-create still writes', async () => {
+    const db = createVault({ name: 'S1 v3', password: TEST_PASSWORD });
+    db.setVersion(3);
+    db.header.keyEncryptionRounds = 1000;
+    addEntry(db, { title: 'Legacy', password: 'kdbx3' });
+    const reopened = await openVault(await saveVault(db), makeCredentials(TEST_PASSWORD));
+    expect(vaultInfo(reopened)).toMatchObject({
+      versionMajor: 3,
+      kdf: 'aes-kdf',
+      kdfIterations: 1000,
+    });
+    expect(fieldText(findEntryByTitle(reopened, 'Legacy')!, 'Password')).toBe('kdbx3');
+  });
+
   it('preserves KeePassXC conventions, custom data, history and tags', async () => {
     const db = createVault({ name: 'S1', password: TEST_PASSWORD, kdf: FAST_KDF });
     db.meta.customData.set('HASKP_SCHEMA', { value: '1' });

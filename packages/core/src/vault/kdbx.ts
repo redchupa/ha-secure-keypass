@@ -92,14 +92,30 @@ function kdfParam(db: Kdbx, key: string): number | undefined {
 
 export function vaultInfo(db: Kdbx): VaultInfo {
   const cipherId = db.header.dataCipherUuid?.toString();
+  const { CipherId, KdfId } = kdbxweb.Consts;
+  const cipher: VaultInfo['cipher'] =
+    cipherId === CipherId.ChaCha20 ? 'chacha20' : cipherId === CipherId.Aes ? 'aes256' : 'unknown';
+
+  // KDBX 3.x has no KDF parameter dictionary: it always uses AES-KDF with
+  // the rounds stored in the header (keepassxc-cli db-create still writes 3.1).
+  if (db.versionMajor < 4) {
+    const info: VaultInfo = {
+      versionMajor: db.versionMajor,
+      versionMinor: db.versionMinor,
+      cipher,
+      kdf: 'aes-kdf',
+    };
+    if (db.header.keyEncryptionRounds !== undefined) {
+      info.kdfIterations = db.header.keyEncryptionRounds;
+    }
+    return info;
+  }
+
   const kdfUuid: unknown = db.header.kdfParameters?.get('$UUID');
   const kdfId =
     kdfUuid instanceof ArrayBuffer || ArrayBuffer.isView(kdfUuid)
       ? new kdbxweb.KdbxUuid(kdfUuid as ArrayBuffer).toString()
       : undefined;
-  const { CipherId, KdfId } = kdbxweb.Consts;
-  const cipher: VaultInfo['cipher'] =
-    cipherId === CipherId.ChaCha20 ? 'chacha20' : cipherId === CipherId.Aes ? 'aes256' : 'unknown';
   const kdf: VaultInfo['kdf'] =
     kdfId === KdfId.Argon2id
       ? 'argon2id'

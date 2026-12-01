@@ -4,7 +4,7 @@
 
 | # | 주제 | 결과 | 남은 사용자 확인 |
 |---|---|---|---|
-| [S1](S1.md) | kdbxweb + hash-wasm Argon2id, KDBX 4, demo.kdbx | 통과 | kdbxweb이 쓴 파일을 KeePassXC로 열기(또는 CI 첫 실행) |
+| [S1](S1.md) | kdbxweb + hash-wasm Argon2id, KDBX 4, demo.kdbx | 통과(양방향, CI 포함) | 없음(선택: KeePassXC GUI로 열어 보기) |
 | [S2](S2.md) | HA 패널 안 샌드박스 단일 파일 프레임 | 통과(29/29) | 실제 크롬에서 다운로드·클립보드·인쇄, 가능하면 HTTPS |
 | [S3](S3.md) | MV3 offscreen 금고 엔진 | 통과 | 실제 크롬에서 워커 유휴 종료 후 상태 유지 |
 | [S4](S4.md) | 확장 → HA OAuth, 갱신, WebSocket | 통과 | 실제 크롬 + 사용자 HA(MFA 포함) 로그인 |
@@ -12,6 +12,8 @@
 | [S6](S6.md) | 동시 편집 병합 | 통과(보완 2건) | — |
 
 실패한 스파이크는 없어서 PLAN §6의 "실패 시" 대체안은 하나도 적용하지 않았다.
+
+CI(GitHub Actions, https://github.com/redchupa/ha-secure-keypass/actions): 첫 푸시에서 hassfest · HACS Action · Python(ruff, pytest) · JavaScript(감사, 린트, 테스트, 빌드, KeePassXC 상호 운용) 모두 통과.
 
 ## 사용자 결정이 필요한 것
 

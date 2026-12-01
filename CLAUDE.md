@@ -11,7 +11,7 @@ Home Assistant에 비밀번호 금고(KDBX 4)를 암호문으로 보관하고, �
 | 날짜 | 상태 |
 |---|---|
 | 2026-12-01 | 계획 완료(`PLAN.md`, `docs/PARITY.md`). 코드 없음. 깃 저장소 아님. **다음: M0** |
-| 2026-12-01 | **M0 완료(로컬 검증)**. 스파이크 S1–S6 모두 통과, 대체안 적용 없음(S6은 kdbxweb 병합 보완 2건을 동기화 엔진에 넣음) — `docs/spikes/`. 모노레포·TS 7·Vite 8·Vitest·ruff·pytest·CI 워크플로·`https://ha.test`/WSL 개발 환경. 빈 통합이 HA 2026.11.3에 로드됨(설정 흐름 → `loaded`), hassfest 0건, pytest 7·vitest 22 통과, `npm audit` 0건. 깃 저장소 초기화·로컬 커밋 완료(`main`, 원격 없음) — CI는 원격 저장소가 없어 미실행. 사용자 확인·결정 대기: 실제 크롬 수동 확인(S2–S5), 최소 HA 버전(A-8), 허용 목록 밖 `@types/chrome`·`@types/node`·`typescript-eslint`, `keepassxc-browser` 참고용 내려받기. **다음: M1** |
+| 2026-12-01 | **M0 완료(로컬 검증)**. 스파이크 S1–S6 모두 통과, 대체안 적용 없음(S6은 kdbxweb 병합 보완 2건을 동기화 엔진에 넣음) — `docs/spikes/`. 모노레포·TS 7·Vite 8·Vitest·ruff·pytest·CI 워크플로·`https://ha.test`/WSL 개발 환경. 빈 통합이 HA 2026.11.3에 로드됨(설정 흐름 → `loaded`), hassfest 0건, pytest 7·vitest 22 통과, `npm audit` 0건. 공개 저장소 `redchupa/ha-secure-keypass` 생성·푸시(`main`), **CI 첫 실행 전부 통과**(hassfest, HACS, ruff·pytest, JS 감사·린트·테스트·빌드, KeePassXC 2.7.10 CLI 양방향 상호 운용). 참고 사본 `keepassxc-browser/`(1.10.4.1) 받고 PARITY G-2 보강. 사용자 확인·결정 대기: 실제 크롬 수동 확인(S2–S5), 최소 HA 버전(A-8), 허용 목록 밖 `@types/chrome`·`@types/node`·`typescript-eslint`, S6 충돌 처리 방식. **다음: M1** |
 
 마일스톤을 끝낼 때마다 이 표에 한 줄을 추가한다(끝난 마일스톤, 통과한 수락 테스트, 다음 작업).
 
