@@ -15,7 +15,7 @@
 | JS 린트(Prettier + TypeScript strict) | `npm run lint` |
 | JS 테스트(Vitest) | `npm test` |
 | 프런트 빌드(프레임·셸·확장) → `custom_components/ha_secure_keypass/frontend/` | `npm run build` |
-| 패널 e2e(Chromium, 가짜 HA API) | `npm run e2e` (빌드 후. 처음 한 번 `npx playwright install chromium`) |
+| 패널·확장 e2e(Chromium, 가짜 HA) | `npm run e2e` (빌드 후. 처음 한 번 `npx playwright install chromium`). 확장 테스트 빌드는 `packages/extension/dist-e2e`에 만들고 끝나면 지운다. `HASKP_E2E_DEBUG=1`이면 페이지 콘솔을 출력 |
 | Python 테스트용 KDBX 픽스처 다시 만들기 | `npm run fixtures` |
 | Python 린트·테스트 | `ruff check custom_components tests scripts` · `pytest tests` |
 | 임시 브랜드 아이콘 다시 만들기 | `python scripts/make_brand_icons.py` |
@@ -80,6 +80,16 @@ $env:HASKP_DEV_CREDS = '\\wsl.localhost\Ubuntu-24.04\home\<user>\haskp-dev\dev-c
 - HTTP 확인은 `haskp-insecure.test`를 127.0.0.1로 돌리는 브라우저 옵션을 쓴다(localhost가 아니라 보안 컨텍스트가 아니다).
 - 새 브라우저 프로필로 처음 로그인하면 HA가 서비스 워커를 넘겨받으며 페이지를 한 번 새로 고친다(HA 기본 화면도 같다). 스크립트는 이를 기다린 뒤 진행한다.
 
+## 실제 HA에서 확장 확인 (M2)
+
+개발용 HA를 띄운 뒤(위 A) Windows에서 실행한다. 합성 금고를 REST로 만들고, 확장 테스트 빌드가 HA의 실제 로그인 화면으로 로그인(PKCE)·기기 등록 → 팝업 잠금 해제 → 로컬 테스트 페이지 입력 → 다른 곳의 변경을 실시간 이벤트로 받기 → 페이지에서 가져와 저장(암호문 업로드, `updated_by.device_id`) → WebSocket `devices/revoke`로 해지 → 확장 로그아웃까지 13개를 점검하고, 시험 금고는 휴지통으로 보낸다.
+
+```powershell
+$env:HASKP_DEV_CREDS = '\\wsl.localhost\Ubuntu-24.04\home\<user>\haskp-dev\dev-credentials.json'; npm run verify:ha-extension
+```
+
+`HASKP_HA_URL`로 주소를 바꿀 수 있다(LAN 주소면 S5 경로). 실제 크롬에서 사람이 하는 확인은 [MANUAL_CHECKS.md](MANUAL_CHECKS.md).
+
 ## 확장프로그램 로드
 
 ```powershell
@@ -94,9 +104,9 @@ npm run build -w @haskp/extension
 |---|---|
 | S1 | `npm run spike:s1` |
 | S2 | M1에서 실제 패널로 대체: `npm run e2e`, `node scripts/verify-dev-ha.mjs`. 원래 하네스는 커밋 `a2034c4` |
-| S3 | `npm run spike:s3` |
+| S3 | M2에서 실제 확장으로 대체: `npm run e2e`(`e2e/extension.spec.ts`), 사람 확인은 [MANUAL_CHECKS.md](MANUAL_CHECKS.md) 9번. 원래 스크립트는 커밋 `f6713bf` |
 | S4 | `npx vitest run packages/extension/test` (`HASKP_DEV_CREDS`) |
-| S4+S5 | `node scripts/spike-s4-s5.mjs` (`HASKP_DEV_CREDS`, 선택 `HASKP_LAN_URL`) |
+| S4+S5 | `npm run verify:ha-extension` (`HASKP_DEV_CREDS`, LAN은 `HASKP_HA_URL`). 원래 스크립트는 커밋 `f6713bf` |
 | S6 | `npm run spike:s6` |
 
 PowerShell에서 WSL 경로는 `$env:HASKP_DEV_CREDS = '\\wsl.localhost\Ubuntu-24.04\home\<user>\haskp-dev\dev-credentials.json'`처럼 넘긴다(Git Bash는 UNC 경로를 바꿔 버린다).

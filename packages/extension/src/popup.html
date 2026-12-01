@@ -2,24 +2,22 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <meta name="color-scheme" content="light dark" />
     <title>HA Secure KeyPass</title>
     <style>
+      html,
       body {
-        font-family: system-ui, sans-serif;
-        min-width: 320px;
-        margin: 12px;
+        margin: 0;
       }
-      button {
-        margin: 2px 4px 2px 0;
-      }
-      pre {
-        white-space: pre-wrap;
-        font-size: 12px;
+      @media (prefers-color-scheme: dark) {
+        body {
+          background: #1d2024;
+        }
       }
     </style>
   </head>
   <body>
-    <main id="app"></main>
+    <haskp-popup></haskp-popup>
     <script type="module" src="./popup/index.ts"></script>
   </body>
 </html>

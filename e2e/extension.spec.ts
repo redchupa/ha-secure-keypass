@@ -1,0 +1,411 @@
+/**
+ * Extension e2e (M2 acceptance): the real MV3 extension and the real panel
+ * (shell + sandboxed frame) against one fake Home Assistant (e2e/fake-ha.mjs).
+ *
+ * - sign in with Home Assistant (OAuth + PKCE), device registered
+ * - test login page: toolbar → account → filled (only the page's own fields)
+ * - a login saved in the extension appears in the panel; a panel edit
+ *   reaches the extension
+ * - both sides edit at the same time: both changes survive
+ * - Home Assistant off: unlock and look up from the encrypted cache
+ * - language switch, revoking the browser from the panel
+ *
+ * Runs a TEST build (packages/extension/dist-e2e) that pre-grants the fake
+ * hosts and lets the popup target a tab with ?tab=<id>, because Playwright
+ * cannot click Chrome's permission prompt or the toolbar button.
+ */
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import {
+  chromium,
+  expect,
+  test,
+  type BrowserContext,
+  type FrameLocator,
+  type Page,
+} from '@playwright/test';
+import { argon2d, argon2id } from 'hash-wasm';
+import * as kdbxweb from 'kdbxweb';
+import { FakeHomeAssistant, TEST_USER } from './fake-ha.mjs';
+import { startSite } from './site.mjs';
+
+const REPO = resolve(import.meta.dirname, '..');
+const EXTENSION_DIR = resolve(REPO, 'packages', 'extension');
+const BUILD_DIR = resolve(EXTENSION_DIR, 'dist-e2e');
+const EXTENSION_ID = 'onfkapiodcjnciimcdbocncnjpalhgbb';
+const MASTER = 'violet tractor quietly sings 7 tunes';
+const SHOP = {
+  title: 'Example Shop',
+  userName: 'user@example.com',
+  password: 'Hunter2-Example-비밀',
+};
+const SIGNUP = { userName: 'new-user@example.com', password: 'N3w-Passw0rd!-예시' };
+
+kdbxweb.CryptoEngine.setArgon2Impl(
+  async (password, salt, memory, iterations, length, parallelism, type) => {
+    const options = {
+      password: new Uint8Array(password),
+      salt: new Uint8Array(salt),
+      memorySize: memory,
+      iterations,
+      hashLength: length,
+      parallelism,
+      outputType: 'binary' as const,
+    };
+    const hash =
+      type === kdbxweb.CryptoEngine.Argon2TypeArgon2id
+        ? await argon2id(options)
+        : await argon2d(options);
+    return hash.buffer.slice(hash.byteOffset, hash.byteOffset + hash.byteLength) as ArrayBuffer;
+  },
+);
+
+test.describe.configure({ mode: 'serial' });
+
+let fake: FakeHomeAssistant;
+let site: Awaited<ReturnType<typeof startSite>>;
+let context: BrowserContext;
+let profile: string;
+let panel: Page;
+let shop: Page;
+let popup: Page;
+let options: Page;
+let shopTabId = -1;
+
+const extensionUrl = (path: string) => `chrome-extension://${EXTENSION_ID}/${path}`;
+const frame = (page: Page): FrameLocator => page.frameLocator('ha-secure-keypass-panel iframe');
+
+/** Runs code in an extension page (chrome.* APIs available). */
+function inExtension<T>(fn: () => Promise<T>): Promise<T> {
+  return options.evaluate(fn);
+}
+
+async function serverVault(): Promise<kdbxweb.Kdbx> {
+  const [vaultId] = fake.vaults.keys();
+  const data = fake.vaultData(vaultId!)!;
+  const buffer = data.buffer.slice(
+    data.byteOffset,
+    data.byteOffset + data.byteLength,
+  ) as ArrayBuffer;
+  return kdbxweb.Kdbx.load(
+    buffer,
+    new kdbxweb.KdbxCredentials(kdbxweb.ProtectedValue.fromString(MASTER)),
+  );
+}
+
+function entryByUser(db: kdbxweb.Kdbx, userName: string): kdbxweb.KdbxEntry | undefined {
+  for (const entry of db.getDefaultGroup().allEntries()) {
+    const value = entry.fields.get('UserName');
+    if ((typeof value === 'string' ? value : value?.getText()) === userName) return entry;
+  }
+  return undefined;
+}
+
+const text = (entry: kdbxweb.KdbxEntry | undefined, field: string): string => {
+  const value = entry?.fields.get(field);
+  return typeof value === 'string' ? value : (value?.getText() ?? '');
+};
+
+async function openPopup(): Promise<Page> {
+  await popup.goto(extensionUrl(`popup.html?tab=${shopTabId}`));
+  return popup;
+}
+
+async function unlockPopup(): Promise<void> {
+  await openPopup();
+  await popup.locator('#master').fill(MASTER);
+  await popup.locator('#unlock').click();
+  await expect(popup.locator('#search')).toBeVisible();
+}
+
+/** The panel table row whose username cell is exactly `userName`. */
+async function panelRow(userName: string) {
+  const f = frame(panel);
+  return f.locator('tbody tr').filter({ has: f.getByText(userName, { exact: true }) });
+}
+
+test.beforeAll(async () => {
+  fake = await new FakeHomeAssistant().start();
+  site = await startSite();
+  execFileSync(
+    process.execPath,
+    [resolve(REPO, 'node_modules', 'vite', 'bin', 'vite.js'), 'build'],
+    {
+      cwd: EXTENSION_DIR,
+      env: {
+        ...process.env,
+        HASKP_EXT_OUT_DIR: 'dist-e2e',
+        HASKP_EXT_TEST_HOSTS: 'http://127.0.0.1/*,http://shop.example.com/*',
+      },
+      stdio: 'ignore',
+    },
+  );
+  profile = mkdtempSync(join(tmpdir(), 'haskp-e2e-'));
+  context = await chromium.launchPersistentContext(profile, {
+    channel: 'chromium',
+    headless: true,
+    // Text selectors are English; the extension follows the browser language.
+    locale: 'en-US',
+    viewport: { width: 1280, height: 900 },
+    args: [
+      `--disable-extensions-except=${BUILD_DIR}`,
+      `--load-extension=${BUILD_DIR}`,
+      '--host-resolver-rules=MAP shop.example.com 127.0.0.1, MAP ads.example.net 127.0.0.1',
+    ],
+  });
+  if (context.serviceWorkers().length === 0) await context.waitForEvent('serviceworker');
+  panel = await context.newPage();
+  shop = await context.newPage();
+  popup = await context.newPage();
+  options = await context.newPage();
+  if (process.env.HASKP_E2E_DEBUG) {
+    for (const [name, page] of Object.entries({ panel, shop, popup, options })) {
+      page.on('console', (message) =>
+        console.log(`[${name}] ${message.type()}: ${message.text()}`),
+      );
+      page.on('pageerror', (error) => console.log(`[${name}] pageerror: ${error.message}`));
+    }
+    context.on('serviceworker', (worker) => console.log(`[sw] ${worker.url()}`));
+  }
+  await options.goto(extensionUrl('options.html'));
+});
+
+test.afterAll(async () => {
+  await context?.close();
+  if (profile) rmSync(profile, { recursive: true, force: true });
+  await fake?.stop().catch(() => undefined);
+  await site?.close();
+  rmSync(BUILD_DIR, { recursive: true, force: true });
+});
+
+test('shows "not connected" until a server is added', async () => {
+  await expect(options.getByRole('heading', { name: 'HA Secure KeyPass settings' })).toBeVisible();
+  await expect.poll(() => inExtension(() => chrome.action.getBadgeText({}))).toBe('!');
+  await openPopup();
+  await expect(popup.getByText('Connect Home Assistant')).toBeVisible();
+});
+
+test('creates a vault in the panel and a login for the shop', async () => {
+  await panel.goto(`${fake.origin}/panel/`);
+  const f = frame(panel);
+  await f.locator('#password').fill(MASTER);
+  await f.locator('#confirm').fill(MASTER);
+  await f.getByRole('checkbox').check();
+  await f.getByRole('button', { name: 'Create vault' }).click();
+  await f.getByRole('button', { name: 'Add login' }).click();
+  const dialog = f.locator('#entry-dialog');
+  await dialog.locator('input[name="title"]').fill(SHOP.title);
+  await dialog.locator('input[name="url"]').fill(`${site.origin}/login`);
+  await dialog.locator('input[name="username"]').fill(SHOP.userName);
+  await dialog.locator('input[name="password"]').fill(SHOP.password);
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect
+    .poll(() => [...fake.vaults.values()][0]?.meta.revision ?? 0)
+    .toBeGreaterThanOrEqual(2);
+});
+
+test('signs in with Home Assistant (OAuth + PKCE) and registers the browser', async () => {
+  await options.locator('#new-server').fill(fake.origin);
+  await options.locator('#add-server').click();
+  await expect(options.locator('#servers')).toContainText('Access allowed');
+  await expect.poll(() => inExtension(() => chrome.action.getBadgeText({}))).toBe('!');
+
+  const authWindow = context.waitForEvent('page');
+  await options.locator('#login').click();
+  const login = await authWindow;
+  await login.waitForURL(/\/auth\/authorize\?/);
+  const authorize = new URL(login.url());
+  expect(authorize.searchParams.get('client_id')).toBe(`https://${EXTENSION_ID}.chromiumapp.org/`);
+  expect(authorize.searchParams.get('code_challenge_method')).toBe('S256');
+  await login.locator('input[name="username"]').fill(TEST_USER.username);
+  await login.locator('input[name="password"]').fill(TEST_USER.password);
+  await login.locator('input[name="password"]').press('Enter');
+  await expect(options.locator('#signed-in')).toHaveText(`Signed in as ${TEST_USER.name}.`);
+
+  const devices = fake.devicesOf(TEST_USER.id);
+  expect(devices).toHaveLength(1);
+  expect(devices[0]).toMatchObject({ client: 'extension', client_version: '0.1.0' });
+  // Signed in, vault still locked: grey icon, no badge text.
+  await expect.poll(() => inExtension(() => chrome.action.getBadgeText({}))).toBe('');
+  await expect.poll(() => inExtension(() => chrome.action.getTitle({}))).toContain('locked');
+  // The token lives in extension storage only; the device id is recorded.
+  const stored = await inExtension(() => chrome.storage.local.get('auth'));
+  expect((stored.auth as { deviceId: string }).deviceId).toBe(devices[0]!.device_id);
+});
+
+test('the panel lists the connected browser', async () => {
+  const f = frame(panel);
+  await f.getByRole('button', { name: 'Settings' }).click();
+  await expect(f.locator('.device-name')).toHaveCount(1);
+  await expect(f.locator('.device')).toContainText('Extension 0.1.0');
+  await f.locator('#settings-dialog').getByRole('button', { name: 'Cancel' }).click();
+});
+
+test('fills the shop login from the toolbar popup (R4)', async () => {
+  await shop.goto(`${site.origin}/login`);
+  shopTabId = await inExtension(async () => {
+    const [tab] = await chrome.tabs.query({ url: 'http://shop.example.com/*' });
+    return tab!.id!;
+  });
+  await unlockPopup();
+  await expect.poll(() => inExtension(() => chrome.action.getTitle({}))).toContain('unlocked');
+  const rows = popup.locator('#site-logins li');
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText(SHOP.title);
+  await expect(rows.first()).toContainText(SHOP.userName);
+  await expect(popup.getByText(SHOP.password)).toHaveCount(0);
+
+  await rows.first().locator('button.fill').click();
+  await expect(popup.getByRole('status').filter({ hasText: 'Filled in.' })).toBeVisible();
+  await expect(shop.locator('#username')).toHaveValue(SHOP.userName);
+  await expect(shop.locator('#password')).toHaveValue(SHOP.password);
+  // Hidden fields and the cross-origin frame are never filled (I3).
+  await expect(shop.locator('#honeypot')).toHaveValue('');
+  const ad = shop.frameLocator('#ad');
+  await expect(ad.locator('#ad-password')).toHaveValue('');
+  await expect(ad.locator('#ad-user')).toHaveValue('');
+});
+
+test('saves a login typed on the page; the panel shows it (R5)', async () => {
+  await shop.locator('#username').fill(SIGNUP.userName);
+  await shop.locator('#password').fill(SIGNUP.password);
+  const before = [...fake.vaults.values()][0]!.meta.revision;
+
+  await openPopup();
+  await popup.locator('#add').click();
+  await popup.locator('#from-page').click();
+  await expect(popup.locator('input[name="userName"]')).toHaveValue(SIGNUP.userName);
+  await expect(popup.locator('input[name="password"]')).toHaveValue(SIGNUP.password);
+  await expect(popup.locator('input[name="url"]')).toHaveValue(site.origin);
+  await popup.locator('#save').click();
+  await expect(popup.getByRole('status').filter({ hasText: 'Saved.' })).toBeVisible();
+
+  await expect.poll(() => [...fake.vaults.values()][0]!.meta.revision).toBeGreaterThan(before);
+  expect(fake.uploads.at(-1)?.client).toBe('extension');
+  const db = await serverVault();
+  const saved = entryByUser(db, SIGNUP.userName);
+  expect(text(saved, 'Password')).toBe(SIGNUP.password);
+  expect(saved?.parentGroup?.name).toBe('HA Secure KeyPass');
+  // Only ciphertext reached the server.
+  const raw = Buffer.from(fake.vaultData([...fake.vaults.keys()][0]!)!).toString('latin1');
+  expect(raw.includes(SIGNUP.password)).toBe(false);
+  expect(raw.includes(SIGNUP.userName)).toBe(false);
+
+  await expect(await panelRow(SIGNUP.userName)).toHaveCount(1);
+});
+
+test('an edit in the panel reaches the extension', async () => {
+  const f = frame(panel);
+  const row = await panelRow(SHOP.userName);
+  await row.getByRole('button', { name: 'Edit' }).click();
+  const dialog = f.locator('#entry-dialog');
+  await dialog.locator('input[name="username"]').fill('changed@example.com');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toBeHidden();
+
+  await openPopup();
+  await expect(popup.locator('#site-logins')).toContainText('changed@example.com');
+});
+
+test('both clients edit at the same time and both changes survive', async () => {
+  // The extension loses its connection; the panel keeps working.
+  fake.setClientOffline('extension', true);
+  await openPopup();
+  await popup.locator('#search').fill('new-user');
+  await popup
+    .locator('#search-results li')
+    .first()
+    .getByRole('button', { name: 'Details' })
+    .click();
+  await popup.locator('#edit').click();
+  await popup.locator('input[name="password"]').fill('ext-offline-change');
+  await popup.locator('#save').click();
+  await expect(popup.getByRole('status').filter({ hasText: 'Saved.' })).toBeVisible();
+  await expect(popup.locator('#sync-status')).toHaveAttribute('data-sync', /pending|saving/);
+
+  const f = frame(panel);
+  const row = await panelRow('changed@example.com');
+  await row.getByRole('button', { name: 'Edit' }).click();
+  const dialog = f.locator('#entry-dialog');
+  await dialog.locator('input[name="password"]').fill('panel-change');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toBeHidden();
+  await expect
+    .poll(async () => text(entryByUser(await serverVault(), 'changed@example.com'), 'Password'))
+    .toBe('panel-change');
+
+  fake.setClientOffline('extension', false);
+  // "Retry" in the popup footer (the engine would also retry on its own).
+  await popup.locator('footer').getByRole('button', { name: 'Retry' }).click();
+  await expect
+    .poll(async () => text(entryByUser(await serverVault(), SIGNUP.userName), 'Password'), {
+      timeout: 30_000,
+    })
+    .toBe('ext-offline-change');
+  const db = await serverVault();
+  expect(text(entryByUser(db, 'changed@example.com'), 'Password')).toBe('panel-change');
+
+  // Both sides show the merged state.
+  await openPopup();
+  await expect(popup.locator('#sync-status')).toHaveAttribute('data-sync', 'saved');
+  const panelSide = await panelRow(SIGNUP.userName);
+  await panelSide.getByRole('button', { name: 'Show password' }).click();
+  await expect(panelSide.locator('[data-revealed]')).toHaveText('ext-offline-change');
+});
+
+test('opens the cached copy while Home Assistant is off', async () => {
+  await openPopup();
+  await popup.locator('#lock').click();
+  await expect(popup.locator('#master')).toBeVisible();
+  const port = fake.port;
+  await fake.stop();
+
+  await unlockPopup();
+  await expect(popup.getByText('Home Assistant is unreachable.')).toBeVisible();
+  await expect(popup.locator('#site-logins')).toContainText('changed@example.com');
+  await popup.locator('#search').fill('new-user');
+  await expect(popup.locator('#search-results')).toContainText(SIGNUP.userName);
+
+  await fake.start(port);
+});
+
+test('switches the extension language at once', async () => {
+  await options.reload();
+  await options.locator('#language-select').selectOption('ko');
+  await expect(options.getByRole('heading', { name: 'HA Secure KeyPass 설정' })).toBeVisible();
+  await openPopup();
+  await expect(popup.getByRole('heading', { name: '이 사이트' })).toBeVisible();
+  await expect(popup.getByRole('button', { name: '잠금' })).toBeVisible();
+  await options.locator('#language-select').selectOption('en');
+  await expect(options.getByRole('heading', { name: 'HA Secure KeyPass settings' })).toBeVisible();
+});
+
+test('revoking the browser in the panel signs the extension out', async () => {
+  // The panel's connection died with the server restart: reload and unlock.
+  await panel.reload();
+  const f = frame(panel);
+  await f.locator('#password').fill(MASTER);
+  await f.getByRole('button', { name: 'Unlock' }).click();
+  await f.getByRole('button', { name: 'Settings' }).click();
+  panel.once('dialog', (dialog) => void dialog.accept());
+  await f.locator('button.revoke').click();
+  await expect(f.locator('#devices-empty')).toBeVisible();
+  expect(fake.devicesOf(TEST_USER.id)).toHaveLength(0);
+
+  // The extension notices through the live event or its next request
+  // (locking makes the popup ask for the vault list again).
+  await openPopup();
+  if (await popup.locator('#lock').isVisible()) await popup.locator('#lock').click();
+  await expect
+    .poll(
+      async () => {
+        await popup.reload();
+        return popup.getByText('Sign-in needed').isVisible();
+      },
+      { timeout: 30_000 },
+    )
+    .toBe(true);
+  await expect.poll(() => inExtension(() => chrome.action.getBadgeText({}))).toBe('!');
+});

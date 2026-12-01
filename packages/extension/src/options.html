@@ -2,28 +2,23 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <title>HA Secure KeyPass — settings</title>
+    <meta name="color-scheme" content="light dark" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>HA Secure KeyPass</title>
     <style>
+      html,
       body {
-        font-family: system-ui, sans-serif;
-        max-width: 720px;
-        margin: 24px auto;
+        margin: 0;
       }
-      input {
-        width: 360px;
-      }
-      button {
-        margin: 4px 6px 4px 0;
-      }
-      pre {
-        white-space: pre-wrap;
-        background: #f3f3f3;
-        padding: 8px;
+      @media (prefers-color-scheme: dark) {
+        body {
+          background: #1d2024;
+        }
       }
     </style>
   </head>
   <body>
-    <main id="app"></main>
+    <haskp-options></haskp-options>
     <script type="module" src="./options/index.ts"></script>
   </body>
 </html>

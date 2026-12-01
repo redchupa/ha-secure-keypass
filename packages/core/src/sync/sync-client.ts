@@ -29,6 +29,10 @@ export interface SyncSnapshot {
   dirty: boolean;
   lastSyncedAt: number;
   editState: kdbxweb.KdbxEditState;
+  /** Ids of entries changed locally since the last sync (ids only, no content). */
+  editedIds?: string[];
+  /** Some change was recorded without ids: fall back to modification times. */
+  editedUnknown?: boolean;
 }
 
 export class SyncConflictError extends Error {
@@ -44,6 +48,11 @@ export class SyncClient {
   #transport: VaultTransport;
   #credentials: kdbxweb.KdbxCredentials;
   #dirty = false;
+  /** Bumped by every markDirty(); a push only cleans the edits it saved. */
+  #editVersion = 0;
+  /** Entries changed locally since the last sync; decides same-second merge ties. */
+  #edited = new Set<string>();
+  #editedUnknown = false;
   db: Kdbx;
   revisionSeen: number;
   /** Device-local clock time of the last successful pull/push; used to spot local edits. */
@@ -94,6 +103,10 @@ export class SyncClient {
     const client = new SyncClient(transport, credentials, db, snapshot.revisionSeen);
     client.#dirty = snapshot.dirty;
     client.lastSyncedAt = snapshot.lastSyncedAt;
+    client.#edited = new Set(snapshot.editedIds ?? []);
+    // Older snapshots did not record ids: every entry may have been edited.
+    client.#editedUnknown =
+      snapshot.dirty && (snapshot.editedUnknown ?? snapshot.editedIds === undefined);
     return client;
   }
 
@@ -101,9 +114,25 @@ export class SyncClient {
     return this.#dirty;
   }
 
-  /** Call after every local change. */
-  markDirty(): void {
+  /**
+   * Call after every local change, naming the entries it touched when known.
+   * Without ids, merges fall back to modification times for every entry.
+   */
+  markDirty(entryIds?: Iterable<string>): void {
     this.#dirty = true;
+    this.#editVersion++;
+    if (entryIds === undefined) this.#editedUnknown = true;
+    else for (const id of entryIds) this.#edited.add(id);
+  }
+
+  /** Whether an entry may have been changed locally since the last sync. */
+  #editedLocally = (id: string, entry: KdbxEntry): boolean =>
+    this.#edited.has(id) ||
+    (this.#editedUnknown && (entry.times.lastModTime?.getTime() ?? 0) > this.lastSyncedAt - 1000);
+
+  /** Changes so far; pass to `push` with bytes saved at this point. */
+  get editVersion(): number {
+    return this.#editVersion;
   }
 
   snapshot(): SyncSnapshot {
@@ -112,6 +141,8 @@ export class SyncClient {
       dirty: this.#dirty,
       lastSyncedAt: this.lastSyncedAt,
       editState: this.db.getLocalEditState(),
+      editedIds: [...this.#edited],
+      editedUnknown: this.#editedUnknown,
     };
   }
 
@@ -127,31 +158,53 @@ export class SyncClient {
       this.db = remote;
       this.revisionSeen = revision;
       this.lastSyncedAt = Date.now();
+      this.#edited.clear();
+      this.#editedUnknown = false;
       return 'replaced';
     }
-    this.rescued.push(...rescueEditsDeletedRemotely(this.db, remote, this.lastSyncedAt));
-    breakTimestampTies(this.db, remote);
+    this.rescued.push(...rescueEditsDeletedRemotely(this.db, remote, this.#editedLocally));
+    breakTimestampTies(this.db, remote, this.#editedLocally);
     this.db.merge(remote);
     this.revisionSeen = revision;
     return 'merged';
   }
 
-  /** Uploads local changes; resolves to the new server revision. */
-  async push(maxAttempts = 3): Promise<number> {
+  /**
+   * Uploads local changes; resolves to the new server revision.
+   *
+   * `saved` may carry bytes the caller already produced with `saveVault` at
+   * `editVersion` (saves one KDF run). Edits made while an upload is in
+   * flight stay dirty so the next push sends them.
+   */
+  async push(
+    maxAttempts = 3,
+    saved?: { bytes: ArrayBuffer; editVersion: number },
+  ): Promise<number> {
+    let reuse = saved && saved.editVersion === this.#editVersion ? saved.bytes : undefined;
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-      const bytes = await saveVault(this.db);
+      const version = this.#editVersion;
+      const bytes = reuse ?? (await saveVault(this.db));
+      reuse = undefined;
       const result = await this.#transport.upload(bytes, this.revisionSeen);
       if (result.ok) {
         this.revisionSeen = result.revision;
-        this.#dirty = false;
         this.lastSyncedAt = Date.now();
-        this.db.removeLocalEditState();
+        this.lastUploaded = bytes;
+        if (version === this.#editVersion) {
+          this.#dirty = false;
+          this.#edited.clear();
+          this.#editedUnknown = false;
+          this.db.removeLocalEditState();
+        }
         return result.revision;
       }
       await this.pull();
     }
     throw new SyncConflictError(maxAttempts);
   }
+
+  /** Ciphertext of the last successful upload (the server's current copy). */
+  lastUploaded: ArrayBuffer | undefined;
 }
 
 function entryContentKey(entry: KdbxEntry): string {
@@ -171,13 +224,24 @@ function entriesById(db: Kdbx): Map<string, KdbxEntry> {
   return map;
 }
 
+/** Decides whether an entry was changed on this device since the last sync. */
+export type EditedLocally = (id: string, entry: KdbxEntry) => boolean;
+
+const ALWAYS_LOCAL: EditedLocally = () => true;
+
 /**
  * KDBX 4 stores times with one-second precision and kdbxweb does nothing when
- * both sides of an entry share the same modification time. If the contents
- * differ, move the local time one second past the remote one so kdbxweb keeps
- * the local state and files the remote state into history.
+ * both sides of an entry share the same modification second. If the contents
+ * differ, the side that really changed wins: an entry edited here gets a time
+ * one second past the remote one (the remote state goes into history); an
+ * entry only the other device changed gets the remote time moved forward
+ * instead, so the newer remote state replaces the stale local copy.
  */
-export function breakTimestampTies(local: Kdbx, remote: Kdbx): number {
+export function breakTimestampTies(
+  local: Kdbx,
+  remote: Kdbx,
+  editedLocally: EditedLocally = ALWAYS_LOCAL,
+): number {
   const remoteEntries = entriesById(remote);
   let ties = 0;
   for (const [id, entry] of entriesById(local)) {
@@ -186,7 +250,8 @@ export function breakTimestampTies(local: Kdbx, remote: Kdbx): number {
     const localSecond = Math.floor(entry.lastModTime / 1000);
     const remoteSecond = Math.floor(other.lastModTime / 1000);
     if (localSecond === remoteSecond && entryContentKey(entry) !== entryContentKey(other)) {
-      entry.times.lastModTime = new Date((remoteSecond + 1) * 1000);
+      if (editedLocally(id, entry)) entry.times.lastModTime = new Date((remoteSecond + 1) * 1000);
+      else other.times.lastModTime = new Date((localSecond + 1) * 1000);
       ties++;
     }
   }
@@ -202,16 +267,23 @@ export function breakTimestampTies(local: Kdbx, remote: Kdbx): number {
 export function rescueEditsDeletedRemotely(
   local: Kdbx,
   remote: Kdbx,
-  lastSyncedAt: number,
+  editedLocally: EditedLocally | number,
 ): KdbxEntry[] {
+  const isEdited: EditedLocally =
+    typeof editedLocally === 'number'
+      ? (_id, entry) => (entry.times.lastModTime?.getTime() ?? 0) > editedLocally
+      : editedLocally;
   const tombstones = new Set(remote.deletedObjects.map((d) => d.uuid?.id).filter(Boolean));
   if (tombstones.size === 0) return [];
   const recycleBin = local.meta.recycleBinUuid?.id;
   const rescued: KdbxEntry[] = [];
   const visit = (group: KdbxGroup): void => {
     for (const entry of group.entries) {
-      const editedLocally = (entry.times.lastModTime?.getTime() ?? 0) > lastSyncedAt;
-      if (tombstones.has(entry.uuid.id) && editedLocally && group.uuid.id !== recycleBin) {
+      if (
+        tombstones.has(entry.uuid.id) &&
+        isEdited(entry.uuid.id, entry) &&
+        group.uuid.id !== recycleBin
+      ) {
         rescued.push(entry);
       }
     }

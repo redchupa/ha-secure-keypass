@@ -49,7 +49,7 @@ jobs:
           HASKP_REQUIRE_KEEPASSXC: '1'
 
   panel-e2e:
-    name: Panel e2e (Chromium + KeePassXC)
+    name: Panel + extension e2e (Chromium + KeePassXC)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -64,8 +64,11 @@ jobs:
       # Browser binaries come from the pinned @playwright/test version.
       - run: npx playwright install --with-deps chromium
       - run: npm run build
-      # Shell + sandboxed frame in Chromium against a fake HA API; the KeePassXC
+      # Panel: shell + sandboxed frame against a fake HA API; the KeePassXC
       # tests check both directions with keepassxc-cli (M1 acceptance).
+      # Extension: the real MV3 extension (test build) and the panel against
+      # one fake Home Assistant: OAuth + PKCE, fill, save, two-client merge,
+      # offline cache, revoke (M2 acceptance).
       - run: npm run e2e
         env:
           HASKP_REQUIRE_KEEPASSXC: '1'

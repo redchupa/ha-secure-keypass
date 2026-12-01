@@ -27,6 +27,7 @@ from .const import (
     DOMAIN,
     MAX_VAULTS_PER_USER,
 )
+from .devices import DeviceRegistry
 from .http_views import async_register_views
 from .index_store import IndexStore
 from .models import HaSecureKeyPassConfigEntry, HaSecureKeyPassData, SubscriptionHub
@@ -69,6 +70,7 @@ async def async_setup_entry(
     blobs = BlobStore(Path(hass.config.path(DATA_DIR_NAME)))
     hub = SubscriptionHub()
     manager = VaultManager(hass, index, blobs, limits, hub.publish)
+    devices = DeviceRegistry(hass, index, hub.publish)
 
     frontend_dir = panel.FRONTEND_DIR
     frame_html, shell_version = await panel.async_load_frontend(hass, frontend_dir)
@@ -76,6 +78,7 @@ async def async_setup_entry(
 
     entry.runtime_data = HaSecureKeyPassData(
         manager=manager,
+        devices=devices,
         frontend_dir=frontend_dir,
         hub=hub,
         integration_version=str(integration.version or "0.0.0"),
@@ -86,6 +89,7 @@ async def async_setup_entry(
     entry.async_create_background_task(
         hass, manager.purge_trash(), f"{DOMAIN} purge trash"
     )
+    entry.async_create_background_task(hass, devices.prune(), f"{DOMAIN} prune devices")
     return True
 
 

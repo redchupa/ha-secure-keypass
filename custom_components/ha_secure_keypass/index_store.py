@@ -58,6 +58,34 @@ class VaultRecord:
         return cls(**known)
 
 
+@dataclass(slots=True)
+class DeviceRecord:
+    """A connected browser (PLAN.md §4.9).
+
+    ``refresh_token_id`` is the id of the Home Assistant refresh token the
+    device signed in with, not the token itself; it lets the owner revoke the
+    device. It is never sent to clients.
+    """
+
+    device_id: str
+    user_id: str
+    refresh_token_id: str
+    name: str
+    client: str
+    created_at: str
+    client_version: str | None = None
+
+    def as_dict(self) -> dict[str, Any]:
+        """Serialisable form for storage."""
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> DeviceRecord:
+        """Rebuild a record from storage, ignoring unknown keys."""
+        known = {name: data[name] for name in cls.__dataclass_fields__ if name in data}
+        return cls(**known)
+
+
 class IndexStore:
     """Async access to the index; callers hold the vault lock while mutating."""
 
@@ -68,6 +96,7 @@ class IndexStore:
         )
         self.vaults: dict[str, VaultRecord] = {}
         self.prefs: dict[str, dict[str, Any]] = {}
+        self.devices: dict[str, DeviceRecord] = {}
 
     async def async_load(self) -> None:
         """Load the index from disk."""
@@ -79,6 +108,10 @@ class IndexStore:
         self.prefs = {
             user_id: dict(prefs) for user_id, prefs in data.get("prefs", {}).items()
         }
+        self.devices = {
+            device_id: DeviceRecord.from_dict(record)
+            for device_id, record in data.get("devices", {}).items()
+        }
 
     async def async_save(self) -> None:
         """Write the index to disk now (atomic)."""
@@ -89,7 +122,18 @@ class IndexStore:
                     for vault_id, record in self.vaults.items()
                 },
                 "prefs": self.prefs,
+                "devices": {
+                    device_id: record.as_dict()
+                    for device_id, record in self.devices.items()
+                },
             }
+        )
+
+    def devices_for_user(self, user_id: str) -> list[DeviceRecord]:
+        """Devices registered by the user, oldest first."""
+        return sorted(
+            (record for record in self.devices.values() if record.user_id == user_id),
+            key=lambda record: record.created_at,
         )
 
     def vaults_for_user(self, user_id: str) -> list[VaultRecord]:

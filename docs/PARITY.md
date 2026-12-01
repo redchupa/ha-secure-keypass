@@ -33,7 +33,7 @@
 | 공개 메타데이터(이름·아이콘·색) | 같음 | 🔁 | M1 | 서버 인덱스의 `label`·`color`·`icon`(WS `vaults/update`). 변경 화면은 M3 · `tests/test_websocket_api.py` |
 | 휴지통 사용, 히스토리 최대 개수·크기 | 같음 | ✅ | M3 | |
 | 압축 | 같음 | ✅ | M3 | |
-| 자동 저장 지연 | 같음 | 🔁 | M2 | 변경을 묶어 한 번에 업로드 |
+| 자동 저장 지연 | 같음 | 🔁 | M2 | 변경 300 ms 뒤 업로드(패널·확장) · `packages/extension/test/engine.test.ts` |
 | 마스터 키 변경 | `DatabaseSettingsWidgetDatabaseKey` | ✅ | M3 | `credentials_epoch` 증가, 간편 잠금 묶음 폐기 |
 | 암호화 설정 변경 | `DatabaseSettingsWidgetEncryption` | ✅ | M3 | |
 | 유지보수(쓰지 않는 아이콘 정리) | `DatabaseSettingsWidgetMaintenance` | ✅ | M6 | |
@@ -42,7 +42,7 @@
 | 저장 전 백업 | `Config::BackupBeforeSave` | 🔁 | M1 | 서버 백업 링(최근 20 + 날짜별 30일) · `tests/test_http_api.py` |
 | 여러 데이터베이스 동시 열기 | `src/gui/DatabaseTabWidget` | ✅ | M9 | 금고 전환기 |
 | AutoOpen(연결 DB 자동 열기) | `docs/topics/DatabaseOperations.adoc` | 🔁 | M9 | URL `haskp://vault/<vault_id>` |
-| 데이터베이스 병합 | `src/core/Merger` | 🔁 | M2, M3 | 동기화 충돌 병합(M2). 다른 KDBX는 하위 그룹으로 가져오기(M3) |
+| 데이터베이스 병합 | `src/core/Merger` | 🔁 | M2, M3 | 동기화 충돌 병합(M2, 같은 초 변경은 실제로 고친 쪽이 이김) · `packages/core/test/s6-merge.test.ts`, `e2e/extension.spec.ts`. 다른 KDBX는 하위 그룹으로 가져오기(M3) |
 
 ## B. 항목과 그룹
 
@@ -146,27 +146,27 @@
 
 | 기능 | 원본 위치 | 처리 | M | 비고 |
 |---|---|---|---|---|
-| 브라우저 연결과 연결 이름 | `BrowserAction` `associate`, `test-associate` | 🔁 | M2 | Home Assistant 로그인 + 기기 이름 등록 |
-| 모든 브라우저 연결 해제 | `DatabaseSettingsWidgetBrowser` | ✅ | M2 | 패널의 "연결된 브라우저" |
-| 계정 조회 | `get-logins` | 🔁 | M2 | 확장프로그램이 금고를 직접 열어 찾는다 |
-| 계정 저장·갱신 | `set-login` | ✅ | M2 | |
-| 비밀번호 생성 | `generate-password` | ✅ | M2 | |
-| 데이터베이스 잠금 | `lock-database` | ✅ | M2 | |
-| 잠긴 데이터베이스 잠금 해제 요청 | `Config::Browser_UnlockDatabase` | ✅ | M2 | 팝업 잠금 해제 화면 |
-| 그룹 조회·생성 | `get-database-groups`, `create-new-group` | ✅ | M2, M4 | 저장 그룹 선택 |
+| 브라우저 연결과 연결 이름 | `BrowserAction` `associate`, `test-associate` | 🔁 | M2 | Home Assistant 로그인(OAuth + PKCE) + 기기 이름 등록, 리프레시 토큰에 묶임 · `tests/test_devices.py`, `e2e/extension.spec.ts` |
+| 모든 브라우저 연결 해제 | `DatabaseSettingsWidgetBrowser` | ✅ | M2 | 패널의 "연결된 브라우저"에서 기기마다 해지(리프레시 토큰 삭제) · `tests/test_devices.py`, `e2e/panel.spec.ts` |
+| 계정 조회 | `get-logins` | 🔁 | M2 | 확장프로그램이 금고를 직접 열어 찾는다(offscreen 엔진) · `packages/extension/test/engine.test.ts` |
+| 계정 저장·갱신 | `set-login` | ✅ | M2 | 팝업 저장, 같은 주소·아이디면 갱신 확인 · `packages/core/test/logins.test.ts`, `e2e/extension.spec.ts` |
+| 비밀번호 생성 | `generate-password` | ✅ | M2 | 팝업 생성기(`@haskp/core/generator`) · `packages/core/test/generator-strength.test.ts` |
+| 데이터베이스 잠금 | `lock-database` | ✅ | M2 | 팝업 잠금, 자동 잠금, `lock_all` · `packages/extension/test/engine.test.ts` |
+| 잠긴 데이터베이스 잠금 해제 요청 | `Config::Browser_UnlockDatabase` | ✅ | M2 | 팝업 잠금 해제 화면 · `e2e/extension.spec.ts` |
+| 그룹 조회·생성 | `get-database-groups`, `create-new-group` | ✅ | M2, M4 | M2: 저장 그룹 `HA Secure KeyPass`를 자동으로 만든다. 그룹 고르기는 M4 |
 | TOTP 조회 | `get-totp` | ✅ | M4 | |
 | 항목 삭제 | `delete-entry` | ✅ | M4 | |
 | 접근 확인(허용·거부, 기억) | `BrowserAccessControlDialog`, `BrowserEntryConfig` | ✅ | M4 | 선택 옵션 |
 | 기억한 사이트 설정 지우기 | `DatabaseSettingsWidgetBrowser` | ✅ | M4 | |
 | 최적 일치만 | `Config::Browser_BestMatchOnly` | ✅ | M4 | |
-| URL 스킴 일치 | `Config::Browser_MatchUrlScheme` | ✅ | M2 | 기본 켬 |
+| URL 스킴 일치 | `Config::Browser_MatchUrlScheme` | ✅ | M2 | 기본 켬, 옵션에서 끔 · `packages/core/test/urlmatch.test.ts` |
 | 만료된 계정 허용 | `Config::Browser_AllowExpiredCredentials` | ✅ | M4 | |
 | 항상 접근 허용·항상 갱신 허용 | `Config::Browser_AlwaysAllow*` | ✅ | M4 | |
 | HTTP 인증 | `Config::Browser_HttpAuthPermission` | ✅ | M4 | `webRequestAuthProvider` |
 | 모든 데이터베이스에서 검색 | `Config::Browser_SearchInAllDatabases` | ✅ | M9 | |
 | `KPH: ` 추가 필드 | `Config::Browser_SupportKphFields` | ✅ | M4 | |
 | 항목별 설정(추가 URL·와일드카드, 숨김, 자동 제출 건너뛰기, HTTP 인증 전용·제외) | `src/gui/entry/EntryURLModel`, `BrowserService` | ✅ | M4 | |
-| URL 매칭·정렬 규칙 | `BrowserService::handleURL`, `sortPriority` | ✅ | M2 | |
+| URL 매칭·정렬 규칙 | `BrowserService::handleURL`, `sortPriority` | ✅ | M2 | `packages/core/src/urlmatch`(tldts, 사설 접미사 포함) · `packages/core/test/urlmatch.test.ts`(TestBrowser·TestUrlTools 사례 164개) |
 | 전역 Auto-Type 요청 | `request-autotype` | ❌ | — | |
 | 네이티브 메시징 프록시·설치기 | `src/proxy/`, `NativeMessageInstaller` | ❌ | — | HTTPS API로 대신한다 |
 | 메시지 암호화(NaCl box) | `BrowserMessageBuilder` | 🔁 | M1 | TLS + 금고 자체의 종단간 암호화 |
@@ -180,14 +180,14 @@
 
 | 기능 | 원본 위치 | 처리 | M | 비고 |
 |---|---|---|---|---|
-| 아이콘 상태(미연결·미연동·잠김·준비됨)와 일치 개수 배지 | `background/browserAction.js` | ✅ | M2 | 모노크롬 아이콘(`useMonochromeToolbarIcon`)은 M7 |
-| 팝업에서 계정 선택·입력, 여러 계정 선택 창 | `popups/popup.js`, `popups/popup_login.js` | ✅ | M2 | |
-| 연결 다시 시도, 자동 재연결 | `popups/popup.js`, `autoReconnect` | ✅ | M2 | HA 연결 재시도 |
+| 아이콘 상태(미연결·미연동·잠김·준비됨)와 일치 개수 배지 | `background/browserAction.js` | ✅ | M2 | M2: 연결 안 됨·로그인 필요·잠김·준비됨 · `packages/extension/test/settings-badge.test.ts`, `e2e/extension.spec.ts`. 일치 개수 배지는 탭 URL을 늘 읽어야 해서 2단계 권한(M4). 모노크롬 아이콘(`useMonochromeToolbarIcon`)은 M7 |
+| 팝업에서 계정 선택·입력, 여러 계정 선택 창 | `popups/popup.js`, `popups/popup_login.js` | ✅ | M2 | 같은 출처 문서 하나에만 입력(I3) · `packages/extension/test/invariants.test.ts`, `e2e/extension.spec.ts` |
+| 연결 다시 시도, 자동 재연결 | `popups/popup.js`, `autoReconnect` | ✅ | M2 | WebSocket 재연결, 업로드 재시도와 "다시 시도" 버튼 · `packages/extension/test/engine.test.ts` |
 | 사용자명 필드 아이콘·드롭다운(자동완성 메뉴) | `content/username-field.js`, `content/credential-autocomplete.js`, `content/icon-handler.js` | ✅ | M4 | 확장 출처 iframe, `showLoginFormIcon`·`autoCompleteUsernames` |
 | 자동완성 정렬·그룹 이름 표시 | `credentialSorting`, `afterFillSorting`, `showGroupNameInAutocomplete` | ✅ | M4 | |
 | 비밀번호 필드에서 생성기 열기 | `content/pwgen.js`, `usePasswordGeneratorIcons` | ✅ | M4 | |
-| 저장·갱신 제안 배너(위치 선택) | `content/banner.js`, `showLoginNotifications`, `bannerPosition` | ✅ | M2, M4 | 수동(M2), 자동 제안(M4) |
-| 저장 시 도메인만 저장, 기본 저장 그룹·매번 묻기 | `saveDomainOnly`, `defaultGroup`, `defaultGroupAlwaysAsk` | ✅ | M2, M4 | 기본 그룹 `HA Secure KeyPass`(§4.4) |
+| 저장·갱신 제안 배너(위치 선택) | `content/banner.js`, `showLoginNotifications`, `bannerPosition` | ✅ | M2, M4 | M2: 팝업의 "현재 페이지에서 가져오기"와 갱신 확인(수동). 자동 제안 배너는 M4 |
+| 저장 시 도메인만 저장, 기본 저장 그룹·매번 묻기 | `saveDomainOnly`, `defaultGroup`, `defaultGroupAlwaysAsk` | ✅ | M2, M4 | M2: 출처만 저장(`saveDomainOnly` 기본값), 기본 그룹 `HA Secure KeyPass`(§4.4). 매번 묻기는 M4 |
 | 저장 후 파비콘 받기 | `downloadFaviconAfterSave` | 🔁 | M4 | 탭의 파비콘을 넣는다(B 표 파비콘 행) |
 | 사용자 지정 로그인 필드 선택 | `content/custom-fields-banner.js` | ✅ | M4 | |
 | 단축키 | `manifest.json` `commands`(12개), `options/shortcuts.*` | ✅ | M4 | 입력·비밀번호만·TOTP·생성기·저장·필드 다시 감지·필드 지정·강제 다시 가져오기·잠금·다시 열기. `request_autotype` ❌(Auto-Type 없음), `reload_extension` ❌(개발용) |
@@ -202,12 +202,12 @@
 | HTTP 기본 인증(계정 선택 창, 자동 입력·전송) | `background/httpauth.js`, `popups/popup_httpauth.*`, `autoFillAndSend` | ✅ | M4 | 자동 전송 기본 꺼짐 |
 | 패스키 사용, 브라우저 기본 동작으로 넘기기, 기본 패스키 그룹 | `content/passkeys*.js`, `passkeys`, `passkeysFallback`, `defaultPasskeyGroup` | ✅ | M8 | |
 | 기본 비밀번호 관리자로 설정(브라우저 저장 끄기) | `defaultPasswordManager`, `common/global_ui.js`(`privacy.services.passwordSavingEnabled`) | ✅ | M4 | 2단계 선택 권한에 `privacy` 추가 필요 |
-| 가져온 계정 메모리 정리 시간 | `clearCredentialsTimeout`(10초) | 🔁 | M2 | offscreen 엔진의 잠금·정리 타이머 |
-| 알림, 시작 가이드, 문제 해결 가이드 | `showNotifications`, `options/getting_started.*` | ✅ | M2, M7 | 온보딩(2단계 권한 설명 포함) |
+| 가져온 계정 메모리 정리 시간 | `clearCredentialsTimeout`(10초) | 🔁 | M2 | 자동 잠금(확장을 안 쓴 지 N분, 화면 잠금)으로 대신한다. 엔진은 값을 입력할 때만 한 항목을 꺼낸다 |
+| 알림, 시작 가이드, 문제 해결 가이드 | `showNotifications`, `options/getting_started.*` | ✅ | M2, M7 | M2: 옵션 화면 안내 문구와 오류 문구. 시작 가이드(2단계 권한 설명 포함)는 M7 |
 | 테마(시스템·라이트·다크), 컴팩트 모드 | `colorTheme`, `useCompactMode`, `offscreen/` | ✅ | M7 | |
 | 설정 가져오기·내보내기 | `options/options.js` | ✅ | M7 | |
 | 관리자 정책 | `managed_storage.json`(`chrome.storage.managed`) | ⏳ | M10 | J 표와 같음 |
-| 디버그 로그 | `debugLogging` | 🔁 | M2 | 비밀 없는 진단만(I6) |
+| 디버그 로그 | `debugLogging` | 🔁 | M7 | M2 확장은 로그를 남기지 않는다. 비밀 없는 진단 화면은 M7(I6) |
 | KeePassXC 업데이트 확인 | `checkUpdateKeePassXC` | ❌ | — | HACS·스토어가 담당(J 표) |
 | 연결 방식(네이티브 메시징), NaCl 메시지 암호화 | `background/keepass.js`, `connectionMethod`, `nacl*.js` | ❌ | — | HTTPS API + 금고 종단간 암호화(G-1) |
 
@@ -227,9 +227,9 @@
 
 | 기능 | 원본 위치 | 처리 | M | 비고 |
 |---|---|---|---|---|
-| 클립보드 자동 지우기(10초) | `Config::Security_ClearClipboard*` | ✅ | M2 | 패널은 창에 포커스가 있을 때만 가능 |
+| 클립보드 자동 지우기(10초) | `Config::Security_ClearClipboard*` | ✅ | M2 | 확장: offscreen 문서가 N초 뒤 지움(팝업이 닫혀도) · `packages/extension/test/engine.test.ts`. 패널은 창에 포커스가 있을 때만 가능 |
 | 유휴 시 잠금(900초) | `Config::Security_LockDatabaseIdle*` | ✅ | M1 | 기본 15분 · `packages/frame/test/controller.test.ts` |
-| 화면 잠금·사용자 전환 시 잠금 | `Config::Security_LockDatabaseScreenLock` | 🔁 | M2 | `chrome.idle`의 `locked` |
+| 화면 잠금·사용자 전환 시 잠금 | `Config::Security_LockDatabaseScreenLock` | 🔁 | M2 | `chrome.idle`의 `locked`(기본 켬) · 사람 확인 [MANUAL_CHECKS.md](MANUAL_CHECKS.md) 11번 |
 | 최소화 시 잠금 | `Config::Security_LockDatabaseMinimize` | 🔁 | M1 | 패널이 숨겨진 뒤 일정 시간(기본 5분, 바로·안 함 선택) |
 | 검색어 자동 지우기 | `Config::Security_ClearSearch*` | ✅ | M3 | |
 | 미리보기에서 비밀번호·TOTP 숨김 | `Config::Security_Hide*PreviewPanel` | ✅ | M3 | |
@@ -247,7 +247,7 @@
 | SSH Agent | `src/sshagent/` | ❌ | `KeeAgent.settings` 첨부는 보존 |
 | Secret Service | `src/fdosecrets/` | ❌ | |
 | 트레이, 시작 시 실행, 창 최소화 동작 | `Config::GUI_*` | ❌ | |
-| 업데이트 확인 | `src/networking/UpdateChecker` | 🔁 | HACS·스토어가 담당. 통합과 확장의 버전 호환 확인(M2) |
+| 업데이트 확인 | `src/networking/UpdateChecker` | 🔁 | HACS·스토어가 담당. 확장이 로그인 때 `/info`의 API 버전·`min_client_version`을 확인(M2) · `packages/extension/test/settings-badge.test.ts` |
 | 명령줄 옵션·환경 변수 | `docs/topics/UserInterface.adoc` | ❌ | |
 | 관리자 정책 | `docs/topics/AdminOptions.adoc` | ⏳ | `chrome.storage.managed` (M10) |
 
@@ -278,7 +278,7 @@
 | 출처 정규화 | `origins.py` | ✅ | M5 | |
 | 여러 출처(Related Origin Requests), `/.well-known/webauthn` | `origins.py`, `http_views.py` | ⏳ | M10 | 로그인 모듈에만 필요 |
 | "로그인 유지" 호환 | `www/webauthn-login.js` | ⏳ | M10 | |
-| 사용자별 독립 관리 | `store.py` | ✅ | M1 | 금고·설정 사용자별(기기는 M2) · `tests/test_http_api.py`(다른 사용자 403) |
+| 사용자별 독립 관리 | `store.py` | ✅ | M1 | 금고·설정·기기가 사용자별 · `tests/test_http_api.py`(다른 사용자 403), `tests/test_devices.py` |
 | 설정 흐름·옵션 흐름 | `config_flow.py` | ✅ | M1 | 최대 크기·백업 보존·사이드바 · `tests/test_config_flow.py` |
 | YAML 설정 가져오기 | `__init__.py` | ❌ | — | 신규 통합이라 불필요 |
 | 다국어 프런트(패널·로그인 화면) | `frontend_translations.py`, `www/translations/` | ✅ | M1, M7 | |
@@ -293,6 +293,6 @@
 | Home Assistant 센서·이벤트·서비스·수리 항목 | M6 | Home Assistant다운 연동 |
 | Lovelace 카드 | M6 | 대시보드 요청 |
 | 만료 임박 알림 예시 자동화 | M6 | |
-| 오프라인 캐시(HA가 꺼져도 조회) | M2 | 가정용 서버의 가용성 보완 |
+| 오프라인 캐시(HA가 꺼져도 조회) | M2 | 가정용 서버의 가용성 보완 · `packages/extension/test/engine.test.ts`, `e2e/extension.spec.ts` |
 | 서버 백업 링과 복원 화면 | M1, M3 | |
 | 항목 유형(카드·신원·보안 메모·와이파이) | M10 | 1Password와 비슷한 사용성 |

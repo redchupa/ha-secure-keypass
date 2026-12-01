@@ -11,10 +11,21 @@ This project builds on the following works:
 - ha-webauthn-mfa (MIT) — the https://ha.test development setup
   (compose.yaml, Caddyfile) and the CI workflow layout follow its approach.
   https://github.com/anrolosia/ha-webauthn-mfa
-- KeePassXC (GPL-3.0-or-later) — feature specification and behaviour used as
-  the reference for compatibility. Code ported from KeePassXC in later
-  milestones is marked at the place where it is used.
+- KeePassXC (GPL-2.0-or-later / GPL-3.0) — feature specification and behaviour
+  used as the reference for compatibility. Ported code is marked where it is
+  used; so far the browser URL matching rules
+  (packages/core/src/urlmatch, from src/browser/BrowserService.cpp and
+  src/gui/UrlTools.cpp) and test cases rewritten from tests/TestBrowser.cpp
+  and tests/TestUrlTools.cpp. Copyright (C) KeePassXC Team.
   https://github.com/keepassxreboot/keepassxc
+- KeePassXC-Browser (GPL-3.0) — behaviour reference for the extension
+  (saveDomainOnly default, popup flow). No code or assets copied.
+  https://github.com/keepassxreboot/keepassxc-browser
+- tldts (MIT) — public suffix list lookups for URL matching.
+  https://github.com/remusao/tldts
+- Lit (BSD-3-Clause) and Material Design Icons via @mdi/js (Apache-2.0) —
+  panel and extension user interface.
+  https://lit.dev · https://github.com/Templarian/MaterialDesign-JS
 - Argon2 reference test vector from the phc-winner-argon2 test suite
   (CC0 / Apache-2.0), used in tests only.
   https://github.com/P-H-C/phc-winner-argon2

@@ -1,0 +1,1218 @@
+/**
+ * Toolbar popup (PLAN.md §4.8, R4, R5): unlock, the current site's logins →
+ * fill, search, details and copy, add or update a login ("Get from this
+ * page"), password generator, lock.
+ *
+ * The popup asks the service worker for everything; it holds plaintext only
+ * for what is on screen (a revealed password, the add/edit form).
+ */
+import { css, html, LitElement, nothing, type TemplateResult } from 'lit';
+import {
+  mdiAccountOutline,
+  mdiAlertOutline,
+  mdiArrowLeft,
+  mdiClose,
+  mdiCogOutline,
+  mdiContentCopy,
+  mdiDiceMultipleOutline,
+  mdiEyeOffOutline,
+  mdiEyeOutline,
+  mdiFormTextboxPassword,
+  mdiKeyOutline,
+  mdiLockOutline,
+  mdiMagnify,
+  mdiPencilOutline,
+  mdiPlus,
+  mdiSync,
+  mdiTrayArrowDown,
+} from '@mdi/js';
+import {
+  DEFAULT_GENERATOR,
+  generatePassword,
+  MAX_LENGTH,
+  type GeneratorOptions,
+} from '@haskp/core/generator';
+import { applyLanguage, t, translator } from '../shared/i18n';
+import {
+  askBackground,
+  errorCode,
+  ENTRY_LIMITS,
+  type EngineStatus,
+  type EntryInput,
+  type LoginDetail,
+  type LoginSummary,
+  type Notice,
+  type PageForm,
+  type TabLogins,
+  type UiState,
+  type VaultSummary,
+} from '../shared/messages';
+import { baseStyles, hostOf, icon, onEnter } from '../shared/ui';
+
+type View = 'main' | 'detail' | 'edit' | 'generator';
+
+interface Editing {
+  entryId: string | null;
+  fields: EntryInput;
+}
+
+/** Test builds may name the target tab (`?tab=<id>`); release builds always use the active tab. */
+function testTabId(): number | undefined {
+  if (!__HASKP_TEST_BUILD__) return undefined;
+  const value = Number(new URLSearchParams(location.search).get('tab'));
+  return Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+}
+
+const EMPTY_ENTRY: EntryInput = { title: '', url: '', userName: '', password: '', notes: '' };
+
+/** i18n key for an error code from the service worker or engine. */
+function errorKey(code: string): string {
+  const direct: Record<string, string> = {
+    wrong_password: 'unlock.wrong_password',
+    corrupt: 'unlock.corrupt',
+    need_title_or_url: 'entry.need_title_or_url',
+    too_large: 'errors.too_large',
+    rate_limited: 'errors.rate_limited',
+    generic: 'errors.generic',
+  };
+  if (direct[code]) return direct[code];
+  return translator.has(`ext.errors.${code}`) ? `ext.errors.${code}` : 'errors.generic';
+}
+
+export class PopupApp extends LitElement {
+  static override properties = {
+    state: { state: true },
+    view: { state: true },
+    tabInfo: { state: true },
+    query: { state: true },
+    results: { state: true },
+    detail: { state: true },
+    revealed: { state: true },
+    editing: { state: true },
+    sameLogin: { state: true },
+    generator: { state: true },
+    generated: { state: true },
+    toast: { state: true },
+    error: { state: true },
+    busy: { state: true },
+    vaults: { state: true },
+    selectedVault: { state: true },
+  };
+
+  declare state: UiState | null;
+  declare view: View;
+  declare tabInfo: TabLogins | null;
+  declare query: string;
+  declare results: LoginSummary[];
+  declare detail: LoginDetail | null;
+  declare revealed: string | null;
+  declare editing: Editing | null;
+  declare sameLogin: { entryId: string; userName: string } | null;
+  declare generator: GeneratorOptions;
+  declare generated: string;
+  declare toast: string | null;
+  declare error: string | null;
+  declare busy: boolean;
+  declare vaults: VaultSummary[];
+  declare selectedVault: string | null;
+  #toastTimer: ReturnType<typeof setTimeout> | undefined;
+  #searchTimer: ReturnType<typeof setTimeout> | undefined;
+  #returnTo: View = 'main';
+
+  readonly #onMessage = (message: unknown): boolean => {
+    // Status broadcasts from the engine; never answered here.
+    if ((message as { kind?: unknown } | null)?.kind === 'engine.changed') void this.#refresh();
+    return false;
+  };
+  readonly #onStorage = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
+    if (area === 'local' && ('settings' in changes || 'auth' in changes)) void this.#refresh();
+  };
+
+  constructor() {
+    super();
+    this.state = null;
+    this.view = 'main';
+    this.tabInfo = null;
+    this.query = '';
+    this.results = [];
+    this.detail = null;
+    this.revealed = null;
+    this.editing = null;
+    this.sameLogin = null;
+    this.generator = { ...DEFAULT_GENERATOR };
+    this.generated = '';
+    this.toast = null;
+    this.error = null;
+    this.busy = false;
+    this.vaults = [];
+    this.selectedVault = null;
+  }
+
+  static override styles = [
+    baseStyles,
+    css`
+      :host {
+        width: 380px;
+        min-height: 220px;
+        max-height: 590px;
+        overflow-y: auto;
+      }
+      header {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 10px 10px 10px 14px;
+        border-bottom: 1px solid var(--divider);
+        position: sticky;
+        top: 0;
+        background: var(--bg);
+        z-index: 1;
+      }
+      header .site {
+        flex: 1;
+        min-width: 0;
+      }
+      main {
+        padding: 12px 14px 14px;
+        display: grid;
+        gap: 12px;
+      }
+      ul.logins {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: grid;
+        gap: 2px;
+      }
+      ul.logins li {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        border-radius: 8px;
+        padding: 2px 2px 2px 4px;
+      }
+      ul.logins li:hover {
+        background: var(--surface);
+      }
+      .login-main {
+        flex: 1;
+        min-width: 0;
+        justify-content: flex-start;
+        text-align: start;
+        color: var(--text);
+        padding: 4px 6px;
+        min-height: 40px;
+        display: grid;
+        gap: 0;
+      }
+      .login-main:hover {
+        background: transparent;
+      }
+      .login-title {
+        font-weight: 500;
+      }
+      .tag {
+        font-size: 11px;
+        color: var(--warning);
+      }
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      .field {
+        display: grid;
+        gap: 2px;
+        padding: 6px 0;
+        border-bottom: 1px solid var(--divider);
+      }
+      .field .value {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+      }
+      .toast {
+        position: sticky;
+        bottom: 8px;
+        margin: 0 14px 10px;
+        background: #323232;
+        color: #fff;
+        padding: 8px 12px;
+        border-radius: 8px;
+      }
+      footer {
+        padding: 0 14px 12px;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .generated {
+        font-size: 16px;
+        padding: 10px;
+        border-radius: 8px;
+        background: var(--surface);
+        min-height: 44px;
+      }
+      .dialog {
+        border: 1px solid var(--divider);
+        border-radius: var(--radius);
+        padding: 10px;
+        display: grid;
+        gap: 8px;
+        background: var(--surface);
+      }
+    `,
+  ];
+
+  override connectedCallback(): void {
+    super.connectedCallback();
+    chrome.runtime.onMessage.addListener(this.#onMessage);
+    chrome.storage.onChanged.addListener(this.#onStorage);
+    translator.onChange(() => this.requestUpdate());
+    void this.#refresh(true);
+  }
+
+  override updated(): void {
+    // Dynamically inserted inputs ignore `autofocus`; focus the master password once.
+    const master = this.renderRoot.querySelector<HTMLInputElement>('#master');
+    if (master && !master.dataset.focused) {
+      master.dataset.focused = '1';
+      master.focus();
+    }
+  }
+
+  override disconnectedCallback(): void {
+    chrome.runtime.onMessage.removeListener(this.#onMessage);
+    chrome.storage.onChanged.removeListener(this.#onStorage);
+    super.disconnectedCallback();
+  }
+
+  // ------------------------------------------------------------ data
+
+  async #refresh(first = false): Promise<void> {
+    try {
+      const state = await askBackground<UiState>({ kind: 'state' });
+      applyLanguage(state.settings.language);
+      const wasReady = this.state?.status === 'ready';
+      this.state = state;
+      if (state.vaults?.length) this.vaults = state.vaults;
+      this.selectedVault ??= state.settings.vaultId ?? state.vaults[0]?.vault_id ?? null;
+      if (state.status === 'locked' && (first || this.vaults.length === 0)) void this.#loadVaults();
+      if (state.status === 'ready') {
+        // Remote changes and unlocks both arrive here: refresh what is on screen.
+        void this.#loadTab();
+        if (!wasReady || first) this.results = [];
+        else if (this.query.trim()) this.#search(this.query);
+      }
+      if (state.status !== 'ready') {
+        this.view = 'main';
+        this.tabInfo = null;
+        this.detail = null;
+        this.revealed = null;
+      }
+    } catch (error) {
+      this.error = errorKey(errorCode(error));
+    }
+  }
+
+  async #loadVaults(): Promise<void> {
+    try {
+      this.vaults = (await askBackground<VaultSummary[] | null>({ kind: 'vault.list' })) ?? [];
+      if (!this.vaults.some((vault) => vault.vault_id === this.selectedVault)) {
+        this.selectedVault = this.state?.settings.vaultId ?? this.vaults[0]?.vault_id ?? null;
+      }
+    } catch {
+      // Offline: the cached list (from `state`) stays.
+    }
+  }
+
+  async #loadTab(): Promise<void> {
+    try {
+      const tabId = testTabId();
+      this.tabInfo = await askBackground<TabLogins>(
+        tabId === undefined ? { kind: 'tab.logins' } : { kind: 'tab.logins', tabId },
+      );
+    } catch (error) {
+      this.tabInfo = null;
+      this.error = errorKey(errorCode(error));
+    }
+  }
+
+  #showToast(key: string, params?: Record<string, string | number>): void {
+    this.toast = t(key, params);
+    clearTimeout(this.#toastTimer);
+    this.#toastTimer = setTimeout(() => (this.toast = null), 3500);
+  }
+
+  async #run<T>(task: () => Promise<T>): Promise<T | undefined> {
+    this.busy = true;
+    this.error = null;
+    try {
+      return await task();
+    } catch (error) {
+      this.error = errorKey(errorCode(error));
+      return undefined;
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  // --------------------------------------------------------- actions
+
+  async #unlock(): Promise<void> {
+    const input = this.renderRoot.querySelector<HTMLInputElement>('#master');
+    const password = input?.value ?? '';
+    const vaultId = this.selectedVault;
+    if (!vaultId || !password) return;
+    const status = await this.#run(() =>
+      askBackground<EngineStatus>({ kind: 'vault.unlock', vaultId, password }),
+    );
+    if (input) input.value = '';
+    if (status) await this.#refresh();
+  }
+
+  async #lock(): Promise<void> {
+    await this.#run(() => askBackground({ kind: 'vault.lock' }));
+    await this.#refresh();
+  }
+
+  async #fill(login: LoginSummary): Promise<void> {
+    const tabId = this.tabInfo?.tabId;
+    if (tabId === undefined) return;
+    const done = await this.#run(() =>
+      askBackground({ kind: 'tab.fill', tabId, entryId: login.id }),
+    );
+    if (done) {
+      this.#showToast('ext.popup.filled');
+      // Like KeePassXC-Browser: the popup closes after filling (test builds keep it open).
+      if (!__HASKP_TEST_BUILD__) setTimeout(() => window.close(), 400);
+    }
+  }
+
+  async #copy(entryId: string, field: 'UserName' | 'Password'): Promise<void> {
+    const result = await this.#run(() =>
+      askBackground<{ copied: boolean }>({ kind: 'entry.copy', entryId, field }),
+    );
+    if (!result) return;
+    if (!result.copied) this.#showToast('clipboard.failed');
+    else if (field === 'UserName') this.#showToast('ext.popup.copied_username');
+    else {
+      const seconds = this.state?.settings.clipboardClearSeconds ?? 0;
+      this.#showToast(seconds > 0 ? 'clipboard.copied' : 'clipboard.copied_no_clear', { seconds });
+    }
+  }
+
+  async #openDetail(login: LoginSummary): Promise<void> {
+    const detail = await this.#run(() =>
+      askBackground<LoginDetail>({ kind: 'entry.detail', entryId: login.id }),
+    );
+    if (!detail) return;
+    this.detail = detail;
+    this.revealed = null;
+    this.view = 'detail';
+  }
+
+  async #toggleReveal(): Promise<void> {
+    if (this.revealed !== null) {
+      this.revealed = null;
+      return;
+    }
+    const detail = this.detail;
+    if (!detail) return;
+    const result = await this.#run(() =>
+      askBackground<{ password: string }>({ kind: 'entry.reveal', entryId: detail.id }),
+    );
+    if (result) this.revealed = result.password;
+  }
+
+  #search(query: string): void {
+    this.query = query;
+    clearTimeout(this.#searchTimer);
+    if (!query.trim()) {
+      this.results = [];
+      return;
+    }
+    this.#searchTimer = setTimeout(async () => {
+      const results = await this.#run(() =>
+        askBackground<LoginSummary[]>({ kind: 'entry.search', query: query.trim() }),
+      );
+      if (results && this.query === query) this.results = results;
+    }, 150);
+  }
+
+  #startAdd(): void {
+    const origin = this.tabInfo?.origin ?? '';
+    this.editing = {
+      entryId: null,
+      fields: { ...EMPTY_ENTRY, url: origin, title: hostOf(origin) },
+    };
+    this.sameLogin = null;
+    this.#returnTo = 'main';
+    this.view = 'edit';
+  }
+
+  async #startEdit(): Promise<void> {
+    const detail = this.detail;
+    if (!detail) return;
+    const password =
+      this.revealed ??
+      (
+        await this.#run(() =>
+          askBackground<{ password: string }>({ kind: 'entry.reveal', entryId: detail.id }),
+        )
+      )?.password;
+    if (password === undefined) return;
+    this.editing = {
+      entryId: detail.id,
+      fields: {
+        title: detail.title,
+        url: detail.url,
+        userName: detail.userName,
+        password,
+        notes: detail.notes,
+      },
+    };
+    this.sameLogin = null;
+    this.#returnTo = 'detail';
+    this.view = 'edit';
+  }
+
+  #readForm(): EntryInput {
+    const value = (name: string): string =>
+      this.renderRoot.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[name="${name}"]`)
+        ?.value ?? '';
+    return {
+      title: value('title'),
+      url: value('url'),
+      userName: value('userName'),
+      password: value('password'),
+      notes: value('notes'),
+    };
+  }
+
+  async #getFromPage(): Promise<void> {
+    const tabId = this.tabInfo?.tabId;
+    if (tabId === undefined || !this.editing) return;
+    const form = await this.#run(() => askBackground<PageForm>({ kind: 'tab.read', tabId }));
+    if (!form) return;
+    const current = this.#readForm();
+    if (!form.userName && !form.password) {
+      this.#showToast('ext.popup.nothing_on_page');
+      return;
+    }
+    this.editing = {
+      ...this.editing,
+      fields: {
+        ...current,
+        url: form.url,
+        title: current.title || form.title,
+        userName: form.userName || current.userName,
+        password: form.password || current.password,
+      },
+    };
+    this.#showToast('ext.popup.got_from_page');
+  }
+
+  async #save(forceNew = false): Promise<void> {
+    const editing = this.editing;
+    if (!editing) return;
+    const fields = this.#readForm();
+    if (!fields.title.trim() && !fields.url.trim()) {
+      this.error = 'entry.need_title_or_url';
+      return;
+    }
+    if (editing.entryId === null && !forceNew && fields.userName) {
+      const same = await this.#run(() =>
+        askBackground<{ entryId: string | null }>({
+          kind: 'entry.same',
+          url: fields.url,
+          userName: fields.userName,
+        }),
+      );
+      if (same?.entryId) {
+        this.editing = { ...editing, fields };
+        this.sameLogin = { entryId: same.entryId, userName: fields.userName };
+        return;
+      }
+    }
+    const saved = await this.#run(() =>
+      editing.entryId === null
+        ? askBackground<{ entryId: string }>({ kind: 'entry.add', fields })
+        : askBackground<{ entryId: string }>({
+            kind: 'entry.update',
+            entryId: editing.entryId,
+            fields,
+          }),
+    );
+    if (!saved) return;
+    this.#afterSave();
+  }
+
+  async #updateSame(): Promise<void> {
+    const same = this.sameLogin;
+    const editing = this.editing;
+    if (!same || !editing) return;
+    const { password, notes } = editing.fields;
+    const fields: Partial<EntryInput> = notes ? { password, notes } : { password };
+    const saved = await this.#run(() =>
+      askBackground<{ entryId: string }>({ kind: 'entry.update', entryId: same.entryId, fields }),
+    );
+    if (saved) this.#afterSave();
+  }
+
+  #afterSave(): void {
+    this.editing = null;
+    this.sameLogin = null;
+    this.detail = null;
+    this.revealed = null;
+    this.view = 'main';
+    this.#showToast('ext.popup.saved');
+    void this.#loadTab();
+    if (this.query) this.#search(this.query);
+  }
+
+  #regenerate(): void {
+    try {
+      this.generated = generatePassword(this.generator);
+    } catch {
+      this.generated = '';
+    }
+  }
+
+  #openGenerator(returnTo: View): void {
+    if (this.view === 'edit' && this.editing)
+      this.editing = { ...this.editing, fields: this.#readForm() };
+    this.#returnTo = returnTo;
+    this.view = 'generator';
+    this.#regenerate();
+  }
+
+  #useGenerated(): void {
+    const password = this.generated;
+    if (!password) return;
+    const base = this.editing ?? {
+      entryId: null,
+      fields: {
+        ...EMPTY_ENTRY,
+        url: this.tabInfo?.origin ?? '',
+        title: hostOf(this.tabInfo?.origin ?? null),
+      },
+    };
+    this.editing = { ...base, fields: { ...base.fields, password } };
+    this.view = 'edit';
+  }
+
+  async #copyGenerated(): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(this.generated);
+      this.#showToast('clipboard.copied_no_clear');
+    } catch {
+      this.#showToast('clipboard.failed');
+    }
+  }
+
+  #openOptions(): void {
+    void chrome.runtime.openOptionsPage();
+  }
+
+  #openPanel(): void {
+    const server = this.state?.settings.servers[0];
+    if (server) void chrome.tabs.create({ url: `${server}/secure-keypass` });
+  }
+
+  async #exportPending(): Promise<void> {
+    const file = await this.#run(() =>
+      askBackground<{ name: string; base64: string } | null>({ kind: 'vault.export_pending' }),
+    );
+    if (!file) return;
+    const bytes = Uint8Array.from(atob(file.base64), (char) => char.charCodeAt(0));
+    const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = file.name;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  }
+
+  async #discardPending(): Promise<void> {
+    if (!confirm(t('unlock.discard_pending_confirm'))) return;
+    await this.#run(() => askBackground({ kind: 'vault.discard_pending' }));
+    await this.#refresh();
+  }
+
+  // ---------------------------------------------------------- render
+
+  override render(): TemplateResult {
+    const state = this.state;
+    return html`
+      ${this.#header()}
+      <main aria-busy=${this.busy ? 'true' : 'false'}>
+        ${state === null ? html`<p class="muted">${t('common.loading')}</p>` : this.#body(state)}
+        ${this.error ? html`<p class="error" role="alert">${t(this.error)}</p>` : nothing}
+      </main>
+      ${state?.status === 'ready' ? this.#footer(state.engine) : nothing}
+      ${this.toast ? html`<div class="toast" role="status">${this.toast}</div>` : nothing}
+    `;
+  }
+
+  #header(): TemplateResult {
+    const ready = this.state?.status === 'ready';
+    const origin = this.tabInfo?.origin ?? null;
+    return html`<header>
+      ${
+        this.view !== 'main'
+          ? html`<button
+              class="icon-button"
+              aria-label=${t('ext.popup.back')}
+              title=${t('ext.popup.back')}
+              @click=${() => (this.view = this.view === 'edit' || this.view === 'generator' ? this.#returnTo : 'main')}
+            >
+              ${icon(mdiArrowLeft)}
+            </button>`
+          : html`${icon(mdiKeyOutline)}`
+      }
+      <div class="site">
+        <h1 class="ellipsis">${t('common.app_name')}</h1>
+        ${ready && origin ? html`<div class="small muted ellipsis" id="site-host">${hostOf(origin)}</div>` : nothing}
+      </div>
+      ${
+        ready
+          ? html`<button
+              class="icon-button"
+              id="lock"
+              aria-label=${t('common.lock')}
+              title=${t('common.lock')}
+              @click=${() => void this.#lock()}
+            >
+              ${icon(mdiLockOutline)}
+            </button>`
+          : nothing
+      }
+      <button
+        class="icon-button"
+        aria-label=${t('common.settings')}
+        title=${t('common.settings')}
+        @click=${() => this.#openOptions()}
+      >
+        ${icon(mdiCogOutline)}
+      </button>
+    </header>`;
+  }
+
+  #body(state: UiState): TemplateResult {
+    switch (state.status) {
+      case 'not_configured':
+        return this.#callToAction('ext.popup.setup_title', 'ext.popup.setup_body');
+      case 'login_needed':
+        return this.#callToAction('ext.popup.login_title', 'ext.popup.login_body');
+      case 'locked':
+        return this.#lockedView(state);
+      case 'ready':
+        switch (this.view) {
+          case 'detail':
+            return this.#detailView();
+          case 'edit':
+            return this.#editView();
+          case 'generator':
+            return this.#generatorView();
+          default:
+            return this.#mainView(state);
+        }
+    }
+  }
+
+  #callToAction(title: string, body: string): TemplateResult {
+    return html`<section class="stack">
+      <h2>${t(title)}</h2>
+      <p class="muted">${t(body)}</p>
+      <div>
+        <button class="primary" @click=${() => this.#openOptions()}>
+          ${t('ext.popup.open_settings')}
+        </button>
+      </div>
+    </section>`;
+  }
+
+  #lockedView(state: UiState): TemplateResult {
+    const engine = state.engine;
+    if (this.vaults.length === 0) {
+      return html`<section class="stack">
+        <h2>${t('unlock.title')}</h2>
+        <p class="muted">${t('ext.popup.no_vaults')}</p>
+        <div class="actions">
+          <button class="outlined" @click=${() => this.#openPanel()}>
+            ${t('ext.popup.open_panel')}
+          </button>
+          <button @click=${() => void this.#loadVaults()}>
+            ${icon(mdiSync)} ${t('ext.options.refresh')}
+          </button>
+        </div>
+      </section>`;
+    }
+    return html`<section class="stack">
+      <h2>${t('unlock.title')}</h2>
+      ${this.#notices(engine?.notices ?? [])}
+      ${engine?.pending ? html`<p class="notice warning small">${t('unlock.pending_notice')}</p>` : nothing}
+      ${
+        this.vaults.length > 1
+          ? html`<label
+              >${t('unlock.vault_label')}
+              <select
+                id="vault"
+                @change=${(event: Event) => (this.selectedVault = (event.target as HTMLSelectElement).value)}
+              >
+                ${this.vaults.map(
+                  (vault) =>
+                    html`<option
+                      value=${vault.vault_id}
+                      ?selected=${vault.vault_id === this.selectedVault}
+                    >
+                      ${vault.label}
+                    </option>`,
+                )}
+              </select>
+            </label>`
+          : html`<p class="muted ellipsis">${this.vaults[0]?.label}</p>`
+      }
+      <label
+        >${t('unlock.password_label')}
+        <input
+          id="master"
+          type="password"
+          autocomplete="current-password"
+          @keydown=${onEnter(() => void this.#unlock())}
+        />
+      </label>
+      <div>
+        <button
+          class="primary"
+          id="unlock"
+          ?disabled=${this.busy}
+          @click=${() => void this.#unlock()}
+        >
+          ${this.busy ? t('unlock.unlocking') : t('unlock.submit')}
+        </button>
+      </div>
+    </section>`;
+  }
+
+  #notices(notices: Notice[]): TemplateResult | typeof nothing {
+    if (notices.length === 0) return nothing;
+    return html`${notices.map(
+      (notice) =>
+        html`<div class="notice ${notice.tone}" role="status">
+          ${icon(mdiAlertOutline)}
+          <div class="grow stack">
+            <p>${t(notice.key, notice.params)}</p>
+            ${
+              notice.key === 'sync.rolled_back'
+                ? html`<div class="actions">
+                    <button
+                      class="outlined"
+                      @click=${() => void this.#run(() => askBackground({ kind: 'vault.rollback', choice: 'keep_mine' }))}
+                    >
+                      ${t('sync.keep_mine')}
+                    </button>
+                    <button
+                      class="outlined"
+                      @click=${() => void this.#run(() => askBackground({ kind: 'vault.rollback', choice: 'use_server' }))}
+                    >
+                      ${t('sync.use_server')}
+                    </button>
+                  </div>`
+                : nothing
+            }
+            ${
+              notice.key === 'unlock.pending_unreadable'
+                ? html`<div class="actions">
+                    <button class="outlined" @click=${() => void this.#exportPending()}>
+                      ${icon(mdiTrayArrowDown)} ${t('unlock.download_pending')}
+                    </button>
+                    <button class="danger" @click=${() => void this.#discardPending()}>
+                      ${t('unlock.discard_pending')}
+                    </button>
+                  </div>`
+                : nothing
+            }
+          </div>
+          <button
+            class="icon-button"
+            aria-label=${t('common.close')}
+            @click=${() => void this.#run(() => askBackground({ kind: 'notice.dismiss', key: notice.key }))}
+          >
+            ${icon(mdiClose)}
+          </button>
+        </div>`,
+    )}`;
+  }
+
+  #loginRow(login: LoginSummary, canFill: boolean): TemplateResult {
+    const title = login.title || hostOf(login.url) || t('table.untitled');
+    return html`<li data-entry=${login.id}>
+      <button
+        class="login-main"
+        title=${canFill ? t('ext.popup.fill_named', { title }) : t('ext.popup.details')}
+        @click=${() => (canFill ? void this.#fill(login) : void this.#openDetail(login))}
+      >
+        <span class="login-title ellipsis">${title}</span>
+        <span class="small muted ellipsis"
+          >${login.userName || '—'}${login.groupName ? ` · ${login.groupName}` : ''}</span
+        >
+        ${login.insecure ? html`<span class="tag">${t('ext.popup.insecure_login')}</span>` : nothing}
+      </button>
+      ${
+        canFill
+          ? html`<button class="primary fill" @click=${() => void this.#fill(login)}>
+              ${t('ext.popup.fill')}
+            </button>`
+          : nothing
+      }
+      <button
+        class="icon-button"
+        aria-label=${t('table.copy_username')}
+        title=${t('table.copy_username')}
+        @click=${() => void this.#copy(login.id, 'UserName')}
+      >
+        ${icon(mdiAccountOutline)}
+      </button>
+      <button
+        class="icon-button"
+        aria-label=${t('table.copy_password')}
+        title=${t('table.copy_password')}
+        @click=${() => void this.#copy(login.id, 'Password')}
+      >
+        ${icon(mdiContentCopy)}
+      </button>
+      <button
+        class="icon-button"
+        aria-label=${t('ext.popup.details')}
+        title=${t('ext.popup.details')}
+        @click=${() => void this.#openDetail(login)}
+      >
+        ${icon(mdiFormTextboxPassword)}
+      </button>
+    </li>`;
+  }
+
+  #mainView(state: UiState): TemplateResult {
+    const engine = state.engine;
+    const tab = this.tabInfo;
+    const fillable = new Set(tab?.logins.map((login) => login.id) ?? []);
+    return html`
+      ${this.#notices(engine?.notices ?? [])}
+      ${engine?.offline ? html`<p class="notice warning small">${t('ext.popup.offline')}</p>` : nothing}
+      <section class="stack" aria-labelledby="site-heading">
+        <h3 id="site-heading">${t('ext.popup.this_site')}</h3>
+        ${tab?.insecure ? html`<p class="notice warning small">${t('ext.popup.insecure_page')}</p>` : nothing}
+        ${
+          !tab
+            ? html`<p class="muted small">${t('common.loading')}</p>`
+            : !tab.origin
+              ? html`<p class="muted small">${t('ext.popup.not_a_website')}</p>`
+              : tab.logins.length === 0
+                ? html`<p class="muted small" id="no-logins">
+                    ${t('ext.popup.no_logins', { host: hostOf(tab.origin) })}
+                  </p>`
+                : html`<ul class="logins" id="site-logins">
+                    ${tab.logins.map((login) => this.#loginRow(login, true))}
+                  </ul>`
+        }
+      </section>
+      <section class="stack">
+        <label class="row">
+          ${icon(mdiMagnify)}
+          <input
+            id="search"
+            class="grow"
+            type="search"
+            placeholder=${t('vault.search_placeholder')}
+            aria-label=${t('ext.popup.search')}
+            .value=${this.query}
+            @input=${(event: Event) => this.#search((event.target as HTMLInputElement).value)}
+          />
+        </label>
+        ${
+          this.query.trim()
+            ? this.results.length === 0
+              ? html`<p class="muted small">
+                  ${t('vault.no_results', { query: this.query.trim() })}
+                </p>`
+              : html`<ul class="logins" id="search-results">
+                  ${this.results.map((login) => this.#loginRow(login, fillable.has(login.id)))}
+                </ul>`
+            : nothing
+        }
+      </section>
+      <div class="actions">
+        <button class="outlined" id="add" @click=${() => this.#startAdd()}>
+          ${icon(mdiPlus)} ${t('vault.add')}
+        </button>
+        <button class="outlined" id="generator" @click=${() => this.#openGenerator('main')}>
+          ${icon(mdiDiceMultipleOutline)} ${t('ext.popup.generator')}
+        </button>
+      </div>
+    `;
+  }
+
+  #detailView(): TemplateResult {
+    const detail = this.detail;
+    if (!detail) return html``;
+    const canFill = this.tabInfo?.logins.some((login) => login.id === detail.id) ?? false;
+    return html`<section class="stack" id="detail">
+      <h2 class="ellipsis">${detail.title || t('table.untitled')}</h2>
+      ${detail.groupName ? html`<p class="small muted">${t('ext.popup.group', { name: detail.groupName })}</p>` : nothing}
+      <div class="field">
+        <span class="small muted">${t('entry.username_label')}</span>
+        <div class="value">
+          <span class="grow ellipsis" id="detail-username">${detail.userName || '—'}</span>
+          <button
+            class="icon-button"
+            aria-label=${t('table.copy_username')}
+            @click=${() => void this.#copy(detail.id, 'UserName')}
+          >
+            ${icon(mdiContentCopy)}
+          </button>
+        </div>
+      </div>
+      <div class="field">
+        <span class="small muted">${t('entry.password_label')}</span>
+        <div class="value">
+          <span class="grow mono" id="detail-password" ?data-revealed=${this.revealed !== null}>
+            ${this.revealed ?? (detail.hasPassword ? '••••••••' : '—')}
+          </span>
+          <button
+            class="icon-button"
+            aria-label=${this.revealed === null ? t('table.reveal') : t('table.conceal')}
+            @click=${() => void this.#toggleReveal()}
+          >
+            ${icon(this.revealed === null ? mdiEyeOutline : mdiEyeOffOutline)}
+          </button>
+          <button
+            class="icon-button"
+            aria-label=${t('table.copy_password')}
+            @click=${() => void this.#copy(detail.id, 'Password')}
+          >
+            ${icon(mdiContentCopy)}
+          </button>
+        </div>
+      </div>
+      <div class="field">
+        <span class="small muted">${t('entry.url_label')}</span>
+        <span class="ellipsis">${detail.url || '—'}</span>
+      </div>
+      ${
+        detail.notes
+          ? html`<div class="field">
+              <span class="small muted">${t('entry.notes_label')}</span>
+              <span class="notes">${detail.notes}</span>
+            </div>`
+          : nothing
+      }
+      <p class="small muted">
+        ${t('entry.modified_at', { date: translator.formatDateTime(detail.modified) })}
+      </p>
+      <div class="actions">
+        ${
+          canFill
+            ? html`<button class="primary" @click=${() => void this.#fill(detail)}>
+                ${t('ext.popup.fill')}
+              </button>`
+            : nothing
+        }
+        <button class="outlined" id="edit" @click=${() => void this.#startEdit()}>
+          ${icon(mdiPencilOutline)} ${t('common.edit')}
+        </button>
+      </div>
+    </section>`;
+  }
+
+  #editView(): TemplateResult {
+    const editing = this.editing;
+    if (!editing) return html``;
+    const fields = editing.fields;
+    const canRead = Boolean(this.tabInfo?.origin);
+    return html`<section class="stack" id="editor">
+      <h2>${editing.entryId === null ? t('entry.add_title') : t('entry.edit_title')}</h2>
+      ${
+        editing.entryId === null && canRead
+          ? html`<div>
+              <button class="outlined" id="from-page" @click=${() => void this.#getFromPage()}>
+                ${icon(mdiTrayArrowDown)} ${t('ext.popup.get_from_page')}
+              </button>
+            </div>`
+          : nothing
+      }
+      <label
+        >${t('entry.title_label')}
+        <input name="title" maxlength=${ENTRY_LIMITS.title} .value=${fields.title} />
+      </label>
+      <label
+        >${t('entry.url_label')}
+        <input name="url" type="url" maxlength=${ENTRY_LIMITS.url} .value=${fields.url} />
+      </label>
+      <label
+        >${t('entry.username_label')}
+        <input
+          name="userName"
+          autocomplete="off"
+          maxlength=${ENTRY_LIMITS.userName}
+          .value=${fields.userName}
+        />
+      </label>
+      <label
+        >${t('entry.password_label')}
+        <div class="row">
+          <input
+            name="password"
+            class="grow mono"
+            type="password"
+            autocomplete="new-password"
+            maxlength=${ENTRY_LIMITS.password}
+            .value=${fields.password}
+          />
+          <button
+            class="icon-button"
+            aria-label=${t('entry.show_password')}
+            @click=${(event: Event) => {
+              const input = (event.currentTarget as HTMLElement)
+                .previousElementSibling as HTMLInputElement;
+              input.type = input.type === 'password' ? 'text' : 'password';
+            }}
+          >
+            ${icon(mdiEyeOutline)}
+          </button>
+          <button
+            class="icon-button"
+            aria-label=${t('entry.generate')}
+            title=${t('entry.generate')}
+            @click=${() => this.#openGenerator('edit')}
+          >
+            ${icon(mdiDiceMultipleOutline)}
+          </button>
+        </div>
+      </label>
+      <label
+        >${t('entry.notes_label')}
+        <textarea name="notes" maxlength=${ENTRY_LIMITS.notes} .value=${fields.notes}></textarea>
+      </label>
+      ${
+        this.sameLogin
+          ? html`<div class="dialog" role="alertdialog" aria-labelledby="same-text">
+              <p id="same-text">${t('ext.popup.same_login', { user: this.sameLogin.userName })}</p>
+              <div class="actions">
+                <button class="primary" id="update-same" @click=${() => void this.#updateSame()}>
+                  ${t('ext.popup.update_existing')}
+                </button>
+                <button class="outlined" id="save-new" @click=${() => void this.#save(true)}>
+                  ${t('ext.popup.save_new')}
+                </button>
+              </div>
+            </div>`
+          : html`<div class="actions">
+              <button
+                class="primary"
+                id="save"
+                ?disabled=${this.busy}
+                @click=${() => void this.#save()}
+              >
+                ${t('common.save')}
+              </button>
+              <button
+                @click=${() => ((this.editing = null), (this.view = this.#returnTo === 'detail' ? 'detail' : 'main'))}
+              >
+                ${t('common.cancel')}
+              </button>
+            </div>`
+      }
+    </section>`;
+  }
+
+  #generatorView(): TemplateResult {
+    const options = this.generator;
+    const toggle = (
+      key: 'lower' | 'upper' | 'digits' | 'symbols' | 'excludeAmbiguous',
+      label: string,
+    ) =>
+      html`<label class="check">
+        <input
+          type="checkbox"
+          .checked=${options[key]}
+          @change=${(event: Event) => {
+            this.generator = {
+              ...this.generator,
+              [key]: (event.target as HTMLInputElement).checked,
+            };
+            this.#regenerate();
+          }}
+        />
+        ${label}
+      </label>`;
+    return html`<section class="stack" id="generator-view">
+      <h2>${t('ext.popup.generator')}</h2>
+      <div class="generated mono" id="generated" aria-live="polite">${this.generated}</div>
+      <label>
+        ${t('ext.popup.length', { count: options.length })}
+        <input
+          type="range"
+          min="8"
+          max=${Math.min(MAX_LENGTH, 64)}
+          .value=${String(options.length)}
+          @input=${(event: Event) => {
+            this.generator = {
+              ...this.generator,
+              length: Number((event.target as HTMLInputElement).value),
+            };
+            this.#regenerate();
+          }}
+        />
+      </label>
+      <div class="actions">
+        ${toggle('lower', t('ext.popup.lowercase'))} ${toggle('upper', t('ext.popup.uppercase'))}
+        ${toggle('digits', t('ext.popup.digits'))} ${toggle('symbols', t('ext.popup.symbols'))}
+      </div>
+      ${toggle('excludeAmbiguous', t('ext.popup.exclude_ambiguous'))}
+      <div class="actions">
+        <button class="outlined" @click=${() => this.#regenerate()}>
+          ${icon(mdiSync)} ${t('entry.generate')}
+        </button>
+        <button class="outlined" @click=${() => void this.#copyGenerated()}>
+          ${icon(mdiContentCopy)} ${t('common.copy')}
+        </button>
+        <button class="primary" id="use-password" @click=${() => this.#useGenerated()}>
+          ${t('ext.popup.use_password')}
+        </button>
+      </div>
+    </section>`;
+  }
+
+  #footer(engine: EngineStatus | null): TemplateResult {
+    const sync = engine?.sync ?? 'saved';
+    const label =
+      sync === 'saving'
+        ? t('sync.saving')
+        : sync === 'pending'
+          ? t('ext.popup.pending')
+          : sync === 'offline'
+            ? t('sync.offline')
+            : sync === 'rolled_back'
+              ? t('sync.keep_mine')
+              : t('sync.saved');
+    return html`<footer>
+      <span class="small muted grow" role="status" id="sync-status" data-sync=${sync}
+        >${label}</span
+      >
+      ${
+        sync === 'pending' || sync === 'offline'
+          ? html`<button
+              class="small"
+              @click=${() => void this.#run(() => askBackground({ kind: 'vault.sync' }))}
+            >
+              ${icon(mdiSync)} ${t('common.retry')}
+            </button>`
+          : nothing
+      }
+    </footer>`;
+  }
+}
+
+if (!customElements.get('haskp-popup')) customElements.define('haskp-popup', PopupApp);

@@ -1,189 +1,284 @@
 /**
- * MV3 service worker: routes messages, talks to Home Assistant, owns the
- * offscreen document. It holds no vault state: Chrome stops it after ~30 s
- * idle, while the offscreen document (the vault engine) keeps running
- * (PLAN.md D4, spike S3).
+ * MV3 service worker (PLAN.md §4.8): routes messages between the popup /
+ * options pages and the offscreen vault engine, signs in to Home Assistant,
+ * fills the current tab, keeps the toolbar icon current and locks the vault
+ * on a timer (alarms) and when the computer locks (idle). It holds no vault
+ * state; Chrome may stop it whenever it is idle.
  */
+import { applyLanguage } from '../shared/i18n';
 import {
-  buildAuthorizeUrl,
-  clientIdFor,
-  createPkcePair,
-  exchangeCode,
-  normaliseServerUrl,
-  parseRedirect,
-  randomState,
-  refreshAccessToken,
-  revokeRefreshToken,
-  websocketProbe,
-  type TokenSet,
-} from '../shared/oauth';
-import {
-  errorText,
-  type BackgroundRequest,
-  type EngineRequest,
-  type OffscreenRequest,
+  errorCode,
+  ExtensionError,
+  parseEngineEvent,
+  parseUiRequest,
+  type EngineEvent,
+  type EngineStatus,
+  type LoginDetail,
+  type LoginSummary,
+  type UiRequest,
+  type UiState,
+  type UiStatus,
+  type VaultSummary,
 } from '../shared/messages';
+import { sanitizeSettings, type ExtensionSettings } from '../shared/settings';
+import { freshGrant, login, logout, pasteToken, registerDevice } from './auth';
+import { renderBadge } from './badge';
+import { engineStatusIfRunning, toEngine } from './engine-link';
+import { clearAuth, loadAuth, loadSettings, saveSettings } from './store';
+import { chromeTabs, fillTab, readTab, tabLogins, type EngineApi } from './tabs';
 
-const SW_INSTANCE = crypto.randomUUID();
-const SW_STARTED_AT = Date.now();
-const OFFSCREEN_PATH = 'offscreen.html';
+const AUTOLOCK_ALARM = 'haskp-autolock';
+const POPUP_URL = chrome.runtime.getURL('popup.html');
+const OPTIONS_URL = chrome.runtime.getURL('options.html');
+const OFFSCREEN_URL = chrome.runtime.getURL('offscreen.html');
 
-interface StoredAuth {
-  server: string;
-  clientId: string;
-  tokens: TokenSet;
+const engine: EngineApi = {
+  logins: (url) => toEngine<LoginSummary[]>({ op: 'logins', url }),
+  fillValues: (entryId, url) =>
+    toEngine<{ userName: string; password: string }>({ op: 'fill_values', entryId, url }),
+};
+
+// ------------------------------------------------------------------ state
+
+function statusOf(
+  settings: ExtensionSettings,
+  signedIn: boolean,
+  engineStatus: EngineStatus | null,
+): UiStatus {
+  if (settings.servers.length === 0) return 'not_configured';
+  if (!signedIn) return 'login_needed';
+  return engineStatus?.unlocked ? 'ready' : 'locked';
 }
 
-// ---------------------------------------------------------------- offscreen
+async function currentState(): Promise<UiState> {
+  const [settings, auth, engineStatus] = await Promise.all([
+    loadSettings(),
+    loadAuth(),
+    engineStatusIfRunning().catch(() => null),
+  ]);
+  applyLanguage(settings.language);
+  const status = statusOf(settings, auth !== null, engineStatus);
+  const vaults =
+    status === 'locked' || status === 'ready'
+      ? await toEngine<VaultSummary[]>({ op: 'vaults', refresh: false }).catch(() => [])
+      : [];
+  return { status, settings, user: auth?.userName ?? null, vaults, engine: engineStatus };
+}
 
-let creating: Promise<void> | undefined;
+async function refreshBadge(engineStatus?: EngineStatus | null): Promise<void> {
+  const [settings, auth] = await Promise.all([loadSettings(), loadAuth()]);
+  applyLanguage(settings.language);
+  const status =
+    engineStatus === undefined
+      ? statusOf(settings, auth !== null, await engineStatusIfRunning().catch(() => null))
+      : statusOf(settings, auth !== null, engineStatus);
+  await renderBadge(status);
+}
 
-async function ensureOffscreen(): Promise<void> {
-  const contexts: unknown[] = await chrome.runtime.getContexts({
-    contextTypes: ['OFFSCREEN_DOCUMENT'],
-    documentUrls: [chrome.runtime.getURL(OFFSCREEN_PATH)],
+// ------------------------------------------------------------- auto-lock
+
+/** Restarts the "lock after N minutes without using the extension" timer. */
+async function touch(): Promise<void> {
+  const { autoLockMinutes } = await loadSettings();
+  await chrome.alarms.create(AUTOLOCK_ALARM, { delayInMinutes: autoLockMinutes });
+}
+
+async function lockEngine(reason: 'idle' | 'screen' | 'manual'): Promise<void> {
+  if (!(await engineStatusIfRunning().catch(() => null))?.unlocked) return;
+  await toEngine({ op: 'lock', reason });
+}
+
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === AUTOLOCK_ALARM) void lockEngine('idle');
+});
+
+chrome.idle.onStateChanged.addListener((state) => {
+  if (state !== 'locked') return;
+  void loadSettings().then((settings) => {
+    if (settings.lockOnScreenLock) void lockEngine('screen');
   });
-  if (contexts.length > 0) return;
-  creating ??= chrome.offscreen
-    .createDocument({
-      url: OFFSCREEN_PATH,
-      reasons: ['DOM_PARSER'],
-      justification: 'Parse and write KDBX (XML) vaults and keep the unlocked vault in memory.',
-    })
-    .finally(() => {
-      creating = undefined;
-    });
-  await creating;
+});
+
+// ---------------------------------------------------------------- routing
+
+async function requireSignedIn(): Promise<void> {
+  if (!(await loadAuth())) throw new ExtensionError('not_logged_in');
 }
 
-async function toEngine(request: EngineRequest): Promise<unknown> {
-  await ensureOffscreen();
-  const message: OffscreenRequest = { to: 'offscreen', request };
-  return chrome.runtime.sendMessage(message);
-}
-
-// ------------------------------------------------------------ Home Assistant
-
-async function loadAuth(): Promise<StoredAuth> {
-  const { ha } = (await chrome.storage.local.get('ha')) as { ha?: StoredAuth };
-  if (!ha) throw new Error('not logged in');
-  return ha;
-}
-
-async function login(serverInput: string): Promise<{ server: string; expiresAt: number }> {
-  const server = normaliseServerUrl(serverInput);
-  const clientId = clientIdFor(chrome.runtime.id);
-  const redirectUri: string = chrome.identity.getRedirectURL('cb');
-  const pkce = await createPkcePair();
-  const state = randomState();
-  const redirected: string = await chrome.identity.launchWebAuthFlow({
-    url: buildAuthorizeUrl(server, clientId, redirectUri, state, pkce.challenge),
-    interactive: true,
-  });
-  const code = parseRedirect(redirected, state);
-  const tokens = await exchangeCode(server, clientId, code, pkce.verifier);
-  await chrome.storage.local.set({ ha: { server, clientId, tokens } satisfies StoredAuth });
-  return { server, expiresAt: tokens.expiresAt };
-}
-
-async function freshAuth(force = false): Promise<StoredAuth> {
+async function saveSettingsPatch(patch: Partial<ExtensionSettings>): Promise<ExtensionSettings> {
+  const current = await loadSettings();
+  const next = sanitizeSettings({ ...current, ...patch });
+  await saveSettings(next);
+  applyLanguage(next.language);
   const auth = await loadAuth();
-  if (!force && auth.tokens.expiresAt - Date.now() > 60_000) return auth;
-  if (!auth.tokens.refreshToken) throw new Error('no refresh token');
-  const next = await refreshAccessToken(auth.server, auth.clientId, auth.tokens.refreshToken);
-  const updated: StoredAuth = {
-    ...auth,
-    tokens: { ...next, refreshToken: auth.tokens.refreshToken },
-  };
-  await chrome.storage.local.set({ ha: updated });
-  return updated;
-}
-
-async function probe(): Promise<Record<string, unknown>> {
-  const auth = await freshAuth();
-  const rest = await fetch(new URL('/api/', auth.server), {
-    headers: { Authorization: `Bearer ${auth.tokens.accessToken}` },
-    credentials: 'omit',
-    cache: 'no-store',
-  });
-  const ws = await websocketProbe(auth.server, auth.tokens.accessToken);
-  return { server: auth.server, restStatus: rest.status, haVersion: ws.haVersion };
-}
-
-async function logout(): Promise<{ ok: true }> {
-  const auth = await loadAuth().catch(() => undefined);
-  if (auth?.tokens.refreshToken) await revokeRefreshToken(auth.server, auth.tokens.refreshToken);
-  await chrome.storage.local.remove('ha');
-  return { ok: true };
-}
-
-// ---------------------------------------------------------------- S5 probes
-
-async function rawFetch(url: string): Promise<Record<string, unknown>> {
-  try {
-    const response = await fetch(url, { credentials: 'omit', cache: 'no-store' });
-    return { ok: response.ok, status: response.status, type: response.type };
-  } catch (error) {
-    return { ok: false, error: errorText(error) };
+  if (auth && next.deviceName !== current.deviceName) {
+    await registerDevice(auth, next.deviceName).catch(() => undefined);
   }
+  if (next.matchScheme !== current.matchScheme) {
+    await toEngine({ op: 'configure', matchScheme: next.matchScheme }).catch(() => undefined);
+  }
+  if (
+    next.autoLockMinutes !== current.autoLockMinutes &&
+    (await chrome.alarms.get(AUTOLOCK_ALARM))
+  ) {
+    await touch();
+  }
+  await refreshBadge();
+  return next;
 }
 
-function rawWebSocket(url: string): Promise<Record<string, unknown>> {
-  return new Promise((resolve) => {
-    let ws: WebSocket;
-    try {
-      ws = new WebSocket(url);
-    } catch (error) {
-      resolve({ ok: false, error: errorText(error) });
-      return;
+async function handleUi(request: UiRequest): Promise<unknown> {
+  switch (request.kind) {
+    case 'state':
+      return currentState();
+    case 'tab.logins':
+      await touch();
+      return tabLogins(chromeTabs, engine, request.tabId);
+    case 'tab.fill':
+      await touch();
+      return fillTab(chromeTabs, engine, request.tabId, request.entryId);
+    case 'tab.read':
+      await touch();
+      return readTab(chromeTabs, request.tabId);
+    case 'vault.list':
+      await requireSignedIn();
+      return toEngine<VaultSummary[]>({ op: 'vaults', refresh: true });
+    case 'vault.unlock': {
+      await requireSignedIn();
+      const settings = await loadSettings();
+      await toEngine({ op: 'configure', matchScheme: settings.matchScheme });
+      const status = await toEngine<EngineStatus>({
+        op: 'unlock',
+        vaultId: request.vaultId,
+        password: request.password,
+      });
+      if (settings.vaultId !== request.vaultId)
+        await saveSettings({ ...settings, vaultId: request.vaultId });
+      await touch();
+      await refreshBadge(status);
+      return status;
     }
-    const timer = setTimeout(() => {
-      ws.close();
-      resolve({ ok: false, error: 'timeout' });
-    }, 5000);
-    ws.onmessage = (event) => {
-      clearTimeout(timer);
-      ws.close();
-      resolve({ ok: true, first: String(event.data).slice(0, 80) });
-    };
-    ws.onerror = () => {
-      clearTimeout(timer);
-      resolve({ ok: false, error: 'websocket error' });
-    };
-  });
+    case 'vault.lock': {
+      const status = await toEngine<EngineStatus>({ op: 'lock', reason: 'manual' });
+      await chrome.alarms.clear(AUTOLOCK_ALARM);
+      await refreshBadge(status);
+      return status;
+    }
+    case 'vault.sync':
+      return toEngine({ op: 'sync' });
+    case 'vault.rollback':
+      return toEngine({ op: 'rollback', choice: request.choice });
+    case 'vault.export_pending':
+      return toEngine({ op: 'export_pending' });
+    case 'vault.discard_pending':
+      return toEngine({ op: 'discard_pending' });
+    case 'entry.search':
+      await touch();
+      return toEngine<LoginSummary[]>({ op: 'search', query: request.query });
+    case 'entry.detail':
+      await touch();
+      return toEngine<LoginDetail>({ op: 'detail', entryId: request.entryId });
+    case 'entry.reveal':
+      await touch();
+      return toEngine({ op: 'reveal', entryId: request.entryId });
+    case 'entry.copy': {
+      await touch();
+      const { clipboardClearSeconds } = await loadSettings();
+      return toEngine({
+        op: 'copy',
+        entryId: request.entryId,
+        field: request.field,
+        clearAfterSeconds: clipboardClearSeconds,
+      });
+    }
+    case 'entry.add':
+      await touch();
+      return toEngine({ op: 'add', fields: request.fields });
+    case 'entry.update':
+      await touch();
+      return toEngine({ op: 'update', entryId: request.entryId, fields: request.fields });
+    case 'entry.same':
+      return toEngine({ op: 'same', url: request.url, userName: request.userName });
+    case 'notice.dismiss':
+      return toEngine({ op: 'dismiss', key: request.key });
+    case 'auth.login': {
+      const auth = await login(request.server);
+      await refreshBadge();
+      return { user: auth.userName, deviceId: auth.deviceId };
+    }
+    case 'auth.paste': {
+      const auth = await pasteToken(request.server, request.token);
+      await refreshBadge();
+      return { user: auth.userName, deviceId: auth.deviceId };
+    }
+    case 'auth.logout':
+      await logout();
+      await toEngine({ op: 'forget' }).catch(() => undefined);
+      await chrome.alarms.clear(AUTOLOCK_ALARM);
+      await refreshBadge();
+      return { ok: true };
+    case 'auth.info': {
+      const auth = await loadAuth();
+      return auth
+        ? { server: auth.server, user: auth.userName, deviceId: auth.deviceId, kind: auth.kind }
+        : null;
+    }
+    case 'settings.save':
+      return saveSettingsPatch(request.patch);
+  }
 }
 
-// ------------------------------------------------------------------ routing
-
-async function handle(message: BackgroundRequest): Promise<unknown> {
-  switch (message.kind) {
-    case 'engine':
-      return toEngine(message.request);
-    case 'sw.info':
-      return { instance: SW_INSTANCE, startedAt: SW_STARTED_AT };
-    case 'ha.login':
-      return login(message.server);
-    case 'ha.refresh':
-      return freshAuth(true).then((auth) => ({ expiresAt: auth.tokens.expiresAt }));
-    case 'ha.probe':
-      return probe();
-    case 'ha.logout':
-      return logout();
-    case 'net.fetch':
-      return rawFetch(message.url);
-    case 'net.ws':
-      return rawWebSocket(message.url);
-    case 'perm.contains':
-      return { granted: await chrome.permissions.contains({ origins: [`${message.origin}/*`] }) };
+async function handleEngineEvent(event: EngineEvent): Promise<unknown> {
+  switch (event.kind) {
+    case 'engine.token':
+      return freshGrant(event.force);
+    case 'engine.unauthorized':
+    case 'engine.revoked':
+      // Revoked in the panel, or the token is no longer accepted.
+      await clearAuth();
+      await refreshBadge();
+      return { ok: true };
+    case 'engine.changed':
+      if (!event.status.unlocked) await chrome.alarms.clear(AUTOLOCK_ALARM);
+      await refreshBadge(event.status);
+      return { ok: true };
   }
+}
+
+/** Which extension page sent the message (never a web page: no content scripts). */
+function senderPage(sender: chrome.runtime.MessageSender): 'ui' | 'engine' | null {
+  if (sender.id !== chrome.runtime.id || !sender.url) return null;
+  if (sender.url === OFFSCREEN_URL) return 'engine';
+  if (sender.url.startsWith(POPUP_URL) || sender.url.startsWith(OPTIONS_URL)) return 'ui';
+  return null;
 }
 
 chrome.runtime.onMessage.addListener(
-  (message: BackgroundRequest, sender: { id?: string }, sendResponse: (reply: unknown) => void) => {
-    if (message?.to !== 'background' || sender.id !== chrome.runtime.id) return false;
-    handle(message).then(sendResponse, (error: unknown) =>
-      sendResponse({ error: errorText(error) }),
+  (
+    message: unknown,
+    sender: chrome.runtime.MessageSender,
+    sendResponse: (reply: unknown) => void,
+  ) => {
+    const page = senderPage(sender);
+    let work: Promise<unknown> | null = null;
+    if (page === 'engine') {
+      const event = parseEngineEvent(message);
+      if (event) work = handleEngineEvent(event);
+    } else if (page === 'ui') {
+      const request = parseUiRequest(message);
+      if (request) work = handleUi(request);
+    }
+    if (!work) return false;
+    work.then(
+      (reply) => sendResponse(reply ?? null),
+      (error: unknown) => sendResponse({ error: errorCode(error) }),
     );
     return true;
   },
 );
+
+chrome.runtime.onInstalled.addListener(() => void refreshBadge());
+chrome.runtime.onStartup.addListener(() => void refreshBadge());
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && ('auth' in changes || 'settings' in changes)) void refreshBadge();
+});

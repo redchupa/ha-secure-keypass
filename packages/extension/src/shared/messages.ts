@@ -1,53 +1,349 @@
-/** Messages between extension contexts (popup/options → service worker → offscreen). */
+/**
+ * Messages between the extension's own contexts (PLAN.md §4.8):
+ *
+ *   popup / options ──UiRequest──▶ service worker ──EngineRequest──▶ offscreen engine
+ *   offscreen engine ──EngineEvent──▶ service worker (tokens, status)
+ *
+ * There are no content scripts and no `externally_connectable`, so web pages
+ * cannot send any of these. Every receiver still checks the sender and the
+ * exact shape (unknown kinds and extra fields are dropped).
+ *
+ * Invariant I4: a fill request names a tab and an entry, never a URL. The
+ * service worker reads the tab's URL from chrome.tabs itself.
+ */
+import type { LoginDetail, LoginSummary } from '@haskp/core/vault';
+import type { ExtensionSettings } from './settings';
+import { isServerOrigin, sanitizeSettings } from './settings';
 
-export type EngineRequest =
-  | { op: 'status' }
-  | { op: 'create'; password: string; fast?: boolean }
-  | { op: 'unlock'; password: string }
-  | { op: 'lock' }
-  | { op: 'add'; title: string; userName: string; password: string; url: string };
+// ------------------------------------------------------------------ shapes
+
+export interface EntryInput {
+  title: string;
+  url: string;
+  userName: string;
+  password: string;
+  notes: string;
+}
+
+export type CopyField = 'UserName' | 'Password';
+export type LockReason = 'manual' | 'idle' | 'screen' | 'remote' | 'logout' | 'deleted';
+export type SyncState = 'saved' | 'saving' | 'offline' | 'pending' | 'rolled_back';
+
+export interface Notice {
+  key: string;
+  params?: Record<string, string | number>;
+  tone: 'info' | 'warning' | 'error';
+}
+
+export interface VaultSummary {
+  vault_id: string;
+  label: string;
+  revision: number;
+}
 
 export interface EngineStatus {
-  instanceId: string;
-  startedAt: number;
   unlocked: boolean;
+  vaultId: string | null;
+  /** Opened from the encrypted cache because Home Assistant was unreachable. */
+  offline: boolean;
+  sync: SyncState;
+  notices: Notice[];
   entries: number;
-  unlockedAt?: number;
+  /** Ciphertext with local changes is waiting in this browser. */
+  pending: boolean;
+  /** Local changes could not be opened with the current master password. */
+  pendingUnreadable: boolean;
 }
 
-export type BackgroundRequest =
-  | { to: 'background'; kind: 'engine'; request: EngineRequest }
-  | { to: 'background'; kind: 'sw.info' }
-  | { to: 'background'; kind: 'ha.login'; server: string }
-  | { to: 'background'; kind: 'ha.refresh' }
-  | { to: 'background'; kind: 'ha.probe' }
-  | { to: 'background'; kind: 'ha.logout' }
-  | { to: 'background'; kind: 'net.fetch'; url: string }
-  | { to: 'background'; kind: 'net.ws'; url: string }
-  | { to: 'background'; kind: 'perm.contains'; origin: string };
+export type UiStatus = 'not_configured' | 'login_needed' | 'locked' | 'ready';
 
-export interface OffscreenRequest {
-  to: 'offscreen';
-  request: EngineRequest;
+export interface UiState {
+  status: UiStatus;
+  settings: ExtensionSettings;
+  user: string | null;
+  vaults: VaultSummary[];
+  engine: EngineStatus | null;
 }
+
+export interface TabLogins {
+  tabId: number;
+  /** Origin of the page, from chrome.tabs (null for browser pages). */
+  origin: string | null;
+  /** The page is plain http. */
+  insecure: boolean;
+  logins: LoginSummary[];
+}
+
+export interface PageForm {
+  url: string;
+  title: string;
+  userName: string;
+  password: string;
+}
+
+export interface AuthGrant {
+  servers: string[];
+  accessToken: string;
+  deviceId: string | null;
+}
+
+export type { LoginDetail, LoginSummary };
+
+// --------------------------------------------------------------- requests
+
+/** popup / options → service worker */
+export type UiRequest =
+  | { kind: 'state' }
+  | { kind: 'tab.logins'; tabId?: number }
+  | { kind: 'tab.fill'; tabId: number; entryId: string }
+  | { kind: 'tab.read'; tabId: number }
+  | { kind: 'vault.list' }
+  | { kind: 'vault.unlock'; vaultId: string; password: string }
+  | { kind: 'vault.lock' }
+  | { kind: 'vault.sync' }
+  | { kind: 'vault.rollback'; choice: 'keep_mine' | 'use_server' }
+  | { kind: 'vault.export_pending' }
+  | { kind: 'vault.discard_pending' }
+  | { kind: 'entry.search'; query: string }
+  | { kind: 'entry.detail'; entryId: string }
+  | { kind: 'entry.reveal'; entryId: string }
+  | { kind: 'entry.copy'; entryId: string; field: CopyField }
+  | { kind: 'entry.add'; fields: EntryInput }
+  | { kind: 'entry.update'; entryId: string; fields: Partial<EntryInput> }
+  | { kind: 'entry.same'; url: string; userName: string }
+  | { kind: 'notice.dismiss'; key: string }
+  | { kind: 'auth.login'; server: string }
+  | { kind: 'auth.paste'; server: string; token: string }
+  | { kind: 'auth.logout' }
+  | { kind: 'auth.info' }
+  | { kind: 'settings.save'; patch: Partial<ExtensionSettings> };
+
+/** service worker → offscreen engine */
+export type EngineRequest =
+  | { op: 'status' }
+  | { op: 'vaults'; refresh: boolean }
+  | { op: 'unlock'; vaultId: string; password: string }
+  | { op: 'lock'; reason: LockReason }
+  | { op: 'sync' }
+  | { op: 'rollback'; choice: 'keep_mine' | 'use_server' }
+  | { op: 'export_pending' }
+  | { op: 'discard_pending' }
+  | { op: 'logins'; url: string }
+  | { op: 'fill_values'; entryId: string; url: string }
+  | { op: 'search'; query: string }
+  | { op: 'detail'; entryId: string }
+  | { op: 'reveal'; entryId: string }
+  | { op: 'copy'; entryId: string; field: CopyField; clearAfterSeconds: number }
+  | { op: 'add'; fields: EntryInput }
+  | { op: 'update'; entryId: string; fields: Partial<EntryInput> }
+  | { op: 'same'; url: string; userName: string }
+  | { op: 'dismiss'; key: string }
+  | { op: 'configure'; matchScheme: boolean }
+  | { op: 'forget' };
+
+/** offscreen engine → service worker */
+export type EngineEvent =
+  | { kind: 'engine.token'; force: boolean }
+  | { kind: 'engine.unauthorized' }
+  | { kind: 'engine.revoked'; deviceId: string }
+  | { kind: 'engine.changed'; status: EngineStatus };
+
+// ------------------------------------------------------------- validation
+
+type Check = (value: unknown) => boolean;
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+const text =
+  (max: number): Check =>
+  (value) =>
+    typeof value === 'string' && value.length <= max;
+const nonEmpty =
+  (max: number): Check =>
+  (value) =>
+    typeof value === 'string' && value.length > 0 && value.length <= max;
+const isTabId: Check = (value) => Number.isSafeInteger(value) && (value as number) >= 0;
+const isVaultId: Check = (value) => typeof value === 'string' && /^[0-9a-f]{32}$/.test(value);
+const isEntryId: Check = nonEmpty(64);
+const isField: Check = (value) => value === 'UserName' || value === 'Password';
+const isChoice: Check = (value) => value === 'keep_mine' || value === 'use_server';
+
+/** Exactly these keys (optional ones may be missing), each value valid. */
+export function matches(
+  value: unknown,
+  required: Record<string, Check>,
+  optional: Record<string, Check> = {},
+): boolean {
+  if (!isObject(value)) return false;
+  for (const key of Object.keys(value)) {
+    if (!Object.hasOwn(required, key) && !Object.hasOwn(optional, key)) return false;
+  }
+  for (const [key, check] of Object.entries(required)) {
+    if (!Object.hasOwn(value, key) || !check(value[key])) return false;
+  }
+  for (const [key, check] of Object.entries(optional)) {
+    if (Object.hasOwn(value, key) && !check(value[key])) return false;
+  }
+  return true;
+}
+
+export const ENTRY_LIMITS = {
+  title: 500,
+  url: 2048,
+  userName: 500,
+  password: 4096,
+  notes: 10_000,
+} as const;
+const ENTRY_SHAPE: Record<keyof EntryInput, Check> = {
+  title: text(ENTRY_LIMITS.title),
+  url: text(ENTRY_LIMITS.url),
+  userName: text(ENTRY_LIMITS.userName),
+  password: text(ENTRY_LIMITS.password),
+  notes: text(ENTRY_LIMITS.notes),
+};
+const isEntryInput: Check = (value) => matches(value, ENTRY_SHAPE);
+const isEntryPatch: Check = (value) => matches(value, {}, ENTRY_SHAPE);
+const isSettingsPatch: Check = (value) =>
+  isObject(value) &&
+  Object.keys(value).every((key) => key in sanitizeSettings({})) &&
+  JSON.stringify(value).length < 4096;
+
+const UI_SHAPES: Record<UiRequest['kind'], [Record<string, Check>, Record<string, Check>?]> = {
+  state: [{}],
+  'tab.logins': [{}, { tabId: isTabId }],
+  'tab.fill': [{ tabId: isTabId, entryId: isEntryId }],
+  'tab.read': [{ tabId: isTabId }],
+  'vault.list': [{}],
+  'vault.unlock': [{ vaultId: isVaultId, password: text(4096) }],
+  'vault.lock': [{}],
+  'vault.sync': [{}],
+  'vault.rollback': [{ choice: isChoice }],
+  'vault.export_pending': [{}],
+  'vault.discard_pending': [{}],
+  'entry.search': [{ query: text(200) }],
+  'entry.detail': [{ entryId: isEntryId }],
+  'entry.reveal': [{ entryId: isEntryId }],
+  'entry.copy': [{ entryId: isEntryId, field: isField }],
+  'entry.add': [{ fields: isEntryInput }],
+  'entry.update': [{ entryId: isEntryId, fields: isEntryPatch }],
+  'entry.same': [{ url: text(ENTRY_LIMITS.url), userName: text(ENTRY_LIMITS.userName) }],
+  'notice.dismiss': [{ key: nonEmpty(80) }],
+  'auth.login': [{ server: isServerOrigin }],
+  'auth.paste': [{ server: isServerOrigin, token: nonEmpty(2048) }],
+  'auth.logout': [{}],
+  'auth.info': [{}],
+  'settings.save': [{ patch: isSettingsPatch }],
+};
+
+/** Service worker side: a well-formed UI request (with `to` removed), else null. */
+export function parseUiRequest(message: unknown): UiRequest | null {
+  if (!isObject(message) || message.to !== 'background' || typeof message.kind !== 'string')
+    return null;
+  const shape = UI_SHAPES[message.kind as UiRequest['kind']] as
+    [Record<string, Check>, Record<string, Check>?] | undefined;
+  if (!shape) return null;
+  const { to: _to, ...rest } = message;
+  return matches(rest, { kind: () => true, ...shape[0] }, shape[1])
+    ? (rest as unknown as UiRequest)
+    : null;
+}
+
+const ENGINE_SHAPES: Record<EngineRequest['op'], Record<string, Check>> = {
+  status: {},
+  vaults: { refresh: (v) => typeof v === 'boolean' },
+  unlock: { vaultId: isVaultId, password: text(4096) },
+  lock: { reason: text(20) },
+  sync: {},
+  rollback: { choice: isChoice },
+  export_pending: {},
+  discard_pending: {},
+  logins: { url: text(8192) },
+  fill_values: { entryId: isEntryId, url: text(8192) },
+  search: { query: text(200) },
+  detail: { entryId: isEntryId },
+  reveal: { entryId: isEntryId },
+  copy: { entryId: isEntryId, field: isField, clearAfterSeconds: (v) => Number.isSafeInteger(v) },
+  add: { fields: isEntryInput },
+  update: { entryId: isEntryId, fields: isEntryPatch },
+  same: { url: text(ENTRY_LIMITS.url), userName: text(ENTRY_LIMITS.userName) },
+  dismiss: { key: nonEmpty(80) },
+  configure: { matchScheme: (v) => typeof v === 'boolean' },
+  forget: {},
+};
+
+/** Offscreen side: a well-formed engine request, else null. */
+export function parseEngineRequest(message: unknown): EngineRequest | null {
+  if (!isObject(message) || message.to !== 'offscreen' || !isObject(message.request)) return null;
+  const request = message.request;
+  const shape = ENGINE_SHAPES[request.op as EngineRequest['op']] as
+    Record<string, Check> | undefined;
+  return shape && matches(request, { op: () => true, ...shape })
+    ? (request as unknown as EngineRequest)
+    : null;
+}
+
+/** Service worker side: a well-formed engine event, else null. */
+export function parseEngineEvent(message: unknown): EngineEvent | null {
+  if (!isObject(message) || message.to !== 'background') return null;
+  switch (message.kind) {
+    case 'engine.token':
+      return matches(message, {
+        to: () => true,
+        kind: () => true,
+        force: (v) => typeof v === 'boolean',
+      })
+        ? { kind: 'engine.token', force: message.force as boolean }
+        : null;
+    case 'engine.unauthorized':
+      return matches(message, { to: () => true, kind: () => true })
+        ? { kind: 'engine.unauthorized' }
+        : null;
+    case 'engine.revoked':
+      return matches(message, { to: () => true, kind: () => true, deviceId: isVaultId })
+        ? { kind: 'engine.revoked', deviceId: message.deviceId as string }
+        : null;
+    case 'engine.changed':
+      return matches(message, { to: () => true, kind: () => true, status: isObject })
+        ? { kind: 'engine.changed', status: message.status as unknown as EngineStatus }
+        : null;
+    default:
+      return null;
+  }
+}
+
+// ------------------------------------------------------------------ errors
 
 export interface ErrorReply {
   error: string;
 }
 
 export function isErrorReply(value: unknown): value is ErrorReply {
-  return typeof value === 'object' && value !== null && 'error' in value;
+  return isObject(value) && typeof value.error === 'string' && Object.keys(value).length === 1;
 }
 
-export function errorText(error: unknown): string {
-  return error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+/** Error codes travel as stable strings (`offline`, `wrong_password`, …), never secrets. */
+export class ExtensionError extends Error {
+  readonly code: string;
+
+  constructor(code: string) {
+    super(code);
+    this.name = 'ExtensionError';
+    this.code = code;
+  }
+}
+
+export function errorCode(error: unknown): string {
+  if (error instanceof ExtensionError) return error.code;
+  if (isObject(error) && typeof error.code === 'string' && /^[a-z_]{1,40}$/.test(error.code))
+    return error.code;
+  return 'generic';
 }
 
 type WithoutTo<T> = T extends unknown ? Omit<T, 'to'> : never;
 
-/** Sends a request to the service worker from an extension page. */
-export async function askBackground<T>(message: WithoutTo<BackgroundRequest>): Promise<T> {
+/** Sends a request from an extension page to the service worker. */
+export async function askBackground<T>(message: WithoutTo<UiRequest>): Promise<T> {
   const reply: unknown = await chrome.runtime.sendMessage({ to: 'background', ...message });
-  if (isErrorReply(reply)) throw new Error(reply.error);
+  if (isErrorReply(reply)) throw new ExtensionError(reply.error);
   return reply as T;
 }

@@ -31,6 +31,13 @@ MAX_VAULTS_PER_USER: Final = 10
 WRITES_PER_MINUTE: Final = 60
 TRASH_RETENTION_DAYS: Final = 30
 
+# Device registry (PLAN.md §4.9): one record per connected browser, bound to
+# the Home Assistant refresh token that registered it.
+DEVICE_ID_RE: Final = re.compile(r"^[0-9a-f]{32}$")
+DEVICE_NAME_MAX_LENGTH: Final = 64
+CLIENT_VERSION_RE: Final = re.compile(r"^[0-9A-Za-z.+-]{1,32}$")
+MAX_DEVICES_PER_USER: Final = 50
+
 # Options flow.
 CONF_MAX_VAULT_MB: Final = "max_vault_mb"
 CONF_BACKUP_KEEP_RECENT: Final = "backup_keep_recent"
@@ -59,17 +66,22 @@ HEADER_LABEL: Final = "X-HASKP-Label"
 HEADER_SHA256: Final = "X-HASKP-SHA256"
 HEADER_CLIENT: Final = "X-HASKP-Client"
 HEADER_REVISION: Final = "X-HASKP-Revision"
+HEADER_DEVICE_NAME: Final = "X-HASKP-Device-Name"
+HEADER_CLIENT_VERSION: Final = "X-HASKP-Client-Version"
 
 KNOWN_CLIENTS: Final = frozenset({"panel", "extension", "unknown"})
 
-# Bus event (contains ids and revisions only, never secrets: invariant I6).
+# Bus events (ids and revisions only, never secrets or names: invariant I6).
 EVENT_VAULT_UPDATED: Final = f"{DOMAIN}_vault_updated"
+EVENT_DEVICE_REGISTERED: Final = f"{DOMAIN}_device_registered"
+EVENT_DEVICE_REVOKED: Final = f"{DOMAIN}_device_revoked"
 
 # Events pushed to WebSocket subscribers.
 WS_EVENT_VAULT_UPDATED: Final = "vault_updated"
 WS_EVENT_VAULT_DELETED: Final = "vault_deleted"
 WS_EVENT_LOCK_REQUESTED: Final = "lock_requested"
 WS_EVENT_PREFS_UPDATED: Final = "prefs_updated"
+WS_EVENT_DEVICE_REVOKED: Final = "device_revoked"
 
 # Error codes shared by HTTP and WebSocket responses (PLAN.md §4.5).
 ERR_NOT_FOUND: Final = "not_found"

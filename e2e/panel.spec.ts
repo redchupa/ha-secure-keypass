@@ -232,6 +232,42 @@ test('switches language at runtime', async ({ page }) => {
   await expect(f.getByRole('columnheader', { name: 'Saved' })).toBeVisible();
 });
 
+test('lists, renames and revokes connected browsers (M2)', async ({ page }) => {
+  const f = await createVault(page);
+  await page.evaluate(() =>
+    (window as unknown as { __fake: { addDevice(name: string): string } }).__fake.addDevice(
+      'Work laptop',
+    ),
+  );
+  await f.getByRole('button', { name: 'Settings' }).click();
+  const list = f.locator('.device-list');
+  await expect(list.locator('.device-name')).toHaveText('Work laptop');
+  await expect(list).toContainText('Extension 0.1.0');
+
+  await list.getByRole('button', { name: 'Rename' }).click();
+  await list.getByLabel('Browser name').fill('Home desktop');
+  await list.getByLabel('Browser name').press('Enter');
+  await expect(list.locator('.device-name')).toHaveText('Home desktop');
+  // Enter in the rename field did not save and close the settings.
+  await expect(f.locator('#settings-dialog')).toBeVisible();
+
+  page.once('dialog', (dialog) => void dialog.accept());
+  await list.getByRole('button', { name: 'Revoke: Home desktop' }).click();
+  await expect(f.locator('#devices-empty')).toBeVisible();
+  const calls = await page.evaluate(() =>
+    (window as unknown as { __fake: { wsCalls(): { type: string }[] } }).__fake
+      .wsCalls()
+      .map((call) => call.type),
+  );
+  expect(calls).toEqual(
+    expect.arrayContaining([
+      'ha_secure_keypass/devices/list',
+      'ha_secure_keypass/devices/rename',
+      'ha_secure_keypass/devices/revoke',
+    ]),
+  );
+});
+
 test('does not start the vault frame over plain HTTP', async ({ page }) => {
   await page.goto(`http://haskp-insecure.test:${port}/`);
   expect(await page.evaluate(() => window.isSecureContext)).toBe(false);

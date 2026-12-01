@@ -1,0 +1,398 @@
+/**
+ * M2 check against a real development Home Assistant (scripts/dev-ha-wsl.sh):
+ *
+ * 1. a synthetic vault with one login for a local test page is created over
+ *    the REST API (ciphertext only)
+ * 2. the extension signs in through Home Assistant's own login page
+ *    (chrome.identity.launchWebAuthFlow, PKCE) and registers itself; the
+ *    device is listed by ha_secure_keypass/devices/list
+ * 3. popup: unlock → the page's login → filled; a login typed on the page is
+ *    saved → uploaded as ciphertext, `updated_by` names the device
+ * 4. ha_secure_keypass/devices/revoke deletes the extension's refresh token:
+ *    the extension ends up signed out
+ * 5. clean-up: the test vault goes to the trash, the script's own token is
+ *    revoked
+ *
+ *   $env:HASKP_DEV_CREDS = '\\wsl.localhost\<distro>\home\<user>\haskp-dev\dev-credentials.json'
+ *   npm run build; node scripts/verify-dev-ha-extension.mjs
+ *
+ * Builds a TEST variant of the extension (dist-verify, deleted afterwards)
+ * that pre-grants http://localhost and the test page's host. Credentials come
+ * from the dev onboarding file and are never printed. Synthetic data only.
+ */
+import { execFileSync } from 'node:child_process';
+import { createHash, randomBytes } from 'node:crypto';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { chromium } from '@playwright/test';
+import { argon2d, argon2id } from 'hash-wasm';
+import * as kdbxweb from 'kdbxweb';
+import { startSite } from '../e2e/site.mjs';
+
+const repo = resolve(import.meta.dirname, '..');
+const base = (process.env.HASKP_HA_URL ?? 'http://localhost:8123').replace(/\/$/, '');
+const creds = JSON.parse(readFileSync(process.env.HASKP_DEV_CREDS ?? '', 'utf8'));
+const EXTENSION_ID = 'onfkapiodcjnciimcdbocncnjpalhgbb';
+const CLIENT_ID = `https://${EXTENSION_ID}.chromiumapp.org/`;
+const MASTER = 'violet tractor quietly sings 7 tunes';
+const stamp = new Date().toISOString().slice(0, 19);
+const report = { base, checks: {} };
+const check = (name, pass, detail = '') =>
+  (report.checks[name] = { status: pass ? 'pass' : 'fail', detail });
+
+kdbxweb.CryptoEngine.setArgon2Impl(
+  async (password, salt, memory, iterations, length, parallelism, type) => {
+    const options = {
+      password: new Uint8Array(password),
+      salt: new Uint8Array(salt),
+      memorySize: memory,
+      iterations,
+      hashLength: length,
+      parallelism,
+      outputType: 'binary',
+    };
+    const hash =
+      type === kdbxweb.CryptoEngine.Argon2TypeArgon2id
+        ? await argon2id(options)
+        : await argon2d(options);
+    return hash.buffer.slice(hash.byteOffset, hash.byteOffset + hash.byteLength);
+  },
+);
+
+// ------------------------------------------------------- the script's own token
+
+async function scriptToken() {
+  const verifier = randomBytes(32).toString('base64url');
+  const challenge = createHash('sha256').update(verifier).digest('base64url');
+  const start = await fetch(`${base}/auth/login_flow`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      client_id: CLIENT_ID,
+      handler: ['homeassistant', null],
+      redirect_uri: `${CLIENT_ID}cb`,
+      code_challenge: challenge,
+      code_challenge_method: 'S256',
+    }),
+  });
+  const flow = await start.json();
+  const finish = await fetch(`${base}/auth/login_flow/${flow.flow_id}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      client_id: CLIENT_ID,
+      username: creds.username,
+      password: creds.password,
+    }),
+  });
+  const code = (await finish.json()).result;
+  const token = await fetch(`${base}/auth/token`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      grant_type: 'authorization_code',
+      code,
+      client_id: CLIENT_ID,
+      code_verifier: verifier,
+    }),
+  });
+  return token.json();
+}
+
+function ws(accessToken) {
+  const socket = new WebSocket(`${base.replace(/^http/, 'ws')}/api/websocket`);
+  let nextId = 1;
+  const pending = new Map();
+  const ready = new Promise((resolveReady, rejectReady) => {
+    socket.onmessage = (event) => {
+      const message = JSON.parse(event.data);
+      if (message.type === 'auth_required')
+        socket.send(JSON.stringify({ type: 'auth', access_token: accessToken }));
+      else if (message.type === 'auth_ok') resolveReady();
+      else if (message.type === 'auth_invalid') rejectReady(new Error('auth_invalid'));
+      else if (message.type === 'result') {
+        pending.get(message.id)?.(message);
+        pending.delete(message.id);
+      }
+    };
+  });
+  return {
+    async call(type, payload = {}) {
+      await ready;
+      const id = nextId++;
+      return new Promise((resolveCall) => {
+        pending.set(id, resolveCall);
+        socket.send(JSON.stringify({ id, type, ...payload }));
+      });
+    },
+    close: () => socket.close(),
+  };
+}
+
+async function decrypt(data) {
+  return kdbxweb.Kdbx.load(
+    data,
+    new kdbxweb.KdbxCredentials(kdbxweb.ProtectedValue.fromString(MASTER)),
+  );
+}
+
+const text = (entry, field) => {
+  const value = entry?.fields.get(field);
+  return typeof value === 'string' ? value : (value?.getText() ?? '');
+};
+
+// ------------------------------------------------------------------- run
+
+const site = await startSite();
+const tokens = await scriptToken();
+const api = (path, init = {}) =>
+  fetch(`${base}/api/ha_secure_keypass${path}`, {
+    ...init,
+    headers: { ...(init.headers ?? {}), Authorization: `Bearer ${tokens.access_token}` },
+  });
+const socket = ws(tokens.access_token);
+const shopLogin = { userName: 'dev@example.com', password: `pw-${Date.now()}-예시` };
+const typed = { userName: 'typed@example.com', password: `typed-${Date.now()}-비밀` };
+const buildDir = resolve(repo, 'packages', 'extension', 'dist-verify');
+let vaultId;
+let profile;
+let context;
+
+try {
+  // 1. A synthetic vault (fast KDF for the check) with a login for the test page.
+  const db = kdbxweb.Kdbx.create(
+    new kdbxweb.KdbxCredentials(kdbxweb.ProtectedValue.fromString(MASTER)),
+    'M2 check',
+  );
+  db.setVersion(4);
+  db.setKdf(kdbxweb.Consts.KdfId.Argon2id);
+  db.header.kdfParameters.set(
+    'M',
+    kdbxweb.VarDictionary.ValueType.UInt64,
+    kdbxweb.Int64.from(16 * 1024 * 1024),
+  );
+  db.header.kdfParameters.set('I', kdbxweb.VarDictionary.ValueType.UInt64, kdbxweb.Int64.from(2));
+  const entry = db.createEntry(db.getDefaultGroup());
+  entry.fields.set('Title', `Dev shop ${stamp}`);
+  entry.fields.set('URL', `${site.origin}/login`);
+  entry.fields.set('UserName', shopLogin.userName);
+  entry.fields.set('Password', kdbxweb.ProtectedValue.fromString(shopLogin.password));
+  const created = await api('/vaults', {
+    method: 'POST',
+    body: Buffer.from(await db.save()),
+    headers: {
+      'X-HASKP-Label': encodeURIComponent(`M2 check ${stamp}`),
+      'Content-Type': 'application/octet-stream',
+    },
+  });
+  vaultId = (await created.json()).vault_id;
+  check('vault_created', created.status === 201, vaultId);
+
+  // 2. The extension (test build) signs in through HA's login page.
+  execFileSync(
+    process.execPath,
+    [resolve(repo, 'node_modules', 'vite', 'bin', 'vite.js'), 'build'],
+    {
+      cwd: resolve(repo, 'packages', 'extension'),
+      env: {
+        ...process.env,
+        HASKP_EXT_OUT_DIR: 'dist-verify',
+        HASKP_EXT_TEST_HOSTS: `${new URL(base).protocol}//${new URL(base).hostname}/*,http://shop.example.com/*`,
+      },
+      stdio: 'ignore',
+    },
+  );
+  profile = mkdtempSync(join(tmpdir(), 'haskp-verify-ext-'));
+  context = await chromium.launchPersistentContext(profile, {
+    channel: 'chromium',
+    headless: true,
+    // Text selectors are English; the extension follows the browser language.
+    locale: 'en-US',
+    args: [
+      `--disable-extensions-except=${buildDir}`,
+      `--load-extension=${buildDir}`,
+      '--host-resolver-rules=MAP shop.example.com 127.0.0.1, MAP ads.example.net 127.0.0.1',
+    ],
+  });
+  if (context.serviceWorkers().length === 0) await context.waitForEvent('serviceworker');
+  const options = await context.newPage();
+  await options.goto(`chrome-extension://${EXTENSION_ID}/options.html`);
+  await options.locator('#new-server').fill(base);
+  await options.locator('#add-server').click();
+  await options.locator('#servers').getByText('Access allowed').waitFor({ timeout: 15_000 });
+  await options.locator('#device-name').fill(`M2 check ${stamp}`);
+  await options.locator('#device-name').press('Tab');
+  const loginWindow = context.waitForEvent('page');
+  await options.locator('#login').click();
+  const login = await loginWindow;
+  await login.waitForURL(/\/auth\/authorize/, { timeout: 30_000 });
+  const authorize = new URL(login.url());
+  check(
+    'authorize_request',
+    authorize.searchParams.get('client_id') === CLIENT_ID &&
+      authorize.searchParams.get('code_challenge_method') === 'S256',
+  );
+  await login.locator('input[name="username"]').fill(creds.username);
+  await login.locator('input[name="password"]').fill(creds.password);
+  await login.locator('input[name="password"]').press('Enter');
+  await options.locator('#signed-in').waitFor({ timeout: 30_000 });
+  check('signed_in', true, await options.locator('#signed-in').innerText());
+
+  const listed = await socket.call('ha_secure_keypass/devices/list');
+  const device = listed.result?.devices?.find((item) => item.name === `M2 check ${stamp}`);
+  check(
+    'device_registered',
+    Boolean(device) && device.client === 'extension' && device.current === false,
+    device
+      ? `${device.client} ${device.client_version}`
+      : JSON.stringify(listed.error ?? listed.result),
+  );
+  check(
+    'device_has_no_token_fields',
+    !JSON.stringify(listed.result).match(/refresh_token|token_id/),
+  );
+
+  // 3. Choose the vault, unlock in the popup, fill the test page.
+  await options.reload();
+  await options.locator('#vault').selectOption(vaultId);
+  const shop = await context.newPage();
+  await shop.goto(`${site.origin}/login`);
+  const tabId = await options.evaluate(
+    async () => (await chrome.tabs.query({ url: 'http://shop.example.com/*' }))[0].id,
+  );
+  const popup = await context.newPage();
+  await popup.goto(`chrome-extension://${EXTENSION_ID}/popup.html?tab=${tabId}`);
+  await popup.locator('#master').fill(MASTER);
+  await popup.locator('#unlock').click();
+  await popup.locator('#site-logins li').first().waitFor({ timeout: 30_000 });
+  await popup.locator('#site-logins li button.fill').first().click();
+  await shop.waitForFunction(() => document.querySelector('#password')?.value !== '', null, {
+    timeout: 15_000,
+  });
+  check(
+    'filled',
+    (await shop.inputValue('#username')) === shopLogin.userName &&
+      (await shop.inputValue('#password')) === shopLogin.password &&
+      (await shop.inputValue('#honeypot')) === '',
+  );
+
+  // 3b. A change made elsewhere reaches the open extension through the live
+  // event stream (ha_secure_keypass/subscribe from the offscreen engine).
+  const before = await api(`/vaults/${vaultId}/blob`);
+  const baseRevision = Number(before.headers.get('X-HASKP-Revision'));
+  const beforeBytes = Buffer.from(await before.arrayBuffer());
+  const remote = await decrypt(
+    beforeBytes.buffer.slice(
+      beforeBytes.byteOffset,
+      beforeBytes.byteOffset + beforeBytes.byteLength,
+    ),
+  );
+  const [remoteEntry] = [...remote.getDefaultGroup().allEntries()];
+  remoteEntry.pushHistory();
+  remoteEntry.fields.set('UserName', 'changed-elsewhere@example.com');
+  remoteEntry.times.update();
+  const put = await api(`/vaults/${vaultId}/blob`, {
+    method: 'PUT',
+    body: Buffer.from(await remote.save()),
+    headers: { 'If-Match': `"${baseRevision}"`, 'Content-Type': 'application/octet-stream' },
+  });
+  const remoteRevision = (await put.json()).revision;
+  const seen = await popup
+    .locator('#site-logins')
+    .getByText('changed-elsewhere@example.com')
+    .waitFor({ timeout: 30_000 })
+    .then(
+      () => true,
+      () => false,
+    );
+  check('remote_change_seen_live', put.status === 200 && seen, `revision ${remoteRevision}`);
+
+  await shop.locator('#username').fill(typed.userName);
+  await shop.locator('#password').fill(typed.password);
+  await popup.reload();
+  await popup.locator('#add').click();
+  await popup.locator('#from-page').click();
+  await popup.locator('#save').click();
+  let saved = null;
+  for (let attempt = 0; attempt < 40 && !saved; attempt++) {
+    await new Promise((done) => setTimeout(done, 500));
+    const record = (await (await api('/vaults')).json()).vaults.find(
+      (vault) => vault.vault_id === vaultId,
+    );
+    if (record.revision > remoteRevision) saved = record;
+  }
+  const blob = await api(`/vaults/${vaultId}/blob`);
+  const bytes = Buffer.from(await blob.arrayBuffer());
+  const latest = await decrypt(
+    bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+  );
+  const savedEntry = latest
+    .getDefaultGroup()
+    .allEntries()
+    .find((item) => text(item, 'UserName') === typed.userName);
+  check(
+    'saved_from_page',
+    text(savedEntry, 'Password') === typed.password &&
+      savedEntry?.parentGroup?.name === 'HA Secure KeyPass',
+    saved ? `revision ${saved.revision}` : 'no upload',
+  );
+  check(
+    'updated_by_device',
+    saved?.updated_by?.client === 'extension' && saved?.updated_by?.device_id === device?.device_id,
+    JSON.stringify(saved?.updated_by),
+  );
+  check(
+    'no_plaintext_uploaded',
+    !bytes.includes(Buffer.from(typed.password)) && !bytes.includes(Buffer.from(typed.userName)),
+  );
+
+  // 4. Revoking the device signs the extension out.
+  const revoked = await socket.call('ha_secure_keypass/devices/revoke', {
+    device_id: device.device_id,
+  });
+  check('revoke_answered', revoked.success === true);
+  await popup.reload();
+  await popup
+    .locator('#lock')
+    .click()
+    .catch(() => undefined);
+  let signedOut = false;
+  for (let attempt = 0; attempt < 30 && !signedOut; attempt++) {
+    await popup.reload();
+    signedOut = await popup
+      .getByText('Sign-in needed')
+      .isVisible()
+      .catch(() => false);
+    if (!signedOut) await new Promise((done) => setTimeout(done, 1000));
+  }
+  check('signed_out_after_revoke', signedOut);
+  const after = await socket.call('ha_secure_keypass/devices/list');
+  check('device_gone', !after.result.devices.some((item) => item.device_id === device.device_id));
+} catch (error) {
+  report.error = String(error?.message ?? error).slice(0, 300);
+} finally {
+  if (vaultId)
+    await socket
+      .call('ha_secure_keypass/vaults/delete', { vault_id: vaultId })
+      .catch(() => undefined);
+  socket.close();
+  await fetch(`${base}/auth/revoke`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ token: tokens.refresh_token }),
+  }).catch(() => undefined);
+  await context?.close();
+  if (profile) rmSync(profile, { recursive: true, force: true });
+  rmSync(buildDir, { recursive: true, force: true });
+  await site.close();
+}
+
+const failed = Object.values(report.checks).filter((item) => item.status === 'fail');
+console.log(JSON.stringify(report, null, 2));
+console.log(
+  report.error || failed.length
+    ? `M2 real-HA check: ${failed.length} failing check(s)${report.error ? ', error' : ''}`
+    : `M2 real-HA check: all ${Object.keys(report.checks).length} checks passed`,
+);
+process.exitCode = report.error || failed.length ? 1 : 0;

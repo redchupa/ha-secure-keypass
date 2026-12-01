@@ -2,9 +2,15 @@
 
 ## Status
 
-HA Secure KeyPass is in early development (milestone M1: integration and
-sidebar panel; the browser extension and the security review come later).
+HA Secure KeyPass is in early development (milestone M2: integration,
+sidebar panel and the Chrome extension; the security review is M5).
 **Do not store real secrets in it yet.**
+
+The extension keeps its Home Assistant tokens and the encrypted vault cache in
+`chrome.storage.local` / IndexedDB of the extension (never readable by web
+pages: no content scripts, no `externally_connectable`). Each signed-in
+browser is listed in the panel under "Connected browsers"; revoking it deletes
+its Home Assistant refresh token.
 
 ## Design in one paragraph
 

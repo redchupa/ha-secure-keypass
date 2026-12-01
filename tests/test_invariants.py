@@ -41,6 +41,9 @@ ALLOWED_WS_FIELDS = {
     "auto_lock_minutes",
     "lock_on_hidden_minutes",
     "clipboard_clear_seconds",
+    # M2 device registry: ids and display names only.
+    "device_id",
+    "name",
 }
 SECRET_LOOKING = re.compile(
     r"pass|secret|key|plain|master|token|seed|salt|otp|cred|hash", re.IGNORECASE
@@ -51,6 +54,8 @@ ALLOWED_CUSTOM_HEADERS = {
     "X-HASKP-SHA256",
     "X-HASKP-Client",
     "X-HASKP-Revision",
+    "X-HASKP-Device-Name",
+    "X-HASKP-Client-Version",
 }
 
 

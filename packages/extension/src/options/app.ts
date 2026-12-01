@@ -1,0 +1,605 @@
+/**
+ * Options page (PLAN.md §4.8, §4.9): Home Assistant addresses with their
+ * optional host permissions, sign-in (OAuth or a pasted long-lived token),
+ * this browser's device name, the vault to use, locking, matching, language.
+ */
+import { css, html, LitElement, nothing, type TemplateResult } from 'lit';
+import { mdiAlertOutline, mdiArrowUp, mdiCheck, mdiDelete, mdiSync } from '@mdi/js';
+import { applyLanguage, t, translator } from '../shared/i18n';
+import { askBackground, errorCode, type UiState, type VaultSummary } from '../shared/messages';
+import {
+  AUTO_LOCK_CHOICES,
+  CLIPBOARD_CHOICES,
+  defaultDeviceName,
+  LANGUAGES,
+  MAX_SERVERS,
+  serverOriginFrom,
+  type ExtensionSettings,
+} from '../shared/settings';
+import { baseStyles, icon, LANGUAGE_NAMES, onEnter } from '../shared/ui';
+
+interface AuthInfo {
+  server: string;
+  user: string | null;
+  deviceId: string | null;
+  kind: 'oauth' | 'token';
+}
+
+function errorKey(code: string): string {
+  return translator.has(`ext.errors.${code}`) ? `ext.errors.${code}` : 'errors.generic';
+}
+
+export class OptionsApp extends LitElement {
+  static override properties = {
+    state: { state: true },
+    auth: { state: true },
+    permissions: { state: true },
+    vaults: { state: true },
+    showToken: { state: true },
+    message: { state: true },
+    error: { state: true },
+    busy: { state: true },
+  };
+
+  declare state: UiState | null;
+  declare auth: AuthInfo | null;
+  declare permissions: Record<string, boolean>;
+  declare vaults: VaultSummary[];
+  declare showToken: boolean;
+  declare message: string | null;
+  declare error: string | null;
+  declare busy: boolean;
+  #messageTimer: ReturnType<typeof setTimeout> | undefined;
+
+  readonly #onStorage = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
+    if (area === 'local' && ('settings' in changes || 'auth' in changes)) void this.#refresh();
+  };
+
+  constructor() {
+    super();
+    this.state = null;
+    this.auth = null;
+    this.permissions = {};
+    this.vaults = [];
+    this.showToken = false;
+    this.message = null;
+    this.error = null;
+    this.busy = false;
+  }
+
+  static override styles = [
+    baseStyles,
+    css`
+      :host {
+        max-width: 720px;
+        margin: 0 auto;
+        padding: 24px 20px 48px;
+        display: grid;
+        gap: 18px;
+      }
+      section {
+        border: 1px solid var(--divider);
+        border-radius: var(--radius);
+        padding: 16px;
+        display: grid;
+        gap: 12px;
+      }
+      ul.servers {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: grid;
+        gap: 6px;
+      }
+      ul.servers li {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 8px;
+        border-radius: 8px;
+        background: var(--surface);
+      }
+      .granted {
+        color: var(--success);
+        display: inline-flex;
+        gap: 4px;
+        align-items: center;
+        font-size: 13px;
+      }
+      .message {
+        position: fixed;
+        bottom: 20px;
+        inset-inline: 0;
+        margin: 0 auto;
+        width: fit-content;
+        background: #323232;
+        color: #fff;
+        padding: 8px 14px;
+        border-radius: 8px;
+      }
+      .grid2 {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 12px;
+      }
+      @media (max-width: 560px) {
+        .grid2 {
+          grid-template-columns: 1fr;
+        }
+      }
+    `,
+  ];
+
+  override connectedCallback(): void {
+    super.connectedCallback();
+    chrome.storage.onChanged.addListener(this.#onStorage);
+    translator.onChange(() => {
+      document.title = t('ext.options.title');
+      this.requestUpdate();
+    });
+    void this.#refresh().then(() => this.#loadVaults());
+  }
+
+  override disconnectedCallback(): void {
+    chrome.storage.onChanged.removeListener(this.#onStorage);
+    super.disconnectedCallback();
+  }
+
+  get #settings(): ExtensionSettings | null {
+    return this.state?.settings ?? null;
+  }
+
+  async #refresh(): Promise<void> {
+    try {
+      const [state, auth] = await Promise.all([
+        askBackground<UiState>({ kind: 'state' }),
+        askBackground<AuthInfo | null>({ kind: 'auth.info' }),
+      ]);
+      applyLanguage(state.settings.language);
+      document.title = t('ext.options.title');
+      this.state = state;
+      this.auth = auth;
+      if (state.vaults?.length && this.vaults.length === 0) this.vaults = state.vaults;
+      const entries = await Promise.all(
+        state.settings.servers.map(
+          async (server) =>
+            [server, await chrome.permissions.contains({ origins: [`${server}/*`] })] as const,
+        ),
+      );
+      this.permissions = Object.fromEntries(entries);
+    } catch (error) {
+      this.error = errorKey(errorCode(error));
+    }
+  }
+
+  async #loadVaults(): Promise<void> {
+    if (!this.auth) return;
+    try {
+      this.vaults = (await askBackground<VaultSummary[] | null>({ kind: 'vault.list' })) ?? [];
+    } catch {
+      // Offline: keep the cached list.
+    }
+  }
+
+  #say(key: string, params?: Record<string, string | number>): void {
+    this.message = t(key, params);
+    clearTimeout(this.#messageTimer);
+    this.#messageTimer = setTimeout(() => (this.message = null), 3000);
+  }
+
+  async #run(task: () => Promise<unknown>, success?: string): Promise<boolean> {
+    this.busy = true;
+    this.error = null;
+    try {
+      await task();
+      if (success) this.#say(success);
+      return true;
+    } catch (error) {
+      this.error = errorKey(errorCode(error));
+      return false;
+    } finally {
+      this.busy = false;
+      await this.#refresh();
+    }
+  }
+
+  #save(patch: Partial<ExtensionSettings>): Promise<boolean> {
+    return this.#run(() => askBackground({ kind: 'settings.save', patch }), 'settings.saved');
+  }
+
+  // ---------------------------------------------------------- servers
+
+  #addServer(): void {
+    const input = this.renderRoot.querySelector<HTMLInputElement>('#new-server');
+    const settings = this.#settings;
+    if (!input || !settings) return;
+    let origin: string;
+    try {
+      origin = serverOriginFrom(input.value);
+    } catch {
+      this.error = 'ext.options.server_invalid';
+      return;
+    }
+    if (settings.servers.includes(origin)) {
+      this.error = 'ext.options.server_duplicate';
+      return;
+    }
+    // Ask for the host permission right away, inside the click (user gesture).
+    const request = chrome.permissions.request({ origins: [`${origin}/*`] }).catch(() => false);
+    void (async () => {
+      const granted = await request;
+      if (await this.#save({ servers: [...settings.servers, origin] })) input.value = '';
+      if (!granted) this.error = 'ext.options.permission_denied';
+    })();
+  }
+
+  #allow(server: string): void {
+    void chrome.permissions
+      .request({ origins: [`${server}/*`] })
+      .catch(() => false)
+      .then((granted) => {
+        if (!granted) this.error = 'ext.options.permission_denied';
+        return this.#refresh();
+      });
+  }
+
+  async #removeServer(server: string): Promise<void> {
+    const settings = this.#settings;
+    if (!settings) return;
+    await chrome.permissions.remove({ origins: [`${server}/*`] }).catch(() => false);
+    await this.#save({ servers: settings.servers.filter((item) => item !== server) });
+  }
+
+  async #moveUp(server: string): Promise<void> {
+    const servers = [...(this.#settings?.servers ?? [])];
+    const index = servers.indexOf(server);
+    if (index <= 0) return;
+    servers.splice(index - 1, 2, servers[index]!, servers[index - 1]!);
+    await this.#save({ servers });
+  }
+
+  // ------------------------------------------------------------- auth
+
+  #loginServer(): string | undefined {
+    return this.#settings?.servers.find((server) => this.permissions[server]);
+  }
+
+  async #login(): Promise<void> {
+    const server = this.#loginServer();
+    if (!server) {
+      this.error = 'ext.errors.permission_needed';
+      return;
+    }
+    if (
+      await this.#run(() => askBackground({ kind: 'auth.login', server }), 'ext.options.signed_in')
+    ) {
+      await this.#loadVaults();
+    }
+  }
+
+  async #pasteToken(): Promise<void> {
+    const server = this.#loginServer();
+    const input = this.renderRoot.querySelector<HTMLInputElement>('#token');
+    if (!server || !input?.value.trim()) {
+      this.error = server ? 'ext.errors.invalid_token' : 'ext.errors.permission_needed';
+      return;
+    }
+    const token = input.value.trim();
+    input.value = '';
+    if (
+      await this.#run(
+        () => askBackground({ kind: 'auth.paste', server, token }),
+        'ext.options.signed_in',
+      )
+    ) {
+      this.showToken = false;
+      await this.#loadVaults();
+    }
+  }
+
+  async #logout(): Promise<void> {
+    if (this.state?.engine?.pending && !confirm(t('ext.options.logout_pending'))) return;
+    await this.#run(() => askBackground({ kind: 'auth.logout' }));
+    this.vaults = [];
+  }
+
+  // ----------------------------------------------------------- render
+
+  override render(): TemplateResult {
+    const settings = this.#settings;
+    if (!settings) return html`<p class="muted">${t('common.loading')}</p>`;
+    return html`
+      <h1>${t('ext.options.title')}</h1>
+      ${
+        this.error
+          ? html`<p class="notice error" role="alert">${icon(mdiAlertOutline)} ${t(this.error)}</p>`
+          : nothing
+      }
+      ${this.#connection(settings)} ${this.#account()} ${this.#device(settings)}
+      ${this.#vault(settings)} ${this.#security(settings)} ${this.#language(settings)}
+      <p class="small muted">
+        ${t('ext.options.version', { version: chrome.runtime.getManifest().version })}
+      </p>
+      ${this.message ? html`<div class="message" role="status">${this.message}</div>` : nothing}
+    `;
+  }
+
+  #connection(settings: ExtensionSettings): TemplateResult {
+    return html`<section aria-labelledby="connection">
+      <h2 id="connection">${t('ext.options.connection')}</h2>
+      <p class="small muted">${t('ext.options.servers_hint')}</p>
+      ${
+        settings.servers.length > 0
+          ? html`<ul class="servers" id="servers">
+              ${settings.servers.map(
+                (server, index) =>
+                  html`<li data-server=${server}>
+                    <span class="grow ellipsis mono">${server}</span>
+                    ${
+                      this.permissions[server]
+                        ? html`<span class="granted"
+                            >${icon(mdiCheck)} ${t('ext.options.access_granted')}</span
+                          >`
+                        : html`<button class="outlined allow" @click=${() => this.#allow(server)}>
+                            ${t('ext.options.allow_access')}
+                          </button>`
+                    }
+                    ${
+                      index > 0
+                        ? html`<button
+                            class="icon-button"
+                            aria-label=${t('ext.options.move_up')}
+                            @click=${() => void this.#moveUp(server)}
+                          >
+                            ${icon(mdiArrowUp)}
+                          </button>`
+                        : nothing
+                    }
+                    <button
+                      class="icon-button"
+                      aria-label=${t('ext.options.remove')}
+                      @click=${() => void this.#removeServer(server)}
+                    >
+                      ${icon(mdiDelete)}
+                    </button>
+                  </li>`,
+              )}
+            </ul>`
+          : nothing
+      }
+      ${
+        settings.servers.some((server) => server.startsWith('http:'))
+          ? html`<p class="notice warning small">${t('ext.options.http_warning')}</p>`
+          : nothing
+      }
+      ${
+        settings.servers.length < MAX_SERVERS
+          ? html`<div class="row">
+              <input
+                id="new-server"
+                class="grow"
+                type="url"
+                placeholder=${t('ext.options.server_placeholder')}
+                aria-label=${t('ext.options.add_server')}
+                @keydown=${onEnter(() => this.#addServer())}
+              />
+              <button class="outlined" id="add-server" @click=${() => this.#addServer()}>
+                ${t('ext.options.add_server')}
+              </button>
+            </div>`
+          : nothing
+      }
+    </section>`;
+  }
+
+  #account(): TemplateResult {
+    const auth = this.auth;
+    const status = this.state?.status;
+    return html`<section aria-labelledby="account">
+      <h2 id="account">${t('ext.options.account')}</h2>
+      ${
+        auth
+          ? html`<p id="signed-in">
+                ${
+                  auth.kind === 'token'
+                    ? t('ext.options.signed_in_token')
+                    : auth.user
+                      ? t('ext.options.signed_in_as', { user: auth.user })
+                      : t('ext.options.signed_in')
+                }
+              </p>
+              <div>
+                <button
+                  class="outlined"
+                  id="logout"
+                  ?disabled=${this.busy}
+                  @click=${() => void this.#logout()}
+                >
+                  ${t('ext.options.logout')}
+                </button>
+              </div>`
+          : html`<p class="muted" id="signed-out">${t('ext.options.signed_out')}</p>
+              <p class="small muted">${t('ext.options.login_hint')}</p>
+              <div class="row">
+                <button
+                  class="primary"
+                  id="login"
+                  ?disabled=${this.busy || status === 'not_configured' || !this.#loginServer()}
+                  @click=${() => void this.#login()}
+                >
+                  ${t('ext.options.login')}
+                </button>
+                <button @click=${() => (this.showToken = !this.showToken)}>
+                  ${t('ext.options.token_toggle')}
+                </button>
+              </div>
+              ${
+                this.showToken
+                  ? html`<label
+                        >${t('ext.options.token_label')}
+                        <input
+                          id="token"
+                          type="password"
+                          autocomplete="off"
+                          @keydown=${onEnter(() => void this.#pasteToken())}
+                        />
+                      </label>
+                      <p class="small muted">${t('ext.options.token_hint')}</p>
+                      <div>
+                        <button
+                          class="outlined"
+                          id="token-connect"
+                          ?disabled=${this.busy}
+                          @click=${() => void this.#pasteToken()}
+                        >
+                          ${t('ext.options.token_connect')}
+                        </button>
+                      </div>`
+                  : nothing
+              }`
+      }
+    </section>`;
+  }
+
+  #device(settings: ExtensionSettings): TemplateResult {
+    return html`<section aria-labelledby="device">
+      <h2 id="device">${t('ext.options.device')}</h2>
+      <label
+        >${t('ext.options.device_name')}
+        <input
+          id="device-name"
+          maxlength="64"
+          .value=${settings.deviceName}
+          placeholder=${defaultDeviceName()}
+          @change=${(event: Event) => void this.#save({ deviceName: (event.target as HTMLInputElement).value })}
+        />
+      </label>
+      <p class="small muted">${t('ext.options.device_hint')}</p>
+    </section>`;
+  }
+
+  #vault(settings: ExtensionSettings): TemplateResult {
+    const vaults = this.vaults;
+    return html`<section aria-labelledby="vault-heading">
+      <h2 id="vault-heading">${t('ext.options.vault')}</h2>
+      ${
+        vaults.length === 0
+          ? html`<p class="small muted">${t('ext.options.vault_none')}</p>`
+          : html`<label
+              >${t('ext.options.vault_label')}
+              <select
+                id="vault"
+                @change=${(event: Event) => void this.#save({ vaultId: (event.target as HTMLSelectElement).value })}
+              >
+                ${settings.vaultId === null ? html`<option value="" selected disabled>—</option>` : nothing}
+                ${vaults.map(
+                  (vault) =>
+                    html`<option
+                      value=${vault.vault_id}
+                      ?selected=${vault.vault_id === settings.vaultId}
+                    >
+                      ${vault.label}
+                    </option>`,
+                )}
+              </select>
+            </label>`
+      }
+      ${
+        this.auth
+          ? html`<div>
+              <button @click=${() => void this.#loadVaults()}>
+                ${icon(mdiSync)} ${t('ext.options.refresh')}
+              </button>
+            </div>`
+          : nothing
+      }
+    </section>`;
+  }
+
+  #security(settings: ExtensionSettings): TemplateResult {
+    return html`<section aria-labelledby="security">
+      <h2 id="security">${t('ext.options.security')}</h2>
+      <div class="grid2">
+        <label
+          >${t('settings.auto_lock')}
+          <select
+            id="auto-lock"
+            @change=${(event: Event) =>
+              void this.#save({
+                autoLockMinutes: Number((event.target as HTMLSelectElement).value),
+              })}
+          >
+            ${AUTO_LOCK_CHOICES.map(
+              (minutes) =>
+                html`<option value=${minutes} ?selected=${minutes === settings.autoLockMinutes}>
+                  ${t('common.minutes', { count: minutes })}
+                </option>`,
+            )}
+          </select>
+        </label>
+        <label
+          >${t('settings.clipboard')}
+          <select
+            id="clipboard"
+            @change=${(event: Event) =>
+              void this.#save({
+                clipboardClearSeconds: Number((event.target as HTMLSelectElement).value),
+              })}
+          >
+            ${CLIPBOARD_CHOICES.map(
+              (seconds) =>
+                html`<option
+                  value=${seconds}
+                  ?selected=${seconds === settings.clipboardClearSeconds}
+                >
+                  ${seconds === 0 ? t('ext.options.clipboard_never') : t('common.seconds', { count: seconds })}
+                </option>`,
+            )}
+          </select>
+        </label>
+      </div>
+      <label class="check">
+        <input
+          type="checkbox"
+          id="lock-on-screen"
+          .checked=${settings.lockOnScreenLock}
+          @change=${(event: Event) => void this.#save({ lockOnScreenLock: (event.target as HTMLInputElement).checked })}
+        />
+        ${t('ext.options.lock_on_screen_lock')}
+      </label>
+      <h3>${t('ext.options.matching')}</h3>
+      <label class="check">
+        <input
+          type="checkbox"
+          id="match-scheme"
+          .checked=${settings.matchScheme}
+          @change=${(event: Event) => void this.#save({ matchScheme: (event.target as HTMLInputElement).checked })}
+        />
+        ${t('ext.options.match_scheme')}
+      </label>
+    </section>`;
+  }
+
+  #language(settings: ExtensionSettings): TemplateResult {
+    return html`<section aria-labelledby="language">
+      <h2 id="language">${t('settings.language')}</h2>
+      <select
+        id="language-select"
+        aria-labelledby="language"
+        @change=${(event: Event) =>
+          void this.#save({
+            language: (event.target as HTMLSelectElement).value as ExtensionSettings['language'],
+          })}
+      >
+        ${LANGUAGES.map(
+          (language) =>
+            html`<option value=${language} ?selected=${language === settings.language}>
+              ${language === 'auto' ? t('ext.options.language_auto') : (LANGUAGE_NAMES[language] ?? language)}
+            </option>`,
+        )}
+      </select>
+    </section>`;
+  }
+}
+
+if (!customElements.get('haskp-options')) customElements.define('haskp-options', OptionsApp);

@@ -7,6 +7,7 @@ pins the allowed field names.
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from typing import Any
 
 from homeassistant.components import websocket_api
@@ -26,6 +27,7 @@ from .vault_manager import VaultError
 SUPPORTED_LANGUAGES = ("auto", "en", "ko")
 
 VAULT_ID = vol.All(str, vol.Match(r"^[0-9a-f]{32}$"))
+DEVICE_ID = vol.All(str, vol.Match(r"^[0-9a-f]{32}$"))
 REVISION = vol.All(int, vol.Range(min=1))
 
 PREFS_SCHEMA = vol.Schema(
@@ -56,6 +58,9 @@ def async_register_commands(hass: HomeAssistant) -> None:
         ws_prefs_set,
         ws_lock_all,
         ws_subscribe,
+        ws_devices_list,
+        ws_devices_rename,
+        ws_devices_revoke,
     ):
         websocket_api.async_register_command(hass, command)
 
@@ -305,3 +310,90 @@ def ws_subscribe(
 
     connection.subscriptions[msg_id] = data.hub.add(connection.user.id, forward)
     connection.send_result(msg_id)
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/devices/list"})
+@websocket_api.async_response
+async def ws_devices_list(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Browsers connected as this user (names and dates, no tokens)."""
+    if (data := _data_or_error(hass, connection, msg["id"])) is None:
+        return
+    records = await data.devices.list(connection.user.id)
+    connection.send_result(
+        msg["id"],
+        {
+            "devices": [
+                data.devices.public(record, connection.refresh_token_id)
+                for record in records
+            ]
+        },
+    )
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/devices/rename",
+        vol.Required("device_id"): DEVICE_ID,
+        vol.Required("name"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_devices_rename(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Rename one of the user's browsers."""
+    if (data := _data_or_error(hass, connection, msg["id"])) is None:
+        return
+    try:
+        check_rate(data, connection.user.id)
+        record = await data.devices.rename(
+            connection.user.id, msg["device_id"], msg["name"]
+        )
+    except VaultError as err:
+        _send_vault_error(connection, msg["id"], err)
+        return
+    connection.send_result(
+        msg["id"], data.devices.public(record, connection.refresh_token_id)
+    )
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/devices/revoke",
+        vol.Required("device_id"): DEVICE_ID,
+    }
+)
+@websocket_api.async_response
+async def ws_devices_revoke(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Disconnect a browser: delete its record and its refresh token."""
+    if (data := _data_or_error(hass, connection, msg["id"])) is None:
+        return
+    user_id = connection.user.id
+    try:
+        check_rate(data, user_id)
+        record = data.devices.get_owned(user_id, msg["device_id"])
+    except VaultError as err:
+        _send_vault_error(connection, msg["id"], err)
+        return
+    result = {"device_id": record.device_id}
+    own = record.refresh_token_id == connection.refresh_token_id
+    # Revoking our own token closes this socket. Home Assistant 2026.11+ can
+    # hold the close until we answered; older versions may drop the answer.
+    defer = getattr(connection, "async_defer_auth_close", None)
+    if own and defer is None:
+        connection.send_result(msg["id"], result)
+        await data.devices.revoke(user_id, record.device_id)
+        return
+    with defer() if own and defer is not None else nullcontext():
+        await data.devices.revoke(user_id, record.device_id)
+        connection.send_result(msg["id"], result)

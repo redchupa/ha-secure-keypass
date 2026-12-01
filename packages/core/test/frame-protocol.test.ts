@@ -5,6 +5,7 @@ import {
   isSafeColor,
   parseFrameMessage,
   parseShellMessage,
+  toDeviceInfo,
   toVaultMeta,
 } from '../src/frame-protocol';
 
@@ -204,5 +205,39 @@ describe('shell → frame', () => {
     expect(isInitMessage({ ...init, v: 2 })).toBe(false);
     expect(toVaultMeta({ ...meta, owner_user_id: 'u1', sha256: 'abc' })).toEqual(meta);
     expect(toVaultMeta({ ...meta, vault_id: 'nope' })).toBeNull();
+  });
+});
+
+describe('connected browsers (M2)', () => {
+  const DEVICE = 'b'.repeat(32);
+  const ws = (command: string, payload: Record<string, unknown>) =>
+    parseFrameMessage({ type: 'ws_call', req: 9, command, payload });
+
+  it('allows the device commands with exact payloads', () => {
+    expect(ws('devices/list', {})).not.toBeNull();
+    expect(ws('devices/rename', { device_id: DEVICE, name: 'Laptop' })).not.toBeNull();
+    expect(ws('devices/revoke', { device_id: DEVICE })).not.toBeNull();
+    expect(ws('devices/list', { extra: 1 })).toBeNull();
+    expect(ws('devices/rename', { device_id: DEVICE, name: ' ' })).toBeNull();
+    expect(ws('devices/rename', { device_id: DEVICE, name: 'x'.repeat(65) })).toBeNull();
+    expect(ws('devices/revoke', { device_id: '../x' })).toBeNull();
+    expect(ws('devices/register', { device_id: DEVICE })).toBeNull();
+  });
+
+  it('keeps only well-formed device records', () => {
+    const device = {
+      device_id: DEVICE,
+      name: 'Chrome · Windows',
+      client: 'extension',
+      client_version: '0.1.0',
+      created_at: '2026-12-01T00:00:00+00:00',
+      last_used_at: null,
+      current: false,
+    };
+    expect(toDeviceInfo(device)).toEqual(device);
+    expect(toDeviceInfo({ ...device, refresh_token_id: 'x' })).toEqual(device);
+    expect(toDeviceInfo({ ...device, device_id: 'nope' })).toBeNull();
+    expect(toDeviceInfo({ ...device, current: 'yes' })).toBeNull();
+    expect(toDeviceInfo(null)).toBeNull();
   });
 });

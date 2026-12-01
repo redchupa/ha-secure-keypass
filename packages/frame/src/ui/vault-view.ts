@@ -10,6 +10,7 @@ import {
   mdiCog,
   mdiContentCopy,
   mdiDelete,
+  mdiLinkOff,
   mdiDice5,
   mdiEye,
   mdiEyeOff,
@@ -19,7 +20,9 @@ import {
   mdiOpenInNew,
   mdiPencil,
   mdiPlus,
+  mdiWeb,
 } from '@mdi/js';
+import type { DeviceInfo } from '@haskp/core/frame-protocol';
 import { DEFAULT_GENERATOR, generatePassword } from '@haskp/core/generator';
 import { isHttpUrl, type EntrySummary } from '@haskp/core/vault';
 import type { FrameController, FrameState } from '../controller';
@@ -54,6 +57,7 @@ export class VaultView extends LitElement {
     deleting: { state: true },
     settingsOpen: { state: true },
     grouped: { state: true },
+    renamingDevice: { state: true },
   };
 
   declare controller: FrameController;
@@ -68,6 +72,7 @@ export class VaultView extends LitElement {
   declare deleting: EntrySummary | null;
   declare settingsOpen: boolean;
   declare grouped: boolean;
+  declare renamingDevice: string | null;
   readonly #revealTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
   constructor() {
@@ -80,6 +85,7 @@ export class VaultView extends LitElement {
     this.deleting = null;
     this.settingsOpen = false;
     this.grouped = false;
+    this.renamingDevice = null;
   }
 
   static override styles = [
@@ -234,6 +240,39 @@ export class VaultView extends LitElement {
         font-size: 0.85rem;
         margin: 8px 4px;
       }
+      .devices {
+        border-top: 1px solid var(--divider);
+        margin-top: 12px;
+        padding-top: 12px;
+      }
+      .devices h3 {
+        margin: 0 0 4px;
+        font-size: 1rem;
+      }
+      .device-list {
+        list-style: none;
+        margin: 8px 0 0;
+        padding: 0;
+        display: grid;
+        gap: 6px;
+        max-height: 240px;
+        overflow-y: auto;
+      }
+      .device {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .device-text {
+        flex: 1;
+        min-width: 0;
+        display: grid;
+      }
+      .device-name {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
       @media (max-width: 720px) {
         .col-created {
           display: none;
@@ -253,7 +292,10 @@ export class VaultView extends LitElement {
   override updated(changed: PropertyValues<this>): void {
     if (changed.has('editing') && this.editing) this.#openDialog('#entry-dialog');
     if (changed.has('deleting') && this.deleting) this.#openDialog('#delete-dialog');
-    if (changed.has('settingsOpen') && this.settingsOpen) this.#openDialog('#settings-dialog');
+    if (changed.has('settingsOpen') && this.settingsOpen) {
+      this.#openDialog('#settings-dialog');
+      void this.controller.loadDevices();
+    }
   }
 
   #openDialog(selector: string): void {
@@ -803,12 +845,127 @@ export class VaultView extends LitElement {
           </button>
         </div>
         <p class="hint">${t('settings.lock_everywhere_hint')}</p>
+        ${this.#devicesSection()}
         <div class="actions">
           <button type="button" @click=${close}>${t('common.cancel')}</button>
           <button class="primary" type="button" @click=${save}>${t('common.save')}</button>
         </div>
       </form>
     </dialog>`;
+  }
+
+  // ------------------------------------------------------------ devices
+
+  #formatDateTime(iso: string | null): string {
+    if (!iso) return '';
+    const time = Date.parse(iso);
+    if (Number.isNaN(time)) return '';
+    return new Intl.DateTimeFormat(this.language, {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    }).format(new Date(time));
+  }
+
+  #saveDeviceName(device: DeviceInfo): void {
+    const input = this.renderRoot.querySelector<HTMLInputElement>(
+      `#device-name-${device.device_id}`,
+    );
+    const name = input?.value ?? '';
+    void this.controller.renameDevice(device.device_id, name).then((ok) => {
+      if (ok) this.renamingDevice = null;
+    });
+  }
+
+  #revokeDevice(device: DeviceInfo): void {
+    // allow-modals is part of the frame sandbox; the dialog is the browser's own.
+    if (!confirm(this.t('devices.revoke_body', { name: device.name }))) return;
+    void this.controller.revokeDevice(device.device_id);
+  }
+
+  #deviceRow(device: DeviceInfo) {
+    const { t } = this;
+    const renaming = this.renamingDevice === device.device_id;
+    const details = [
+      device.client_version ? t('devices.version', { version: device.client_version }) : '',
+      t('devices.added', { date: this.#formatDateTime(device.created_at) }),
+      device.last_used_at
+        ? t('devices.last_used', { date: this.#formatDateTime(device.last_used_at) })
+        : t('devices.never_used'),
+    ].filter(Boolean);
+    return html`<li class="device" data-device=${device.device_id}>
+      ${icon(mdiWeb)}
+      <div class="device-text">
+        ${
+          renaming
+            ? html`<input
+                id=${`device-name-${device.device_id}`}
+                aria-label=${t('devices.name_label')}
+                maxlength="64"
+                .value=${device.name}
+                @keydown=${(event: KeyboardEvent) => {
+                  // Keep Enter away from the save handler of the settings form.
+                  event.stopPropagation();
+                  if (event.key === 'Enter' && !event.isComposing) {
+                    event.preventDefault();
+                    this.#saveDeviceName(device);
+                  }
+                }}
+              />`
+            : html`<strong class="device-name">${device.name}</strong> ${
+                  device.current
+                    ? html`<span class="hint">(${t('devices.this_browser')})</span>`
+                    : nothing
+                }`
+        }
+        <span class="hint">${details.join(' · ')}</span>
+      </div>
+      ${
+        renaming
+          ? html`<button type="button" @click=${() => this.#saveDeviceName(device)}>
+                ${t('common.save')}
+              </button>
+              <button type="button" @click=${() => (this.renamingDevice = null)}>
+                ${t('common.cancel')}
+              </button>`
+          : html`<button
+                type="button"
+                class="icon-button"
+                aria-label=${t('devices.rename')}
+                title=${t('devices.rename')}
+                @click=${() => (this.renamingDevice = device.device_id)}
+              >
+                ${icon(mdiPencil)}
+              </button>
+              <button
+                type="button"
+                class="danger revoke"
+                aria-label=${`${t('devices.revoke')}: ${device.name}`}
+                @click=${() => this.#revokeDevice(device)}
+              >
+                ${icon(mdiLinkOff)} ${t('devices.revoke')}
+              </button>`
+      }
+    </li>`;
+  }
+
+  #devicesSection() {
+    const { t } = this;
+    const devices = this.state.devices;
+    return html`<section class="devices" aria-labelledby="devices-title">
+      <h3 id="devices-title">${t('devices.title')}</h3>
+      <p class="hint">${t('devices.hint')}</p>
+      ${
+        this.state.devicesError
+          ? html`<p class="hint" role="alert">${t('devices.load_failed')}</p>`
+          : devices === null
+            ? html`<p class="hint">${t('common.loading')}</p>`
+            : devices.length === 0
+              ? html`<p class="hint" id="devices-empty">${t('devices.empty')}</p>`
+              : html`<ul class="device-list">
+                  ${devices.map((device) => this.#deviceRow(device))}
+                </ul>`
+      }
+    </section>`;
   }
 }
 

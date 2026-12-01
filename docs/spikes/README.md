@@ -6,9 +6,9 @@
 |---|---|---|---|
 | [S1](S1.md) | kdbxweb + hash-wasm Argon2id, KDBX 4, demo.kdbx | 통과(양방향, CI 포함) | 없음(선택: KeePassXC GUI로 열어 보기) |
 | [S2](S2.md) | HA 패널 안 샌드박스 단일 파일 프레임 | 통과(29/29). M1에서 실제 패널로 대체 | 실제 크롬에서 다운로드·인쇄, 가능하면 HTTPS |
-| [S3](S3.md) | MV3 offscreen 금고 엔진 | 통과 | 실제 크롬에서 워커 유휴 종료 후 상태 유지 |
-| [S4](S4.md) | 확장 → HA OAuth, 갱신, WebSocket | 통과 | 실제 크롬 + 사용자 HA(MFA 포함) 로그인 |
-| [S5](S5.md) | LAN HTTP/HTTPS, 호스트 권한 | 통과(HTTP) | HTTPS 주소와 LAN 주소로 S4 절차 |
+| [S3](S3.md) | MV3 offscreen 금고 엔진 | 통과. M2에서 실제 확장으로 대체 | 실제 크롬에서 워커 유휴 종료 후 상태 유지([MANUAL_CHECKS.md](../MANUAL_CHECKS.md) 9번) |
+| [S4](S4.md) | 확장 → HA OAuth, 갱신, WebSocket | 통과. M2에서 실제 확장으로 대체(실제 HA 2026.11.3 13/13) | 실제 크롬 + 사용자 HA(MFA 포함) 로그인([MANUAL_CHECKS.md](../MANUAL_CHECKS.md) 2–4번) |
+| [S5](S5.md) | LAN HTTP/HTTPS, 호스트 권한 | 통과(HTTP) | HTTPS 주소와 LAN 주소([MANUAL_CHECKS.md](../MANUAL_CHECKS.md) 16번) |
 | [S6](S6.md) | 동시 편집 병합 | 통과(보완 2건) | — |
 
 실패한 스파이크는 없어서 PLAN §6의 "실패 시" 대체안은 하나도 적용하지 않았다.
@@ -28,3 +28,13 @@ CI(GitHub Actions, https://github.com/redchupa/ha-secure-keypass/actions): 첫 �
 - HA 2026.11: hassfest가 `packages/hassfest` 패키지로 분리됨(로컬 실행법은 docs/DEVELOPMENT.md).
 - `pytest-homeassistant-custom-component` 최신(0.13.375)은 HA 2026.10.4를 고정한다. 단위 테스트는 2026.10.4, 실제 로드·스파이크는 2026.11.3으로 확인했다.
 - WebSocket은 호스트 권한 없이도 연결된다. 보안 경계는 HA 토큰이다(S5).
+
+## M2 이후
+
+M2에서 스파이크용 확장 화면과 스크립트(`scripts/spike-s3.mjs`, `scripts/spike-s4-s5.mjs`)를 실제 확장프로그램으로 대체했다(스파이크 코드는 커밋 `f6713bf`까지 남아 있다). 같은 확인은 이제 다음이 한다.
+
+- 자동: `npm run e2e`의 `e2e/extension.spec.ts`(가짜 HA, OAuth + PKCE, offscreen 엔진, 입력, 동기화, 오프라인 캐시, 해지)
+- 실제 HA: `npm run verify:ha-extension`(HA 2026.11.3, 13개 점검: HA 로그인 화면, 기기 등록이 리프레시 토큰에 묶임, 입력, 저장, 실시간 이벤트, 해지 후 로그아웃). `HASKP_HA_URL`에 LAN 주소를 주면 S5의 LAN 경로도 같은 절차로 본다
+- 사람: [../MANUAL_CHECKS.md](../MANUAL_CHECKS.md)
+
+M2에서 알게 된 것: offscreen 문서에는 `chrome.runtime`의 메시지 기능만 있다(`getURL`, `getManifest`를 부르면 스크립트가 멈춘다). 막 만든 offscreen 문서는 리스너를 등록하기 전에 메시지를 받을 수 있어, 서비스워커가 응답이 올 때까지 짧게 다시 보낸다.

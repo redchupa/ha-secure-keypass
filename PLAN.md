@@ -270,7 +270,7 @@ HTTP에서는 브라우저가 WebCrypto를 주지 않고, 같은 네트워크의
 | GET | `/api/ha_secure_keypass/vaults/{vault_id}/blob` | 다운로드. `ETag: "<revision>"`, `X-HASKP-SHA256`, `Cache-Control: no-store`, `If-None-Match` 지원 |
 | PUT | `/api/ha_secure_keypass/vaults/{vault_id}/blob` | 업로드. `If-Match: "<기준 리비전>"` 필수. 불일치 → 412 `{current_revision}` |
 | GET | `/api/ha_secure_keypass/vaults/{vault_id}/backups/{revision}/blob` | 백업 다운로드 |
-| POST | `/api/ha_secure_keypass/devices` | 기기 등록(이름, 클라이언트 종류·버전) |
+| POST | `/api/ha_secure_keypass/devices` | 기기 등록(이름, 클라이언트 종류·버전). M2: 본문 없이 헤더(`X-HASKP-Device-Name` 등)로 받고 요청의 리프레시 토큰에 묶는다. 같은 토큰이면 갱신(200) |
 | GET | `/ha_secure_keypass/frame.html` | 보안 프레임. 인증 없음(공개 코드), CSP + nonce (§4.7) |
 | GET | `/ha_secure_keypass/static/*` | 셸·카드 JS |
 
@@ -286,7 +286,7 @@ HTTP에서는 브라우저가 WebCrypto를 주지 않고, 같은 네트워크의
 
 `subscribe`가 보내는 이벤트: `vault_updated`, `vault_deleted`, `lock_requested`, `device_revoked`, `prefs_updated`
 
-M1에서 구현: `info`, `vaults/list|update|delete|backups|restore_backup`, `prefs/get|set`, `lock_all`, `subscribe`. `devices/*`는 M2, `quick_unlock/*`는 M5, `stats/report`는 M6.
+M1에서 구현: `info`, `vaults/list|update|delete|backups|restore_backup`, `prefs/get|set`, `lock_all`, `subscribe`. M2에서 구현: `devices/list|rename|revoke`, 이벤트 `device_revoked`. `quick_unlock/*`는 M5, `stats/report`는 M6.
 
 #### HA다운 요소
 
@@ -298,6 +298,8 @@ M1에서 구현: `info`, `vaults/list|update|delete|backups|restore_backup`, `pr
 - **수리 항목**: HTTPS 미사용, 약한 KDF, 용량 임박, 프런트 파일 누락
 - **진단**: 개수·버전만, 금고 내용과 이름은 제외
 - 새 기기가 등록되면 지속 알림을 띄운다
+
+> M2 구현 메모: 버스 이벤트 `_device_registered`·`_device_revoked`는 M2에 넣었다(id만). 새 기기 지속 알림은 M6(HA 연동)로 미룬다. 지속 알림은 모든 사용자에게 보이고 커스텀 통합의 `strings.json`에 알림 문구를 번역할 자리가 없어, 수리 항목·센서와 함께 정한다. 그때까지는 패널의 "연결된 브라우저"에서 확인·해지한다(잠금 해제 후 설정 화면).
 
 ### 4.6 동기화 프로토콜
 
@@ -317,6 +319,8 @@ push:   bytes = db.save();  PUT blob  If-Match: "revision_seen"
 
 - 다른 기기에서 마스터 비밀번호가 바뀌면(`credentials_epoch` 증가) 최신본이 열리지 않는다. 새 비밀번호를 물어보고, 그동안 로컬 변경은 메모리에 유지한다. 끝내 합칠 수 없으면 `…(충돌 2026-12-01).kdbx`로 내려받게 한다. **변경을 조용히 버리지 않는다**
 - 확장프로그램은 최신 암호문을 IndexedDB에 캐시해 HA가 꺼져 있어도 잠금 해제·조회가 된다. 오프라인 편집은 `dirty`로 쌓았다가 복구 시 올린다
+
+> M2 구현 메모: (1) KDBX 시각이 초 단위라 같은 초의 양쪽 변경은 kdbxweb이 가리지 못한다. S6 보완은 "로컬이 이긴다"였는데, 이 기기가 고치지 않은 항목까지 낡은 로컬 값이 이겨 다른 기기의 수정이 히스토리로 밀렸다. `SyncClient`가 이 기기에서 고친 항목 **id**를 기억하고(보관본에도 id만) 실제로 고친 쪽이 이기게 바꿨다. (2) 업로드 도중의 편집이 업로드 완료와 함께 `dirty` 해제되어 올라가지 않던 경쟁 조건을 편집 번호로 고쳤다(패널에도 해당). 둘 다 `packages/core/test/s6-merge.test.ts`. (3) 확장은 편집마다 암호문을 `pending`으로 먼저 저장하고 같은 바이트로 업로드해 KDF를 한 번만 돈다. 상세는 [docs/PROTOCOL.md](docs/PROTOCOL.md) §4–§5.
 
 ### 4.7 패널 (셸 + 보안 프레임)
 
@@ -418,6 +422,17 @@ Referrer-Policy: no-referrer
 - 옵션: 최적 일치만, `www.` 무시(그룹), 만료 항목 제외, 항목 숨김
 - 테스트는 `keepassxc/tests/TestBrowser.cpp`·`TestUrlTools.cpp`의 사례를 기준으로 새로 작성한다
 
+> M2 구현 메모
+> - 권한: `contextMenus`는 쓰는 기능(M4)이 생길 때 넣는다. 지금 매니페스트는 표의 1단계에서 `contextMenus`를 뺀 8개 + HA 주소 선택 호스트 권한이다. 콘텐츠 스크립트·`web_accessible_resources`·`externally_connectable` 없음
+> - offscreen 문서에는 `chrome.runtime` 메시지 기능만 있다(`getURL`·`getManifest`를 부르면 스크립트가 멈춘다). 막 만든 문서는 리스너 등록 전에 메시지를 받을 수 있어 서비스워커가 다시 보낸다. 엔진은 HA REST·WebSocket을 직접 부르고(서비스워커가 액세스 토큰만 넘김), 암호문 캐시는 IndexedDB
+> - 입력: 모든 프레임에 비밀 없는 탐색 함수 → 페이지와 같은 출처이고 로그인 칸이 있는 문서 하나 → 그 문서(`documentIds`)에만 값을 넣는다. 다른 출처 iframe은 M4의 확인 절차 전까지 입력하지 않는다
+> - "현재 페이지에서 가져오기"는 출처만 저장한다(KeePassXC-Browser `saveDomainOnly` 기본값). 같은 주소·아이디가 있으면 갱신을 묻는다
+> - 배지 숫자(사이트 계정 수)는 탭 URL을 늘 읽어야 해서 2단계 권한(M4). M2 배지는 상태 4가지만
+> - 국제화 도메인은 지금 항상 퓨니코드(ASCII)로 보인다(안전한 쪽). 단일 문자 체계면 유니코드로 보이는 것은 M7
+> - "브라우저를 닫을 때까지 유지"(자격 증명 해시를 `storage.session`)는 간편 잠금 해제와 함께 M5. 지금은 offscreen 문서가 사라지면 잠긴다
+> - 클립보드 지우기는 offscreen 문서가 한다. `clipboardRead`가 없어 그사이 다른 것을 복사했어도 덮어쓴다
+> - 테스트 빌드(`HASKP_EXT_TEST_HOSTS`)만 호스트 권한을 미리 받고 팝업이 `?tab=`을 받는다. 릴리스 빌드에는 둘 다 없다
+
 #### 2단계 기능 (M4)
 
 - 감지: `autocomplete` 속성, type·name·id·placeholder·label 키워드(언어별 사전: 아이디, 비밀번호, 이메일, 로그인 등), 2단계 로그인, SPA(`MutationObserver`), 열린 섀도 DOM, iframe
@@ -452,6 +467,8 @@ Referrer-Policy: no-referrer
 - 위 둘이 모두 막히면: 패널이 페어링 코드를 보여주고, 통합이 승인한 사용자 명의로 토큰을 발급하는 흐름
 
 **서버 주소**: 내부 주소와 외부 주소를 여러 개 등록하고 순서대로 시도한다. 주소마다 선택 호스트 권한을 요청한다.
+
+> M2 구현 메모: 기기 레지스트리는 `custom_components/ha_secure_keypass/devices.py`(인덱스 Store의 `devices`). 기기는 `POST /devices` 요청의 리프레시 토큰 **id**에 묶이고(토큰 값·id는 응답에 없음), 해지는 `async_remove_refresh_token`이다. 확장은 로그인 직후 `/info`로 통합 설치·API 버전·`min_client_version`을 확인하고, 실패하면 방금 받은 리프레시 토큰을 바로 해지한다. 붙여넣은 장기 토큰의 로그아웃은 자기 기기 `devices/revoke`(그 토큰이 지워진다). 실제 HA 2026.11.3 확인: `scripts/verify-dev-ha-extension.mjs` 13/13.
 
 > 참고 코드 주석에 따르면 코어 2026.10부터 로그인 흐름에 PKCE가, 2026.11부터 `verify_client_id`에 요청 출처 인자가 추가됐다. M0 스파이크 S4에서 실제 동작을 확인하고 필요하면 대체 수단을 기본으로 올린다.
 
@@ -815,3 +832,8 @@ ha-secure-keypass 프로젝트를 이어서 개발한다.
 - 추가 승인: `@types/chrome`, `@types/node` — 타입 정의만 있고 번들에 들어가는 코드가 없다(개발용). `@types/chrome`은 확장을 다시 쓰는 M2에서 넣는다.
 - 채택 안 함: `typescript-eslint`(와 `eslint`). 최신 8.74가 TypeScript `<6.1`만 지원해 이 저장소의 TypeScript 7과 맞지 않고, 개발 의존성이 100개 넘게 늘어난다. 대신 `tsc --strict` 추가 옵션과 소스 검사 테스트(`innerHTML`·`eval`·`unsafeHTML` 등 금지, I5·I9)로 같은 위험을 막는다. typescript-eslint가 TS 7을 정식 지원하면 다시 검토한다.
 - 간접 의존성: `@zxcvbn-ts/core` → `fastest-levenshtein`, 언어 팩 → `@zxcvbn-ts/dictionary-compression`(둘 다 MIT, 같은 메인테이너 계열). `lit` → `lit-html`·`lit-element`·`@lit/reactive-element`·`@types/trusted-types`.
+
+**목록 변경 기록** (2026-12-01, M2)
+- 추가: `tldts` 7.5.4(2026-11-15 배포, 2주 이상) — 공개 접미사 목록(목록에 있던 패키지). `tldts`가 `tldts-core ^7.5.4`를 요구해 npm이 하루 된 7.6.4를 고르므로 `tldts-core` 7.5.4를 `@haskp/core`의 정확한 직접 의존성과 `overrides`로 고정했다(같은 메인테이너, MIT, 의존성 없음).
+- 추가: `@types/chrome` 0.3.7(2026-10-27, 확장 개발용 타입) → 간접 `@types/har-format` 1.2.16(MIT, 타입만). 손으로 쓴 `chrome` 선언(`any`)은 지웠다.
+- 확장이 패널과 같은 `lit` 3.3.3·`@mdi/js` 7.4.47을 쓴다(새 패키지 아님).

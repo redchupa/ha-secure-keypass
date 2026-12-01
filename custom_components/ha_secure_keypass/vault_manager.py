@@ -174,6 +174,7 @@ class VaultManager:
         *,
         sha256: str | None,
         client: str | None,
+        device_id: str | None = None,
     ) -> VaultRecord:
         """Store a new vault and return its record (revision 1)."""
         clean_label = normalise_label(label)
@@ -198,7 +199,7 @@ class VaultManager:
                 created_at=now,
                 updated_at=now,
                 kdbx=header.as_dict(),
-                updated_by={"client": normalise_client(client), "device_id": None},
+                updated_by={"client": normalise_client(client), "device_id": device_id},
             )
             self.index.vaults[vault_id] = record
             await self.index.async_save()
@@ -214,6 +215,7 @@ class VaultManager:
         *,
         sha256: str | None,
         client: str | None,
+        device_id: str | None = None,
     ) -> VaultRecord:
         """Replace the vault body if ``if_match`` is the current revision."""
         record = self.get_record(user_id, vault_id)
@@ -229,7 +231,7 @@ class VaultManager:
                 raise VaultError(
                     ERR_REVISION_CONFLICT, 412, current_revision=record.revision
                 )
-            await self._write_new_revision(record, data, header, client)
+            await self._write_new_revision(record, data, header, client, device_id)
         self._notify_updated(record, user_id)
         return record
 
@@ -256,6 +258,7 @@ class VaultManager:
         data: bytes,
         header: KdbxHeaderInfo,
         client: str | None,
+        device_id: str | None = None,
     ) -> None:
         vault_id = record.vault_id
         await self.hass.async_add_executor_job(
@@ -267,7 +270,7 @@ class VaultManager:
         record.size = len(data)
         record.updated_at = dt_util.utcnow().isoformat()
         record.kdbx = header.as_dict()
-        record.updated_by = {"client": normalise_client(client), "device_id": None}
+        record.updated_by = {"client": normalise_client(client), "device_id": device_id}
         await self.index.async_save()
         removed = await self.hass.async_add_executor_job(
             self.blobs.prune_backups,

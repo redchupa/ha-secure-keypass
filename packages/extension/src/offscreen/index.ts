@@ -1,83 +1,140 @@
 /**
- * Vault engine in the offscreen document (PLAN.md D4). It has DOMParser,
- * WASM and WebCrypto, outlives the service worker, and is the only context
- * that holds the unlocked vault. It answers the service worker only and
- * never returns the whole vault (spike S3: status and counts only).
+ * Offscreen document: hosts the vault engine (PLAN.md D4). It has DOMParser,
+ * WASM and WebCrypto, outlives the service worker's idle shutdowns, and
+ * answers only the service worker.
  */
+import { installArgon2 } from '@haskp/core/vault';
 import {
-  addEntry,
-  allEntries,
-  createVault,
-  makeCredentials,
-  openVault,
-  saveVault,
-  type Kdbx,
-} from '@haskp/core/vault';
-import {
-  errorText,
+  errorCode,
+  ExtensionError,
+  isErrorReply,
+  parseEngineRequest,
+  type AuthGrant,
   type EngineRequest,
-  type EngineStatus,
-  type OffscreenRequest,
 } from '../shared/messages';
+import { IndexedDbCache } from './cache';
+import { OffscreenClipboard } from './clipboard';
+import { VaultEngine } from './engine';
+import { EventStream } from './events';
+import { HaApi, type AuthSource } from './ha-api';
 
-const INSTANCE_ID = crypto.randomUUID();
-const STARTED_AT = Date.now();
-const FAST_KDF = { memoryKiB: 1024, iterations: 1, parallelism: 1 };
+const GRANT_REUSE_MS = 60_000;
+// Offscreen documents only get chrome.runtime messaging: no getURL/getManifest.
+const BACKGROUND_URL = new URL('background.js', location.href).href;
 
-let db: Kdbx | undefined;
-let encrypted: ArrayBuffer | undefined;
-let unlockedAt: number | undefined;
+let lastGrant: { grant: AuthGrant; at: number } | undefined;
 
-function status(): EngineStatus {
-  const s: EngineStatus = {
-    instanceId: INSTANCE_ID,
-    startedAt: STARTED_AT,
-    unlocked: db !== undefined,
-    entries: db ? allEntries(db).length : 0,
-  };
-  if (unlockedAt !== undefined) s.unlockedAt = unlockedAt;
-  return s;
-}
+const auth: AuthSource = {
+  async grant(force: boolean): Promise<AuthGrant> {
+    if (!force && lastGrant && Date.now() - lastGrant.at < GRANT_REUSE_MS) return lastGrant.grant;
+    const reply: unknown = await chrome.runtime.sendMessage({
+      to: 'background',
+      kind: 'engine.token',
+      force,
+    });
+    if (isErrorReply(reply)) {
+      lastGrant = undefined;
+      throw new ExtensionError(reply.error);
+    }
+    lastGrant = { grant: reply as AuthGrant, at: Date.now() };
+    return lastGrant.grant;
+  },
+  unauthorized(): void {
+    lastGrant = undefined;
+    void chrome.runtime
+      .sendMessage({ to: 'background', kind: 'engine.unauthorized' })
+      .catch(() => undefined);
+  },
+};
 
-async function handle(request: EngineRequest): Promise<EngineStatus> {
+installArgon2();
+const cache = new IndexedDbCache();
+const api = new HaApi(auth, __HASKP_VERSION__);
+const engine = new VaultEngine({
+  api,
+  cache,
+  clipboard: new OffscreenClipboard(),
+  events: (handlers) => new EventStream(auth, handlers),
+  deviceId: () => lastGrant?.grant.deviceId ?? null,
+  notify: (status) => {
+    void chrome.runtime
+      .sendMessage({ to: 'background', kind: 'engine.changed', status })
+      .catch(() => undefined);
+  },
+  revoked: (deviceId) => {
+    lastGrant = undefined;
+    void chrome.runtime
+      .sendMessage({ to: 'background', kind: 'engine.revoked', deviceId })
+      .catch(() => undefined);
+  },
+});
+
+async function handle(request: EngineRequest): Promise<unknown> {
   switch (request.op) {
     case 'status':
-      return status();
-    case 'create': {
-      const vault = createVault(
-        request.fast
-          ? { name: 'Spike vault', password: request.password, kdf: FAST_KDF }
-          : { name: 'Spike vault', password: request.password },
-      );
-      encrypted = await saveVault(vault);
-      db = vault;
-      unlockedAt = Date.now();
-      return status();
-    }
-    case 'unlock': {
-      if (!encrypted) throw new Error('no vault');
-      db = await openVault(encrypted.slice(0), makeCredentials(request.password));
-      unlockedAt = Date.now();
-      return status();
-    }
+      return engine.status();
+    case 'vaults':
+      return engine.vaults(request.refresh);
+    case 'unlock':
+      return engine.unlock(request.vaultId, request.password);
     case 'lock':
-      db = undefined;
-      unlockedAt = undefined;
-      return status();
-    case 'add': {
-      if (!db) throw new Error('locked');
-      addEntry(db, request);
-      encrypted = await saveVault(db);
-      return status();
-    }
+      return engine.lock(request.reason);
+    case 'sync':
+      return engine.sync();
+    case 'rollback':
+      return engine.rollback(request.choice);
+    case 'export_pending':
+      return engine.exportPending();
+    case 'discard_pending':
+      return engine.discardPending();
+    case 'logins':
+      return engine.logins(request.url);
+    case 'fill_values':
+      return engine.fillValues(request.entryId, request.url);
+    case 'search':
+      return engine.search(request.query);
+    case 'detail':
+      return engine.detail(request.entryId);
+    case 'reveal':
+      return { password: engine.reveal(request.entryId) };
+    case 'copy':
+      return engine.copy(request.entryId, request.field, request.clearAfterSeconds);
+    case 'add':
+      return engine.add(request.fields);
+    case 'update':
+      return engine.update(request.entryId, request.fields);
+    case 'same':
+      return engine.same(request.url, request.userName);
+    case 'dismiss':
+      engine.dismiss(request.key);
+      return engine.status();
+    case 'configure':
+      engine.configure(request.matchScheme);
+      return engine.status();
+    case 'forget':
+      lastGrant = undefined;
+      await engine.forget();
+      return engine.status();
   }
 }
 
 chrome.runtime.onMessage.addListener(
-  (message: OffscreenRequest, sender: { id?: string }, sendResponse: (reply: unknown) => void) => {
-    if (message?.to !== 'offscreen' || sender.id !== chrome.runtime.id) return false;
-    handle(message.request).then(sendResponse, (error: unknown) =>
-      sendResponse({ error: errorText(error) }),
+  (
+    message: unknown,
+    sender: chrome.runtime.MessageSender,
+    sendResponse: (reply: unknown) => void,
+  ) => {
+    // Only the service worker talks to the engine; pages and tabs never do.
+    const fromWorker =
+      sender.id === chrome.runtime.id &&
+      sender.tab === undefined &&
+      (sender.url === undefined || sender.url === BACKGROUND_URL);
+    if (!fromWorker) return false;
+    const request = parseEngineRequest(message);
+    if (!request) return false;
+    (async () => handle(request))().then(
+      (reply) => sendResponse(reply ?? null),
+      (error: unknown) => sendResponse({ error: errorCode(error) }),
     );
     return true;
   },

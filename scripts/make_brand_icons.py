@@ -5,7 +5,9 @@ Pure standard library so it runs anywhere:
     python scripts/make_brand_icons.py
 
 Writes icon.png (256), icon@2x.png (512), logo.png and logo@2x.png into
-custom_components/ha_secure_keypass/brand/. Replace with real artwork in M7.
+custom_components/ha_secure_keypass/brand/, and the extension's toolbar icons
+(colour = unlocked, grey = locked or not connected) into
+packages/extension/public/icons/. Replace with real artwork in M7.
 """
 
 from __future__ import annotations
@@ -21,7 +23,15 @@ OUT = (
     / "ha_secure_keypass"
     / "brand"
 )
+EXTENSION_ICONS = (
+    Path(__file__).resolve().parent.parent
+    / "packages"
+    / "extension"
+    / "public"
+    / "icons"
+)
 BACKGROUND = (0x1E, 0x6F, 0xD9)  # blue
+GRAY = (0x80, 0x87, 0x90)
 FOREGROUND = (0xFF, 0xFF, 0xFF)
 SUPERSAMPLE = 3
 
@@ -46,7 +56,9 @@ def _in_keyhole(x: float, y: float) -> bool:
     return False
 
 
-def _pixel(px: int, py: int, size: int) -> tuple[int, int, int, int]:
+def _pixel(
+    px: int, py: int, size: int, background: tuple[int, int, int] = BACKGROUND
+) -> tuple[int, int, int, int]:
     coverage = keyhole = 0
     for sy in range(SUPERSAMPLE):
         for sx in range(SUPERSAMPLE):
@@ -59,17 +71,17 @@ def _pixel(px: int, py: int, size: int) -> tuple[int, int, int, int]:
         return (0, 0, 0, 0)
     mix = keyhole / coverage
     rgb = [
-        round(b + (f - b) * mix) for b, f in zip(BACKGROUND, FOREGROUND, strict=True)
+        round(b + (f - b) * mix) for b, f in zip(background, FOREGROUND, strict=True)
     ]
     return (*rgb, round(255 * coverage / SUPERSAMPLE**2))
 
 
-def _png(size: int) -> bytes:
+def _png(size: int, background: tuple[int, int, int] = BACKGROUND) -> bytes:
     rows = bytearray()
     for py in range(size):
         rows.append(0)  # filter type: none
         for px in range(size):
-            rows.extend(_pixel(px, py, size))
+            rows.extend(_pixel(px, py, size, background))
 
     def chunk(kind: bytes, data: bytes) -> bytes:
         body = kind + data
@@ -91,6 +103,16 @@ def main() -> None:
         (OUT / name).write_bytes(data)
         (OUT / name.replace("icon", "logo")).write_bytes(data)
         print(f"{name}: {size}x{size}, {math.ceil(len(data) / 1024)} KiB")
+    EXTENSION_ICONS.mkdir(parents=True, exist_ok=True)
+    for prefix, background, sizes in (
+        ("icon", BACKGROUND, (16, 32, 48, 128)),
+        ("gray", GRAY, (16, 32)),
+    ):
+        for size in sizes:
+            (EXTENSION_ICONS / f"{prefix}-{size}.png").write_bytes(
+                _png(size, background)
+            )
+    print(f"extension icons: {EXTENSION_ICONS}")
 
 
 if __name__ == "__main__":

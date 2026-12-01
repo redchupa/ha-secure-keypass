@@ -21,10 +21,10 @@
     "lint": "npm run format:check && npm run typecheck",
     "spike:s1": "vitest run packages/core/test/s1-kdbx.test.ts",
     "spike:s6": "vitest run packages/core/test/s6-merge.test.ts",
-    "spike:s3": "npm run build -w @haskp/extension && node scripts/spike-s3.mjs",
-    "spike:s4s5": "node scripts/spike-s4-s5.mjs",
     "fixtures": "node scripts/make-fixtures.mjs",
-    "e2e": "playwright test -c e2e/playwright.config.ts"
+    "e2e": "playwright test -c e2e/playwright.config.ts",
+    "verify:ha": "node scripts/verify-dev-ha.mjs",
+    "verify:ha-extension": "npm run build && node scripts/verify-dev-ha-extension.mjs"
   },
   "devDependencies": {
     "@playwright/test": "1.65.1",
@@ -36,6 +36,7 @@
     "vitest": "5.1.2"
   },
   "overrides": {
-    "@xmldom/xmldom": "0.8.15"
+    "@xmldom/xmldom": "0.8.15",
+    "tldts-core": "7.5.4"
   }
 }

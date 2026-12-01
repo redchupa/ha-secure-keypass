@@ -8,7 +8,9 @@
 import {
   DEFAULT_PREFS,
   isPrefs,
+  toDeviceInfo,
   toVaultMeta,
+  type DeviceInfo,
   type InitMessage,
   type PendingStash,
   type Prefs,
@@ -70,6 +72,9 @@ export interface FrameState {
   pending: PendingStash[];
   unreadablePending: string[];
   haLanguage: string;
+  /** Connected browsers (null until loaded). */
+  devices: DeviceInfo[] | null;
+  devicesError: boolean;
 }
 
 export interface ControllerDeps {
@@ -157,6 +162,8 @@ export class FrameController {
       pending: [...deps.init.pending],
       unreadablePending: [],
       haLanguage: deps.init.language,
+      devices: null,
+      devicesError: false,
     };
   }
 
@@ -395,9 +402,10 @@ export class FrameController {
     if (session) this.#set({ entries: summarizeEntries(session.client.db) });
   }
 
-  #changed(): void {
+  /** After a local change to entry `id` (named so merges know what changed here). */
+  #changed(id: string): void {
     const session = this.#requireSession();
-    session.client.markDirty();
+    session.client.markDirty([id]);
     this.#refreshEntries();
     this.#schedulePush(PUSH_DEBOUNCE_MS);
     this.touch();
@@ -413,21 +421,21 @@ export class FrameController {
     const session = this.#requireSession();
     if (this.validateEntry(fields)) return null;
     const id = createEntry(session.client.db, fields);
-    this.#changed();
+    this.#changed(id);
     return id;
   }
 
   updateEntry(id: string, fields: Partial<EntryFields>): boolean {
     const session = this.#requireSession();
     if (!updateEntry(session.client.db, id, fields)) return false;
-    this.#changed();
+    this.#changed(id);
     return true;
   }
 
   deleteEntry(id: string): boolean {
     const session = this.#requireSession();
     if (!deleteEntry(session.client.db, id)) return false;
-    this.#changed();
+    this.#changed(id);
     return true;
   }
 
@@ -643,6 +651,47 @@ export class FrameController {
       const result = (await this.#link.ws('prefs/set', { prefs: patch })) as { prefs?: unknown };
       if (isPrefs(result.prefs)) this.#set({ prefs: result.prefs });
       this.#toast('settings.saved');
+      return true;
+    } catch (caught) {
+      this.#notice({ key: errorKey(caught), tone: 'error' });
+      return false;
+    }
+  }
+
+  // ------------------------------------------------------------ devices
+
+  /** Browsers connected as this user (PLAN.md §4.9). */
+  async loadDevices(): Promise<void> {
+    try {
+      const result = (await this.#link.ws('devices/list')) as { devices?: unknown };
+      const devices = Array.isArray(result.devices)
+        ? result.devices.map(toDeviceInfo).filter((d): d is DeviceInfo => d !== null)
+        : [];
+      this.#set({ devices, devicesError: false });
+    } catch {
+      this.#set({ devicesError: true });
+    }
+  }
+
+  async renameDevice(deviceId: string, name: string): Promise<boolean> {
+    const clean = name.replace(/\s+/g, ' ').trim().slice(0, 64);
+    if (!clean) return false;
+    try {
+      await this.#link.ws('devices/rename', { device_id: deviceId, name: clean });
+      await this.loadDevices();
+      return true;
+    } catch (caught) {
+      this.#notice({ key: errorKey(caught), tone: 'error' });
+      return false;
+    }
+  }
+
+  /** Signs the browser out of Home Assistant (its refresh token is deleted). */
+  async revokeDevice(deviceId: string): Promise<boolean> {
+    try {
+      await this.#link.ws('devices/revoke', { device_id: deviceId });
+      this.#toast('devices.revoked');
+      await this.loadDevices();
       return true;
     } catch (caught) {
       this.#notice({ key: errorKey(caught), tone: 'error' });

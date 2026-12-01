@@ -1,6 +1,6 @@
 # 프로토콜 — HTTP API, WebSocket, 셸 ↔ 프레임
 
-M1 기준 구현 명세. 설계 배경은 [PLAN.md](../PLAN.md) §4.5–§4.7, 불변식은 §4.3.
+M1·M2 기준 구현 명세. 설계 배경은 [PLAN.md](../PLAN.md) §4.5–§4.9, 불변식은 §4.3.
 서버 코드는 `custom_components/ha_secure_keypass/`, 메시지 스키마는 `packages/core/src/frame-protocol.ts`가 기준이다.
 
 원칙: 서버 API 어디에도 평문·마스터 비밀번호·파생 키를 담는 필드가 없다(I1). 금고 본문은 KDBX 바이트 그대로 오간다.
@@ -17,11 +17,14 @@ M1 기준 구현 명세. 설계 배경은 [PLAN.md](../PLAN.md) §4.5–§4.7, �
 | GET | `/api/ha_secure_keypass/vaults/{id}/blob` | 선택 `If-None-Match: "N"` | 200 KDBX, `ETag`, `X-HASKP-Revision`, `X-HASKP-SHA256`, `Cache-Control: no-store` · 304 |
 | PUT | `/api/ha_secure_keypass/vaults/{id}/blob` | 본문 = KDBX, **`If-Match: "N"` 필수**, 선택 `X-HASKP-SHA256`·`X-HASKP-Client` | 200 + 레코드 · 412 `{code, current_revision}` · 428 |
 | GET | `/api/ha_secure_keypass/vaults/{id}/backups/{rev}/blob` | — | 200 KDBX |
+| POST | `/api/ha_secure_keypass/devices` | 본문 없음. `X-HASKP-Device-Name`(퍼센트 인코딩 UTF-8, 64자 이하), `X-HASKP-Client`, 선택 `X-HASKP-Client-Version` | 201 새 기기 · 200 같은 토큰의 기기 갱신(이름·버전). 기기 레코드(아래) |
 | GET | `/ha_secure_keypass/frame.html` | 인증 없음 | 단일 HTML, 응답마다 새 nonce와 CSP(§3), 압축 |
 | GET | `/ha_secure_keypass/static/shell.js` | 인증 없음 | 패널 셸 모듈(허용 목록 파일만) |
 
 **레코드**: `vault_id`(32자 hex, 서버가 만든다), `owner_user_id`, `label`, `color`, `icon`, `revision`, `sha256`, `size`, `created_at`, `updated_at`, `updated_by{client, device_id}`, `kdbx{version, cipher, kdf, kdf_memory, kdf_iterations, kdf_parallelism}`, `credentials_epoch`, `members`.
 `kdbx{}`는 서버가 KDBX **바깥 헤더**에서 읽는다(시그니처, 버전 3/4, 암호, KDF, KDBX 4는 헤더 SHA-256까지 검사). 백업 목록은 인덱스가 아니라 디스크의 `backups/` 폴더가 기준이다.
+
+**기기 레코드**(M2): `device_id`(32자 hex), `name`, `client`, `client_version`, `created_at`, `last_used_at`(HA 리프레시 토큰의 마지막 사용 시각), `current`(이 요청·연결의 토큰으로 등록한 기기인지). 서버는 기기를 **요청의 리프레시 토큰 ID**에 묶어 저장하지만, 토큰 ID와 토큰 값은 어떤 응답에도 넣지 않는다. 클라이언트는 자기 자신만 등록할 수 있다. 같은 토큰으로 다시 등록하면 갱신이다. 리프레시 토큰이 사라진 기기(로그아웃, 만료, HA 프로필에서 삭제, 사용자 삭제)는 목록을 읽을 때·설정 항목을 불러올 때 지운다. 사용자당 50개. 등록된 기기가 금고를 올리면 레코드의 `updated_by.device_id`에 그 기기가 남는다.
 
 **오류 본문** `{"code": "...", ...}`
 
@@ -51,10 +54,13 @@ M1 기준 구현 명세. 설계 배경은 [PLAN.md](../PLAN.md) §4.5–§4.7, �
 | `vaults/restore_backup` | `vault_id`, `revision`, `base_revision` | 백업을 새 리비전으로(현재 파일은 먼저 백업) |
 | `prefs/get` · `prefs/set` | `prefs{language, auto_lock_minutes, lock_on_hidden_minutes, clipboard_clear_seconds}` | 사용자별 설정 |
 | `lock_all` | — | 내 패널·확장 모두에 `lock_requested` |
-| `subscribe` | — | 이벤트 `vault_updated{vault_id, revision, client}`, `vault_deleted{vault_id}`, `lock_requested`, `prefs_updated{prefs}` — 금고 소유자·구성원에게만 |
+| `devices/list` | — | `{devices: [기기 레코드]}`(내 기기만) |
+| `devices/rename` | `device_id`, `name` | 기기 레코드 |
+| `devices/revoke` | `device_id` | `{device_id}`. 기록과 **HA 리프레시 토큰을 지운다**(`hass.auth.async_remove_refresh_token`). HA가 그 토큰의 WebSocket을 닫고 액세스 토큰도 더는 받지 않는다. 자기 기기를 해지하면 먼저 답한 뒤 끊긴다 |
+| `subscribe` | — | 이벤트 `vault_updated{vault_id, revision, client}`, `vault_deleted{vault_id}`, `lock_requested`, `prefs_updated{prefs}`, `device_revoked{device_id}`(M2) — 금고 소유자·구성원에게만 |
 
-허용 필드 이름은 `tests/test_invariants.py`가 고정한다. 기기(`devices/*`)·간편 잠금 해제(`quick_unlock/*`)·통계(`stats/report`)는 M2 이후.
-HA 버스 이벤트 `ha_secure_keypass_vault_updated`에는 `vault_id`, `revision`, `user_id`, `client`만 들어간다(I6).
+허용 필드 이름은 `tests/test_invariants.py`가 고정한다(M2에서 `device_id`, `name` 추가). 간편 잠금 해제(`quick_unlock/*`)는 M5, 통계(`stats/report`)는 M6.
+HA 버스 이벤트에는 id만 들어간다(I6): `ha_secure_keypass_vault_updated{vault_id, revision, user_id, client}`, `ha_secure_keypass_device_registered{device_id, user_id, client}`, `ha_secure_keypass_device_revoked{device_id, user_id}`. 기기 이름은 넣지 않는다.
 
 ## 3. 셸 ↔ 프레임
 
@@ -86,7 +92,7 @@ Content-Security-Policy: default-src 'none'; script-src 'nonce-N' 'wasm-unsafe-e
 | `request_blob` | `req`, `vault_id` |
 | `upload` | `req`, `vault_id`, `if_match`, `last_synced_at`, `data`(KDBX `ArrayBuffer`, 전송) |
 | `create_vault` | `req`, `label`, `data` |
-| `ws_call` | `req`, `command` ∈ {`vaults/list`, `vaults/update`, `prefs/get`, `prefs/set`, `lock_all`}, 명령별로 검사한 `payload` |
+| `ws_call` | `req`, `command` ∈ {`vaults/list`, `vaults/update`, `prefs/get`, `prefs/set`, `lock_all`, `devices/list`, `devices/rename`, `devices/revoke`}, 명령별로 검사한 `payload` |
 | `open_url` | `url`(http/https만, 2048자 이하). **사용자가 주소를 누를 때만** 보내는 유일한 금고 데이터 |
 | `stash_clear` | `vault_id` |
 | `pong` | — |
@@ -114,3 +120,53 @@ Content-Security-Policy: default-src 'none'; script-src 'nonce-N' 'wasm-unsafe-e
 - `vault_updated` 이벤트의 리비전이 본 것과 다르면 `pull`. 더 작으면 "서버가 이전 버전" 경고 후 사용자가 "내 버전 유지 / 서버 버전 사용"을 고른다
 - 다른 기기에서 마스터 키가 바뀌어 최신본이 열리지 않으면 현재 상태를 보관본으로 남기고 잠근다
 - 잠금: 수동 잠금에 저장 못 한 변경이 있으면 묻는다(계속 편집 / 사본 내려받기 / 그래도 잠금). 자동 잠금(유휴·숨김·`lock_requested`)은 암호문을 보관본으로 남기고 잠근다
+
+- 동시 편집 판정(M2): `SyncClient`는 마지막 동기화 뒤 이 기기에서 고친 항목의 **id**를 기억한다(`markDirty([id])`, 보관본에는 id만 저장). KDBX 시각은 초 단위라 같은 초에 양쪽이 바뀌면 kdbxweb이 판단하지 못하는데, 이때 실제로 이 기기에서 고친 항목만 로컬 쪽이 이기고, 다른 기기만 고친 항목은 원격 쪽이 이긴다(진 쪽은 항목 히스토리에 남는다). id를 모르는 예전 보관본은 시각으로 짐작한다.
+- 업로드 중에 생긴 편집은 업로드가 끝나도 `dirty`로 남아 다음 업로드에 실린다(M2에서 고친 경쟁 조건).
+
+## 5. 크롬 확장프로그램 (M2)
+
+코드: `packages/extension/src/`. 구성은 PLAN §4.8.
+
+| 부분 | 하는 일 | 비밀 |
+|---|---|---|
+| 서비스워커 `background/` | 메시지 라우팅, HA 로그인(OAuth + PKCE, 장기 토큰), 토큰 갱신, 기기 등록, 탭 URL 읽기·입력 주입, 툴바 상태, 자동 잠금(`alarms`), 화면 잠금(`idle`) | 없음(액세스 토큰을 엔진에 넘겨 줄 뿐) |
+| offscreen 엔진 `offscreen/` | `VaultEngine`: 잠금 해제한 금고, 동기화(`SyncClient`), 암호문 캐시(IndexedDB), 실시간 이벤트(WebSocket), 클립보드 | 잠금 해제한 금고 |
+| 팝업 `popup/` | 현재 탭 계정 → 입력, 검색, 상세·복사, 추가·수정("현재 페이지에서 가져오기"), 생성기, 잠금 | 화면에 보이는 값만 |
+| 옵션 `options/` | 서버 주소(여러 개, 주소마다 선택 호스트 권한), 로그인, 기기 이름, 금고 선택, 보안·맞추기·언어 | 없음 |
+
+권한: `storage`, `activeTab`, `scripting`, `alarms`, `idle`, `offscreen`, `identity`, `clipboardWrite` + HA 주소마다 선택 호스트 권한. 콘텐츠 스크립트, `externally_connectable`, `web_accessible_resources`가 없어서 웹 페이지는 확장에 메시지를 보낼 수 없다. CSP `script-src 'self' 'wasm-unsafe-eval'; object-src 'self'`(I5), 빌드는 결과물에 `eval`·`new Function`·원격 스크립트 주소가 있으면 실패한다.
+
+**메시지** (`shared/messages.ts`, 모두 모양을 검사하고 남는 필드나 모르는 종류는 버린다)
+
+| 방향 | 보내는 곳 → 받는 곳 | 확인 |
+|---|---|---|
+| `UiRequest`(`kind`) | 팝업·옵션 → 서비스워커 | `sender.url`이 popup.html/options.html |
+| `EngineRequest`(`op`) | 서비스워커 → offscreen | `sender.url`이 background.js, 탭 없음 |
+| `EngineEvent`(`engine.token`, `engine.changed`, `engine.unauthorized`, `engine.revoked`) | offscreen → 서비스워커 | `sender.url`이 offscreen.html. 액세스 토큰은 이 경로로만 나간다 |
+
+offscreen 문서에는 `chrome.runtime`의 메시지 기능만 있다(`getURL`·`getManifest` 없음, 버전은 빌드 때 넣는다). 막 만든 문서는 리스너 등록 전일 수 있어 서비스워커가 응답(엔진은 항상 무언가를 돌려준다)이 올 때까지 50 ms 간격으로 다시 보낸다.
+
+**입력 흐름** (I3·I4)
+
+1. 팝업 → `tab.logins`(탭 id 없음 = 활성 탭). 서비스워커가 `chrome.tabs`로 URL을 읽고 엔진에 `logins{url}` → 사이트 계정(아이디까지, 비밀번호 없음)
+2. 사용자가 계정을 고르면 팝업 → `tab.fill{tabId, entryId}`. **URL 필드가 없다**(있으면 메시지를 버린다)
+3. 서비스워커: 탭 URL을 다시 읽는다 → 모든 프레임에 `probeLoginFields`(인자·비밀 없음) → 페이지와 **같은 출처**이고 로그인 칸이 있는 문서 하나를 고른다(위 프레임 우선, 다른 출처 iframe은 제외)
+4. 엔진 `fill_values{entryId, url}`: 그 항목이 이 URL에 맞을 때만 그 항목의 아이디·비밀번호를 준다(아니면 `not_matching`)
+5. 탭 URL의 출처가 그대로인지 다시 보고, `chrome.scripting.executeScript({target: {tabId, documentIds: [그 문서]}, func: fillLoginFields, args: [출처, 아이디, 비밀번호]})`. 함수는 실행 직전 `location.origin`을 다시 확인하고 **보이는** 칸에만 넣은 뒤 `input`·`change` 이벤트를 보낸다
+
+"현재 페이지에서 가져오기"는 `readLoginFields`로 사용자가 입력한 값을 읽고, 저장 주소는 `chrome.tabs`의 URL에서 출처만 쓴다(KeePassXC-Browser `saveDomainOnly` 기본값). 같은 주소·아이디의 항목이 있으면 비밀번호를 갱신할지 묻는다. 새 항목은 `HA Secure KeyPass` 그룹에 들어간다.
+
+**URL 맞추기** (`packages/core/src/urlmatch`): KeePassXC `handleURL`·`sortPriority` 규칙. 기준 도메인(`tldts`, 사설 접미사 포함), 하위 도메인 허용, 명시한 포트, 스킴 일치(기본 켬), 추가 URL(`KP2A_URL*`)의 와일드카드·`"정확한 주소"`, 그룹 `BrowserOmitWww`, 숨김 `BrowserHideEntry`, `BrowserOnlyHttpAuth`, 만료 항목 제외. 우선순위 100/90/85/80/70/60/50 순서로 정렬. https로 저장한 항목을 http 페이지에서 보이면(스킴 일치를 끈 경우) 경고 표시.
+
+**동기화·캐시**
+
+- 잠금 해제: 남겨 둔 변경(pending)이 있으면 그것부터 연다 → 없으면 서버에서(캐시 리비전으로 `If-None-Match`, 304면 캐시) → HA에 닿지 않으면 캐시로 연다(`offline`). 변경은 같은 비밀번호로 열려야 쓰고, 금고는 열리는데 남은 변경이 안 열리면(다른 기기에서 마스터 키 변경) 내려받기·버리기를 고르게 한다
+- 편집마다 KDBX로 저장해 IndexedDB `pending`에 둔다(암호문 + 리비전·편집 id 스냅숏) → 300 ms 뒤 `If-Match` 업로드(같은 바이트를 다시 쓰므로 KDF는 한 번) → 412면 받아서 병합 후 재시도 → 오프라인·5xx는 5 s, 15 s, 30 s, 60 s, 5 min 간격 재시도. 잠가도 pending은 남고 다음 잠금 해제·재연결 때 합쳐 올린다
+- 잠금 해제 중에는 WebSocket `subscribe`: `vault_updated`(리비전이 다르면 pull), `lock_requested`(잠금), `vault_deleted`(잠금, 캐시 삭제), `device_revoked`(이 기기면 로그아웃). 다시 연결되면 놓친 변경을 받는다
+- 액세스 토큰은 서비스워커가 만료 1분 전에 갱신한다. 갱신이 HTTP 4xx로 거부되면(해지·만료) 로그인 정보를 지운다. HA에 닿지 않으면 지우지 않는다
+- 로그아웃: OAuth는 `/auth/revoke`, 붙여넣은 장기 토큰은 `devices/revoke`로 자기 기기를 지운다. 캐시 중 아직 올리지 못한 변경이 없는 금고의 암호문은 지운다
+
+**툴바 상태**: 연결 안 됨(서버 없음, 회색 + 회색 `!`) · 로그인 필요(회색 + 주황 `!`) · 잠김(회색) · 준비됨(파랑). 설명은 툴팁(번역).
+
+**자동 잠금**: 확장을 쓰지 않은 지 N분(기본 15, `alarms`), 컴퓨터 잠금(`idle`의 `locked`, 기본 켬), 브라우저 종료(offscreen 문서가 사라짐), `lock_all`. 복사한 비밀번호는 offscreen 문서가 N초(기본 10) 뒤 지운다. `clipboardRead` 권한이 없어 그사이 다른 것을 복사했어도 덮어쓴다.

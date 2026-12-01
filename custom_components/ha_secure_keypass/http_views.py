@@ -14,7 +14,11 @@ from typing import TYPE_CHECKING, Any, Final
 from urllib.parse import unquote
 
 from aiohttp import web
-from homeassistant.components.http import KEY_HASS_USER, HomeAssistantView
+from homeassistant.components.http import (
+    KEY_HASS_REFRESH_TOKEN_ID,
+    KEY_HASS_USER,
+    HomeAssistantView,
+)
 from homeassistant.core import HomeAssistant
 
 from .const import (
@@ -30,6 +34,8 @@ from .const import (
     ERR_TOO_LARGE,
     FRAME_URL,
     HEADER_CLIENT,
+    HEADER_CLIENT_VERSION,
+    HEADER_DEVICE_NAME,
     HEADER_LABEL,
     HEADER_REVISION,
     HEADER_SHA256,
@@ -96,14 +102,19 @@ def require_if_match(value: str | None, current_revision: int) -> int:
     return if_match
 
 
-def parse_label_header(value: str | None) -> str:
-    """The label header is percent-encoded UTF-8."""
+def parse_text_header(value: str | None, field: str) -> str:
+    """Label and device name headers are percent-encoded UTF-8."""
     if value is None:
-        raise VaultError(ERR_INVALID_REQUEST, 400, field="label")
+        raise VaultError(ERR_INVALID_REQUEST, 400, field=field)
     try:
         return unquote(value, errors="strict")
     except UnicodeDecodeError as err:
-        raise VaultError(ERR_INVALID_REQUEST, 400, field="label") from err
+        raise VaultError(ERR_INVALID_REQUEST, 400, field=field) from err
+
+
+def parse_label_header(value: str | None) -> str:
+    """The vault label header."""
+    return parse_text_header(value, "label")
 
 
 def parse_revision_path(value: str) -> int:
@@ -157,7 +168,7 @@ def info_payload(data: HaSecureKeyPassData) -> dict[str, Any]:
             "max_vaults_per_user": limits.max_vaults_per_user,
             "writes_per_minute": WRITES_PER_MINUTE,
         },
-        "features": {"backups": True, "restore_backup": True},
+        "features": {"backups": True, "restore_backup": True, "devices": True},
     }
 
 
@@ -180,6 +191,18 @@ class _ApiView(HomeAssistantView):
     def user_id(request: web.Request) -> str:
         """Id of the authenticated Home Assistant user."""
         return str(request[KEY_HASS_USER].id)
+
+    @staticmethod
+    def refresh_token_id(request: web.Request) -> str | None:
+        """Id (not value) of the refresh token behind the request's access token."""
+        value = request.get(KEY_HASS_REFRESH_TOKEN_ID)
+        return str(value) if value else None
+
+    @classmethod
+    def device_id(cls, data: HaSecureKeyPassData, request: web.Request) -> str | None:
+        """Registered device of this request, recorded as ``updated_by``."""
+        device = data.devices.device_for_token(cls.refresh_token_id(request))
+        return device.device_id if device else None
 
 
 class InfoView(_ApiView):
@@ -232,6 +255,7 @@ class VaultListView(_ApiView):
             body,
             sha256=request.headers.get(HEADER_SHA256),
             client=request.headers.get(HEADER_CLIENT),
+            device_id=self.device_id(data, request),
         )
         return web.json_response(
             record.as_dict(),
@@ -287,6 +311,7 @@ class VaultBlobView(_ApiView):
             body,
             sha256=request.headers.get(HEADER_SHA256),
             client=request.headers.get(HEADER_CLIENT),
+            device_id=self.device_id(data, request),
         )
         return web.json_response(
             record.as_dict(), headers={**NO_STORE, "ETag": f'"{record.revision}"'}
@@ -312,6 +337,40 @@ class VaultBackupBlobView(_ApiView):
         except VaultError as err:
             return error_response(err)
         return blob_response(number, hashlib.sha256(body).hexdigest(), body)
+
+
+class DeviceRegisterView(_ApiView):
+    """``POST /api/ha_secure_keypass/devices``: name the browser behind this token.
+
+    The device is bound to the refresh token of the request itself, so a
+    client can only ever register (and later be revoked as) itself. The body
+    is ignored; the name travels percent-encoded in ``X-HASKP-Device-Name``.
+    """
+
+    url = f"{API_BASE}/devices"
+    name = "api:ha_secure_keypass:devices"
+
+    async def post(self, request: web.Request) -> web.Response:
+        """Create (201) or update (200) the device of this refresh token."""
+        try:
+            data = runtime_data(self.hass)
+            user_id = self.user_id(request)
+            check_rate(data, user_id)
+            token_id = self.refresh_token_id(request)
+            record, created = await data.devices.register(
+                user_id,
+                token_id,
+                parse_text_header(request.headers.get(HEADER_DEVICE_NAME), "name"),
+                client=request.headers.get(HEADER_CLIENT),
+                client_version=request.headers.get(HEADER_CLIENT_VERSION),
+            )
+        except VaultError as err:
+            return error_response(err)
+        return web.json_response(
+            data.devices.public(record, token_id),
+            status=201 if created else 200,
+            headers=NO_STORE,
+        )
 
 
 class FrameView(HomeAssistantView):
@@ -395,6 +454,7 @@ def async_register_views(hass: HomeAssistant) -> None:
         VaultListView(hass),
         VaultBlobView(hass),
         VaultBackupBlobView(hass),
+        DeviceRegisterView(hass),
         FrameView(hass),
         ShellStaticView(hass),
     ):

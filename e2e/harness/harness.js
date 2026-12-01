@@ -12,6 +12,7 @@ const vaults = new Map();
 const listeners = new Set();
 const uploads = [];
 const wsCalls = [];
+const devices = [];
 let prefs = {
   language: 'auto',
   auto_lock_minutes: 15,
@@ -143,6 +144,20 @@ async function callWS(message) {
     case 'ha_secure_keypass/lock_all':
       emit({ event: 'lock_requested' });
       return {};
+    case 'ha_secure_keypass/devices/list':
+      return { devices: devices.map((device) => ({ ...device })) };
+    case 'ha_secure_keypass/devices/rename': {
+      const device = devices.find((item) => item.device_id === message.device_id);
+      if (!device) throw { code: 'not_found', message: 'not_found' };
+      device.name = message.name;
+      return { ...device };
+    }
+    case 'ha_secure_keypass/devices/revoke': {
+      const index = devices.findIndex((item) => item.device_id === message.device_id);
+      if (index < 0) throw { code: 'not_found', message: 'not_found' };
+      devices.splice(index, 1);
+      return { device_id: message.device_id };
+    }
     default:
       throw { code: 'unknown_command', message: message.type };
   }
@@ -201,6 +216,20 @@ window.__fake = {
     offline = value;
   },
   lockAll: () => emit({ event: 'lock_requested' }),
+  addDevice(name) {
+    const device_id = (nextId++).toString(16).padStart(32, 'd');
+    devices.push({
+      device_id,
+      name,
+      client: 'extension',
+      client_version: '0.1.0',
+      created_at: new Date().toISOString(),
+      last_used_at: null,
+      current: false,
+    });
+    return device_id;
+  },
+  devices: () => devices.map((device) => ({ ...device })),
 };
 
 if (!new URLSearchParams(location.search).has('manual')) void startPanel();

@@ -17,7 +17,9 @@
 export const PROTOCOL_VERSION = 1;
 
 const VAULT_ID = /^[0-9a-f]{32}$/;
+const DEVICE_ID = /^[0-9a-f]{32}$/;
 const MAX_LABEL = 100;
+const MAX_DEVICE_NAME = 64;
 const MAX_URL = 2048;
 const MAX_LANGUAGE = 35;
 
@@ -122,6 +124,9 @@ export const FRAME_WS_COMMANDS = [
   'prefs/get',
   'prefs/set',
   'lock_all',
+  'devices/list',
+  'devices/rename',
+  'devices/revoke',
 ] as const;
 export type FrameWsCommand = (typeof FRAME_WS_COMMANDS)[number];
 
@@ -207,6 +212,9 @@ const isString = (max: number) => (value: unknown) =>
   typeof value === 'string' && value.length <= max;
 const isLabel = (value: unknown): boolean =>
   typeof value === 'string' && value.trim().length > 0 && value.length <= MAX_LABEL;
+const isDeviceId = (value: unknown): boolean => typeof value === 'string' && DEVICE_ID.test(value);
+const isDeviceName = (value: unknown): boolean =>
+  typeof value === 'string' && value.trim().length > 0 && value.length <= MAX_DEVICE_NAME;
 const isLanguage = (value: unknown): boolean =>
   typeof value === 'string' && /^(auto|[a-z]{2,3}(-[a-z0-9]{2,8})*)$/i.test(value);
 
@@ -253,6 +261,9 @@ const WS_PAYLOADS: Record<FrameWsCommand, (payload: unknown) => boolean> = {
   'prefs/get': (p) => matches(p, {}),
   'prefs/set': (p) => matches(p, { prefs: (prefs) => matches(prefs, {}, PREFS_SHAPE) }),
   lock_all: (p) => matches(p, {}),
+  'devices/list': (p) => matches(p, {}),
+  'devices/rename': (p) => matches(p, { device_id: isDeviceId, name: isDeviceName }),
+  'devices/revoke': (p) => matches(p, { device_id: isDeviceId }),
 };
 
 const FRAME_SHAPES: Record<FrameToShellType, (message: unknown) => boolean> = {
@@ -317,6 +328,49 @@ export function toVaultMeta(value: unknown): VaultMeta | null {
   if (!isVaultMeta(value)) return null;
   const { vault_id, label, revision, size, created_at, updated_at, kdbx } = value;
   return { vault_id, label, revision, size, created_at, updated_at, kdbx };
+}
+
+/** A connected browser as listed by `devices/list` (no tokens). */
+export interface DeviceInfo {
+  device_id: string;
+  name: string;
+  client: string;
+  client_version: string | null;
+  created_at: string;
+  last_used_at: string | null;
+  current: boolean;
+}
+
+const isOptionalString = (max: number) => (value: unknown) =>
+  value === null || (typeof value === 'string' && value.length <= max);
+
+/** Keeps only well-formed device records with the fields the frame shows. */
+export function toDeviceInfo(value: unknown): DeviceInfo | null {
+  if (!isObject(value)) return null;
+  const { device_id, name, client, client_version, created_at, last_used_at, current } = value;
+  if (
+    !isDeviceId(device_id) ||
+    typeof name !== 'string' ||
+    name.length > MAX_DEVICE_NAME ||
+    typeof client !== 'string' ||
+    client.length > 20 ||
+    !isOptionalString(32)(client_version) ||
+    typeof created_at !== 'string' ||
+    created_at.length > 40 ||
+    !isOptionalString(40)(last_used_at) ||
+    typeof current !== 'boolean'
+  ) {
+    return null;
+  }
+  return {
+    device_id: device_id as string,
+    name,
+    client,
+    client_version: client_version as string | null,
+    created_at,
+    last_used_at: last_used_at as string | null,
+    current,
+  };
 }
 
 export function isThemeInfo(value: unknown): value is ThemeInfo {

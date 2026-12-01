@@ -324,3 +324,89 @@ describe('S6 concurrent edits from two clients', () => {
     expect(await a.pull()).toBe('server_rolled_back');
   });
 });
+
+describe('SyncClient dirty tracking', () => {
+  it('keeps an edit made while an upload is in flight dirty', async () => {
+    const server = await seededServer();
+    at(10);
+    const transport = server.transport();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const slow: VaultTransport = {
+      ...transport,
+      upload: async (data, ifMatch) => {
+        await gate;
+        return transport.upload(data, ifMatch);
+      },
+    };
+    const client = await SyncClient.open(slow, makeCredentials(TEST_PASSWORD));
+    addEntry(client.db, { title: 'First', password: 'one' });
+    client.markDirty();
+    const pushing = client.push();
+    // Give push() time to save and start uploading, then edit again.
+    await vi.waitFor(() => expect(server.uploads).toBe(0));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    addEntry(client.db, { title: 'Second', password: 'two' });
+    client.markDirty();
+    release();
+    expect(await pushing).toBe(2);
+    expect(client.dirty).toBe(true);
+    expect(await client.push()).toBe(3);
+    expect(client.dirty).toBe(false);
+    expect(activeTitles(await serverDb(server))).toEqual(
+      expect.arrayContaining(['First', 'Second']),
+    );
+  });
+
+  it('uploads bytes the caller saved when nothing changed since', async () => {
+    const server = await seededServer();
+    at(10);
+    const client = await open(server);
+    addEntry(client.db, { title: 'Saved once', password: 'x' });
+    client.markDirty();
+    const bytes = await saveVault(client.db);
+    expect(await client.push(3, { bytes, editVersion: client.editVersion })).toBe(2);
+    expect(new Uint8Array(server.revisions[1]!)).toEqual(new Uint8Array(bytes));
+    expect(client.lastUploaded).toBe(bytes);
+
+    // Stale bytes (an edit happened after saving) are not used.
+    const stale = await saveVault(client.db);
+    const version = client.editVersion;
+    addEntry(client.db, { title: 'Later', password: 'y' });
+    client.markDirty();
+    await client.push(3, { bytes: stale, editVersion: version });
+    expect(activeTitles(await serverDb(server))).toContain('Later');
+  });
+});
+
+describe('same-second ties follow the side that changed', () => {
+  it('a remote edit wins over an untouched local copy from the same second', async () => {
+    const server = await seededServer();
+    at(0); // the seed was written in this second
+    const local = await open(server);
+    const remote = await open(server);
+    // Still second 0: the other device edits "Bank"; this device edits "Mail".
+    editEntry(entry(remote.db, 'Bank'), { password: 'bank-pass-remote' });
+    remote.markDirty([entry(remote.db, 'Bank').uuid.id]);
+    await remote.push();
+    editEntry(entry(local.db, 'Mail'), { password: 'mail-pass-local' });
+    local.markDirty([entry(local.db, 'Mail').uuid.id]);
+    await local.push();
+
+    const db = await serverDb(server);
+    expect(fieldText(entry(db, 'Bank'), 'Password')).toBe('bank-pass-remote');
+    expect(fieldText(entry(db, 'Mail'), 'Password')).toBe('mail-pass-local');
+  });
+
+  it('keeps the edited ids across a restart (ids only, no content)', async () => {
+    const server = await seededServer();
+    at(5);
+    const client = await open(server);
+    editEntry(entry(client.db, 'Wifi'), { password: 'wifi-new' });
+    client.markDirty([entry(client.db, 'Wifi').uuid.id]);
+    const snapshot = client.snapshot();
+    expect(snapshot.editedIds).toEqual([entry(client.db, 'Wifi').uuid.id]);
+    expect(snapshot.editedUnknown).toBe(false);
+    expect(JSON.stringify(snapshot)).not.toContain('wifi-new');
+  });
+});

@@ -13,6 +13,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import callback
 
 from .const import WRITES_PER_MINUTE
+from .devices import DeviceRegistry
 from .vault_manager import VaultManager
 
 type EventListener = Callable[[str, dict[str, Any]], None]
@@ -83,6 +84,7 @@ class HaSecureKeyPassData:
     """
 
     manager: VaultManager
+    devices: DeviceRegistry
     frontend_dir: Path
     hub: SubscriptionHub = field(default_factory=SubscriptionHub)
     rate_limiter: RateLimiter = field(default_factory=RateLimiter)

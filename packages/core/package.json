@@ -12,7 +12,9 @@
     "./frame-protocol": "./src/frame-protocol.ts",
     "./i18n": "./src/i18n/index.ts",
     "./generator": "./src/generator/index.ts",
-    "./strength": "./src/strength/index.ts"
+    "./strength": "./src/strength/index.ts",
+    "./urlmatch": "./src/urlmatch/index.ts",
+    "./urlmatch/origin": "./src/urlmatch/origin.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"
@@ -21,6 +23,8 @@
     "@zxcvbn-ts/core": "4.3.0",
     "@zxcvbn-ts/language-common": "4.2.0",
     "hash-wasm": "4.13.0",
-    "kdbxweb": "2.1.1"
+    "kdbxweb": "2.1.1",
+    "tldts": "7.5.4",
+    "tldts-core": "7.5.4"
   }
 }
