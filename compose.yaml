@@ -1,0 +1,52 @@
+# Development environment: Home Assistant behind Caddy at https://ha.test
+# (pattern from ha-webauthn-mfa, MIT; see NOTICE). See docs/DEVELOPMENT.md.
+#
+#   1. hosts file: 127.0.0.1 ha.test
+#   2. make dev-init && docker compose up -d
+#   3. trust Caddy's local CA (docs/DEVELOPMENT.md), open https://ha.test
+services:
+  homeassistant:
+    container_name: haskp_ha_dev
+    image: ghcr.io/home-assistant/home-assistant:2026.11.3
+    volumes:
+      - ./dev/ha-config:/config
+      - ./custom_components/ha_secure_keypass:/config/custom_components/ha_secure_keypass
+      - ./spikes/haskp_spike:/config/custom_components/haskp_spike
+    ports:
+      - '8123:8123'
+    environment:
+      - TZ=${TZ:-UTC}
+    restart: unless-stopped
+    healthcheck:
+      test: ['CMD', 'curl', '-f', 'http://localhost:8123/manifest.json']
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+  caddy:
+    container_name: haskp_caddy_dev
+    image: caddy:2.11.9
+    ports:
+      - '443:443'
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # The local CA (incl. its private key) stays in this volume; copy only the
+      # public root certificate out: docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt certs/
+      - caddy_data:/data
+    restart: unless-stopped
+
+  test:
+    container_name: haskp_test
+    image: python:3.14-slim
+    working_dir: /app
+    volumes:
+      - .:/app
+    command: >
+      bash -c "pip install --quiet -r requirements_test.txt -r requirements_lint.txt &&
+               ruff check custom_components tests scripts spikes &&
+               pytest tests -v --tb=short"
+    profiles:
+      - test
+
+volumes:
+  caddy_data:

@@ -1,0 +1,28 @@
+# M0 기술 검증(스파이크) 요약
+
+2026-12-01 기준. 각 문서에 확인한 것, 결과, 재현 방법, 대체안, 사용자 확인 절차가 있다.
+
+| # | 주제 | 결과 | 남은 사용자 확인 |
+|---|---|---|---|
+| [S1](S1.md) | kdbxweb + hash-wasm Argon2id, KDBX 4, demo.kdbx | 통과 | kdbxweb이 쓴 파일을 KeePassXC로 열기(또는 CI 첫 실행) |
+| [S2](S2.md) | HA 패널 안 샌드박스 단일 파일 프레임 | 통과(29/29) | 실제 크롬에서 다운로드·클립보드·인쇄, 가능하면 HTTPS |
+| [S3](S3.md) | MV3 offscreen 금고 엔진 | 통과 | 실제 크롬에서 워커 유휴 종료 후 상태 유지 |
+| [S4](S4.md) | 확장 → HA OAuth, 갱신, WebSocket | 통과 | 실제 크롬 + 사용자 HA(MFA 포함) 로그인 |
+| [S5](S5.md) | LAN HTTP/HTTPS, 호스트 권한 | 통과(HTTP) | HTTPS 주소와 LAN 주소로 S4 절차 |
+| [S6](S6.md) | 동시 편집 병합 | 통과(보완 2건) | — |
+
+실패한 스파이크는 없어서 PLAN §6의 "실패 시" 대체안은 하나도 적용하지 않았다.
+
+## 사용자 결정이 필요한 것
+
+1. **최소 HA 버전(부록 A-8)**: 확장이 항상 PKCE를 보내므로 2026.10.0 이상을 제안한다(S4). 지금 `hacs.json`은 계획대로 2026.6.0.
+2. **의존성 허용 목록 밖 패키지(부록 C)**: `@types/chrome`, `@types/node`(타입 정의만, 런타임 코드 없음), `typescript-eslint`(ESLint로 TS를 검사하려면 필요). 승인 전까지 `chrome`을 느슨한 전역 타입으로 두고, 린트는 `tsc --strict` + Prettier로 대신한다.
+3. **S6 충돌 처리 방식**: 항목 단위 last-writer-wins + 히스토리 보존 + "Sync conflicts" 그룹 + 알림(S6 결론 3)으로 대체안("항목 단위 충돌 해결 UI")을 갈음해도 되는지.
+
+## 함께 발견한 것
+
+- kdbxweb 2.1.1 → `@xmldom/xmldom` 0.7.13(높음 등급 권고). `overrides`로 0.8.15 고정, 브라우저 번들에서는 제외(S1).
+- HA 2026.11: `http:` YAML 폐기 예정, UI에서 설정하고 5분 안에 확인하지 않으면 자동 복원·재시작(S2).
+- HA 2026.11: hassfest가 `packages/hassfest` 패키지로 분리됨(로컬 실행법은 docs/DEVELOPMENT.md).
+- `pytest-homeassistant-custom-component` 최신(0.13.375)은 HA 2026.10.4를 고정한다. 단위 테스트는 2026.10.4, 실제 로드·스파이크는 2026.11.3으로 확인했다.
+- WebSocket은 호스트 권한 없이도 연결된다. 보안 경계는 HA 토큰이다(S5).

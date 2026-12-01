@@ -1,0 +1,63 @@
+"""Static checks on the manifest and the backend translation files."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import re
+from typing import Any
+
+import pytest
+
+COMPONENT = (
+    Path(__file__).resolve().parent.parent / "custom_components" / "ha_secure_keypass"
+)
+PLACEHOLDER = re.compile(r"\{(\w+)\}")
+# English and Korean must always be complete (PLAN.md §4.11).
+REQUIRED_LANGUAGES = ("en", "ko")
+
+
+def _load(path: Path) -> dict[str, Any]:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _flatten(tree: dict[str, Any], prefix: str = "") -> dict[str, str]:
+    flat: dict[str, str] = {}
+    for key, value in tree.items():
+        path = f"{prefix}.{key}" if prefix else key
+        if isinstance(value, dict):
+            flat.update(_flatten(value, path))
+        else:
+            flat[path] = value
+    return flat
+
+
+def test_manifest_has_no_runtime_requirements() -> None:
+    """D8: the server side ships with zero third-party Python packages."""
+    manifest = _load(COMPONENT / "manifest.json")
+    assert manifest["requirements"] == []
+    assert manifest["domain"] == "ha_secure_keypass"
+    assert manifest["single_config_entry"] is True
+    assert list(manifest)[:2] == ["domain", "name"]
+    assert list(manifest)[2:] == sorted(list(manifest)[2:])
+
+
+def test_english_translation_matches_strings() -> None:
+    """translations/en.json is what custom integrations load at runtime."""
+    assert _load(COMPONENT / "translations" / "en.json") == _load(
+        COMPONENT / "strings.json"
+    )
+
+
+@pytest.mark.parametrize("language", REQUIRED_LANGUAGES)
+def test_required_languages_are_complete(language: str) -> None:
+    """Same keys, same placeholders and no empty values as strings.json."""
+    source = _flatten(_load(COMPONENT / "strings.json"))
+    target = _flatten(_load(COMPONENT / "translations" / f"{language}.json"))
+    assert set(target) == set(source)
+    for key, text in source.items():
+        assert target[key].strip(), key
+        assert set(PLACEHOLDER.findall(target[key])) == set(
+            PLACEHOLDER.findall(text)
+        ), key
+        assert "://" not in target[key], f"hassfest rejects URLs in {key}"

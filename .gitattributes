@@ -1,0 +1,22 @@
+# Normalise line endings so Windows and Linux contributors produce identical files.
+* text=auto eol=lf
+
+*.py    text eol=lf
+*.ts    text eol=lf
+*.mjs   text eol=lf
+*.js    text eol=lf
+*.json  text eol=lf
+*.yaml  text eol=lf
+*.yml   text eol=lf
+*.md    text eol=lf
+*.html  text eol=lf
+*.css   text eol=lf
+*.sh    text eol=lf
+
+# Binary files: never touch them.
+*.png   binary
+*.jpg   binary
+*.ico   binary
+*.zip   binary
+*.kdbx  binary
+*.wasm  binary

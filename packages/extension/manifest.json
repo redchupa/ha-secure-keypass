@@ -1,0 +1,35 @@
+{
+  "manifest_version": 3,
+  "name": "HA Secure KeyPass (dev)",
+  "version": "0.0.1",
+  "description": "Password vault stored encrypted in your Home Assistant. Development build.",
+  "minimum_chrome_version": "120",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAz/lOPGiAZqr8UO4pRsscpWhvKD9QIe0VKB1FW4+3PzT1l4GOaeBE790Tko/iH7As8jQHX3gCrw7twwT7WuQM4u5hYthLnfctK5s8ABUIzvF1n2K4gh7+7cbRVnG7KpT1Kh7Om5FJRxNtrsotIL2ljKAZPlLmQHT7Pr4rd03NQPsrCOXQKwmflqrM/UIOr8iU5XvwlScApjeJz5S8lUg8oJlrnLYf00ny93hw50T+SgHm1gdIFd31v/MIkbg4dBIHkIzgS+jC2Wq5cnw4OiD4Zb3UMX9bifqHf7JQpEc2WwaGaxRnFNit3w4rhXNeMAroZrWq9MveWgKGK3gAUXpK2wIDAQAB",
+  "permissions": [
+    "storage",
+    "activeTab",
+    "scripting",
+    "alarms",
+    "idle",
+    "offscreen",
+    "identity",
+    "contextMenus",
+    "clipboardWrite"
+  ],
+  "optional_host_permissions": ["http://*/*", "https://*/*"],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "HA Secure KeyPass",
+    "default_popup": "popup.html"
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  }
+}

@@ -1,0 +1,224 @@
+/**
+ * File-level sync with optimistic locking and client-side merge (PLAN.md D5, §4.6).
+ *
+ *   pull: newer revision on the server → replace (clean) or merge (dirty)
+ *   push: upload with If-Match: <revision_seen>; on 412 pull+merge and retry
+ *
+ * The server is the single central replica, which is the condition kdbxweb's
+ * merge needs for correct history merging.
+ */
+import * as kdbxweb from 'kdbxweb';
+import { openVault, saveVault, type Kdbx, type KdbxEntry, type KdbxGroup } from '../vault/kdbx';
+
+export type UploadResult =
+  | { ok: true; revision: number }
+  | { ok: false; reason: 'revision_conflict'; currentRevision: number };
+
+/** Transport to the server's blob endpoints (GET/PUT /vaults/{id}/blob). */
+export interface VaultTransport {
+  latestRevision(): Promise<number>;
+  download(): Promise<{ revision: number; data: ArrayBuffer }>;
+  upload(data: ArrayBuffer, ifMatchRevision: number): Promise<UploadResult>;
+}
+
+export type PullOutcome = 'unchanged' | 'replaced' | 'merged' | 'server_rolled_back';
+
+/** What a client persists next to its cached ciphertext to survive restarts while offline. */
+export interface SyncSnapshot {
+  revisionSeen: number;
+  dirty: boolean;
+  lastSyncedAt: number;
+  editState: kdbxweb.KdbxEditState;
+}
+
+export class SyncConflictError extends Error {
+  constructor(attempts: number) {
+    super(`upload still conflicting after ${attempts} attempts`);
+    this.name = 'SyncConflictError';
+  }
+}
+
+export const CONFLICT_GROUP_NAME = 'Sync conflicts';
+
+export class SyncClient {
+  #transport: VaultTransport;
+  #credentials: kdbxweb.KdbxCredentials;
+  #dirty = false;
+  db: Kdbx;
+  revisionSeen: number;
+  /** Device-local clock time of the last successful pull/push; used to spot local edits. */
+  lastSyncedAt: number;
+  /** Entries copied aside because a remote permanent delete would have discarded local edits. */
+  readonly rescued: KdbxEntry[] = [];
+
+  private constructor(
+    transport: VaultTransport,
+    credentials: kdbxweb.KdbxCredentials,
+    db: Kdbx,
+    revision: number,
+  ) {
+    this.#transport = transport;
+    this.#credentials = credentials;
+    this.db = db;
+    this.revisionSeen = revision;
+    this.lastSyncedAt = Date.now();
+  }
+
+  static async open(
+    transport: VaultTransport,
+    credentials: kdbxweb.KdbxCredentials,
+  ): Promise<SyncClient> {
+    const { revision, data } = await transport.download();
+    return new SyncClient(transport, credentials, await openVault(data, credentials), revision);
+  }
+
+  /** Re-opens from a cached ciphertext and snapshot, e.g. after a browser restart while offline. */
+  static async restore(
+    transport: VaultTransport,
+    credentials: kdbxweb.KdbxCredentials,
+    cachedData: ArrayBuffer,
+    snapshot: SyncSnapshot,
+  ): Promise<SyncClient> {
+    const db = await openVault(cachedData, credentials);
+    db.setLocalEditState(snapshot.editState);
+    const client = new SyncClient(transport, credentials, db, snapshot.revisionSeen);
+    client.#dirty = snapshot.dirty;
+    client.lastSyncedAt = snapshot.lastSyncedAt;
+    return client;
+  }
+
+  get dirty(): boolean {
+    return this.#dirty;
+  }
+
+  /** Call after every local change. */
+  markDirty(): void {
+    this.#dirty = true;
+  }
+
+  snapshot(): SyncSnapshot {
+    return {
+      revisionSeen: this.revisionSeen,
+      dirty: this.#dirty,
+      lastSyncedAt: this.lastSyncedAt,
+      editState: this.db.getLocalEditState(),
+    };
+  }
+
+  async pull(): Promise<PullOutcome> {
+    const latest = await this.#transport.latestRevision();
+    if (latest === this.revisionSeen) return 'unchanged';
+    // The caller must warn the user and let them choose (PLAN.md §4.6).
+    if (latest < this.revisionSeen) return 'server_rolled_back';
+
+    const { revision, data } = await this.#transport.download();
+    const remote = await openVault(data, this.#credentials);
+    if (!this.#dirty) {
+      this.db = remote;
+      this.revisionSeen = revision;
+      this.lastSyncedAt = Date.now();
+      return 'replaced';
+    }
+    this.rescued.push(...rescueEditsDeletedRemotely(this.db, remote, this.lastSyncedAt));
+    breakTimestampTies(this.db, remote);
+    this.db.merge(remote);
+    this.revisionSeen = revision;
+    return 'merged';
+  }
+
+  /** Uploads local changes; resolves to the new server revision. */
+  async push(maxAttempts = 3): Promise<number> {
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      const bytes = await saveVault(this.db);
+      const result = await this.#transport.upload(bytes, this.revisionSeen);
+      if (result.ok) {
+        this.revisionSeen = result.revision;
+        this.#dirty = false;
+        this.lastSyncedAt = Date.now();
+        this.db.removeLocalEditState();
+        return result.revision;
+      }
+      await this.pull();
+    }
+    throw new SyncConflictError(maxAttempts);
+  }
+}
+
+function entryContentKey(entry: KdbxEntry): string {
+  const fields = [...entry.fields.entries()]
+    .map(([name, value]) => [name, typeof value === 'string' ? value : value.getText()])
+    .sort(([x], [y]) => String(x).localeCompare(String(y)));
+  return JSON.stringify([fields, entry.tags, [...entry.binaries.keys()].sort()]);
+}
+
+function entriesById(db: Kdbx): Map<string, KdbxEntry> {
+  const map = new Map<string, KdbxEntry>();
+  const visit = (group: KdbxGroup): void => {
+    for (const entry of group.entries) map.set(entry.uuid.id, entry);
+    group.groups.forEach(visit);
+  };
+  db.groups.forEach(visit);
+  return map;
+}
+
+/**
+ * KDBX 4 stores times with one-second precision and kdbxweb does nothing when
+ * both sides of an entry share the same modification time. If the contents
+ * differ, move the local time one second past the remote one so kdbxweb keeps
+ * the local state and files the remote state into history.
+ */
+export function breakTimestampTies(local: Kdbx, remote: Kdbx): number {
+  const remoteEntries = entriesById(remote);
+  let ties = 0;
+  for (const [id, entry] of entriesById(local)) {
+    const other = remoteEntries.get(id);
+    if (!other) continue;
+    const localSecond = Math.floor(entry.lastModTime / 1000);
+    const remoteSecond = Math.floor(other.lastModTime / 1000);
+    if (localSecond === remoteSecond && entryContentKey(entry) !== entryContentKey(other)) {
+      entry.times.lastModTime = new Date((remoteSecond + 1) * 1000);
+      ties++;
+    }
+  }
+  return ties;
+}
+
+/**
+ * kdbxweb treats a permanent-delete tombstone as final (2P-set): a remotely
+ * deleted entry is dropped even if it was edited locally in the meantime.
+ * Before merging, copy such locally edited entries under a new UUID into a
+ * "Sync conflicts" group so the edit is never discarded silently.
+ */
+export function rescueEditsDeletedRemotely(
+  local: Kdbx,
+  remote: Kdbx,
+  lastSyncedAt: number,
+): KdbxEntry[] {
+  const tombstones = new Set(remote.deletedObjects.map((d) => d.uuid?.id).filter(Boolean));
+  if (tombstones.size === 0) return [];
+  const recycleBin = local.meta.recycleBinUuid?.id;
+  const rescued: KdbxEntry[] = [];
+  const visit = (group: KdbxGroup): void => {
+    for (const entry of group.entries) {
+      const editedLocally = (entry.times.lastModTime?.getTime() ?? 0) > lastSyncedAt;
+      if (tombstones.has(entry.uuid.id) && editedLocally && group.uuid.id !== recycleBin) {
+        rescued.push(entry);
+      }
+    }
+    group.groups.forEach(visit);
+  };
+  local.groups.forEach(visit);
+  if (rescued.length === 0) return [];
+
+  const root = local.getDefaultGroup();
+  const conflicts =
+    root.groups.find((g) => g.name === CONFLICT_GROUP_NAME) ??
+    local.createGroup(root, CONFLICT_GROUP_NAME);
+  return rescued.map((entry) => {
+    const copy = local.createEntry(conflicts);
+    copy.copyFrom(entry);
+    copy.uuid = kdbxweb.KdbxUuid.random();
+    copy.times.update();
+    return copy;
+  });
+}

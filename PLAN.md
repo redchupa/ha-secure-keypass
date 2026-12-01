@@ -1,0 +1,806 @@
+# HA Secure KeyPass — 개발 계획서
+
+> Home Assistant에 비밀번호 금고를 두고, 크롬 확장프로그램으로 불러와 입력·저장하는 자체 호스팅 비밀번호 관리자.
+>
+> - 작성일: 2026-12-01 · 계획: Fable 5.2 → 구현: Opus 5.5
+> - 참고 코드(로컬 사본): `ha-webauthn-mfa/` (v1.7.2, MIT) · `keepassxc/` (GPL-2/3)
+> - 기능 대응표: [docs/PARITY.md](docs/PARITY.md) · 세션 부트스트랩: [CLAUDE.md](CLAUDE.md)
+> - 공통 규칙: `../MASTER_PLAN.md` (보안·후원 메타·무료·코드 스타일·다국어)
+
+---
+
+## 0. 한눈에 보기
+
+| 항목 | 결정 |
+|---|---|
+| 형태 | HACS 통합(`ha_secure_keypass`) + 크롬 확장프로그램(MV3) + 사이드바 패널 + Lovelace 카드 |
+| 금고 형식 | **KDBX 4** 파일 그대로 (KeePassXC·KeePassDX 등에서 바로 열림, 종속 없음) |
+| 암호화 위치 | **클라이언트에서만** 암·복호화. Home Assistant는 암호문 저장·동기화·백업만 담당 |
+| 패널 보안 | 셸(HA 영역) + **샌드박스 보안 프레임**(평문·키 입력은 프레임 안에서만) |
+| 확장프로그램 | 팝업에서 현재 사이트 계정을 골라 입력, 팝업에서 저장. 자동 감지·자동 저장 제안은 선택 권한 |
+| 다국어 | 한국어·영어부터, 이후 10개 언어. 패널·확장 모두 실행 중 언어 전환 |
+| 서버 의존성 | 파이썬 추가 패키지 0개 (`requirements: []`) |
+| 라이선스 | GPL-3.0-or-later (KeePassXC 로직 포팅을 자유롭게 하기 위함, 부록 A-2) |
+
+사용자가 요청한 다섯 가지 흐름과 구현 위치는 §3.3 요구사항 추적표에 있다.
+
+---
+
+## 1. 목적
+
+Home Assistant를 쓰는 개인이 **자기 집 서버에 비밀번호를 암호화해 보관하고, 브라우저에서 한 번의 클릭으로 꺼내 쓰게** 한다.
+
+- 1Password·Bitwarden은 남의 서버에 금고를 둔다. KeePassXC는 로컬 파일이라 여러 기기 동기화를 직접 해결해야 한다. Home Assistant는 이미 집에 24시간 켜져 있고 인증·백업·원격 접속을 갖추고 있어 동기화 서버로 쓰기에 알맞다.
+- Home Assistant는 서드파티 통합과 카드가 같은 프로세스·같은 페이지에서 돌아가는 플랫폼이다. 그래서 "서버가 평문을 아는" 구조는 위험하다. 이 프로젝트는 **서버가 평문을 한 번도 보지 않는 구조**를 기본으로 한다.
+- 금고가 표준 KDBX 파일이므로 프로젝트가 중단되거나 Home Assistant가 꺼져도 KeePassXC로 파일을 열면 된다.
+
+## 2. 타겟 사용자
+
+- 집에 Home Assistant를 운영하고, 비밀번호를 클라우드 서비스에 맡기고 싶지 않은 사람
+- 크롬 계열 브라우저(Chrome, Edge, Brave, Whale)를 주로 쓰는 사람
+- 가족 구성원마다 Home Assistant 계정이 있고, 일부 계정(공유기, OTT 등)은 함께 쓰고 싶은 가정
+- 이미 KeePass 계열을 쓰고 있어 기존 `.kdbx`를 그대로 옮기고 싶은 사람
+
+## 3. 범위
+
+### 3.1 IN
+
+**v0.1 (M1–M2) — 사용자가 요청한 핵심 흐름**
+- 금고 생성·잠금 해제·자동 잠금, 항목 추가·수정·삭제
+- 패널 목록: 저장일 · 사이트명 · 사이트 주소 · 계정 아이디 · 비밀번호(마스킹, 보기 버튼)
+- 확장프로그램: Home Assistant 로그인 → 잠금 해제 → 현재 사이트 계정 표시 → 입력
+- 확장프로그램에서 아이디·비밀번호 저장 → 암호화되어 Home Assistant에 저장
+- 한국어·영어, 실행 중 언어 전환
+
+**v0.5 (M3–M5) — KeePassXC 수준 기능과 보안 강화**
+- 그룹·태그·휴지통·히스토리·첨부파일·사용자 속성·만료·아이콘
+- 비밀번호·패스프레이즈 생성기, TOTP, 전체 검색 문법
+- 가져오기(KDBX, CSV, Bitwarden, 1Password, Proton Pass)·내보내기(KDBX, CSV, XML, HTML)
+- 확장프로그램 자동 감지·저장 제안·인라인 메뉴·단축키·HTTP 인증
+- 패스키·PIN 간편 잠금 해제, 키 파일
+
+**v1.0 (M6–M7) — 리포트·HA 연동·다국어·배포**
+- 상태 점검·유출 확인(HIBP)·통계 리포트, Lovelace 카드, 센서·이벤트·서비스
+- 10개 언어, 접근성, 문서, HACS 등록 준비
+
+**v1.x (M8–M10)**
+- 패스키 저장소(사이트 패스키를 금고에 저장), 가족 공유 금고, 선택 모듈
+
+### 3.2 OUT
+
+| 제외 | 이유 | 대안 |
+|---|---|---|
+| 서버에서 금고 복호화, 자동화에서 비밀번호 읽기 | 서버가 평문을 알면 이 프로젝트의 보안 전제가 무너진다 | 클라이언트가 계산한 통계만 센서로 공개(선택) |
+| Auto-Type(데스크톱 앱에 키 입력) | 브라우저에서 불가능 | 확장프로그램 자동 입력 |
+| SSH Agent, FreeDesktop Secret Service | 데스크톱 OS 연동 기능 | SSH 키를 첨부파일로 보관 |
+| YubiKey 챌린지-응답(HMAC-SHA1) | 브라우저가 해당 USB 인터페이스 접근을 막는다 | WebAuthn PRF 간편 잠금 해제 |
+| Twofish 암호 금고 | kdbxweb 미지원 | 가져올 때 안내 후 KeePassXC에서 ChaCha20/AES로 변환 |
+| 모바일 전용 앱 | 범위 초과 | HA Companion 앱의 패널, 또는 KDBX를 KeePassDX로 열기 |
+| 유료 서비스·외부 클라우드 | `MASTER_PLAN.md` 무료 원칙 | — |
+
+### 3.3 요구사항 추적표
+
+| # | 사용자 요청 | 구현 | 마일스톤 |
+|---|---|---|---|
+| R1 | HACS 통합으로 개인 HA에 암호화 저장 | KDBX4 금고를 HA에 암호문으로 보관 | M1 |
+| R2 | 크롬 확장프로그램으로 안전하게 불러오기 | HA 인증 + 클라이언트 복호화 | M2 |
+| R3 | 대시보드에 저장일·사이트명·주소·아이디·비밀번호(마스킹, 보기 버튼) | 패널 목록 화면, Lovelace 카드 | M1, M6 |
+| R4 | 사이트 접속 후 확장 버튼 → 불러와 입력 | 팝업의 현재 사이트 계정 → 입력 | M2 |
+| R5 | 확장에서 아이디·비밀번호 저장 → HA에 암호화 저장 | 팝업 저장, 이후 자동 저장 제안 | M2, M4 |
+| R6 | 여러 나라에서 쓰도록 언어 변경 | i18n 런타임 + 언어 전환 UI | M1, M7 |
+| R7 | 두 참고 프로젝트의 기능을 HA에 맞게 구현 | [docs/PARITY.md](docs/PARITY.md) 전 항목 | M3–M10 |
+| R8 | 계획 후 Opus 5.5가 이어서 개발 | [CLAUDE.md](CLAUDE.md), §10 | — |
+
+---
+
+## 4. 아키텍처
+
+### 4.1 구성요소
+
+```
+┌──────────────────────────── 브라우저 ────────────────────────────┐
+│                                                                  │
+│  ① 크롬 확장프로그램 (chrome-extension:// — 가장 신뢰하는 경로)   │
+│     팝업 · 옵션 · 서비스워커 · offscreen 금고 엔진 · 콘텐츠 스크립트│
+│                                                                  │
+│  ② HA 프런트엔드 페이지 (HA origin — 서드파티 카드와 같은 영역)   │
+│     ┌ 패널 셸: HA 인증 통신만 담당, 평문 없음                     │
+│     └ ③ 보안 프레임 <iframe sandbox>: 복호화·화면 표시·키 입력    │
+└───────────────┬──────────────────────────────┬───────────────────┘
+                │ 암호문(KDBX)만 오간다          │
+                ▼                              ▼
+┌──────────────────── Home Assistant (서버) ───────────────────────┐
+│  ④ ha_secure_keypass 통합                                         │
+│     암호문 저장 · 리비전 관리 · 백업 링 · 기기 레지스트리 · 이벤트 │
+│     평문·마스터 비밀번호·파생 키를 받는 API가 없다                 │
+└──────────────────────────────────────────────────────────────────┘
+
+공용 코드: packages/core (금고·URL 매칭·생성기·TOTP·리포트·가져오기·동기화·i18n)
+           → ①과 ③이 같은 코드를 쓴다
+```
+
+### 4.2 핵심 설계 결정
+
+구현 중 아래 결정을 바꾸려면 먼저 사용자에게 확인한다.
+
+**D1. 종단간 암호화 — 서버는 평문을 모른다.**
+Home Assistant는 커뮤니티 통합이 같은 파이썬 프로세스에서 돌고, 설정 폴더가 통째로 백업되어 클라우드에 올라가기도 한다. 서버 메모리에 금고 키를 두면 통합 하나가 감염되는 순간 전부 유출된다. 클라이언트에서만 복호화하면 서버·백업이 유출되어도 공격자가 얻는 것은 암호문이다.
+- 얻는 것: 서버·백업 유출에 대한 내성, HA가 꺼져도 확장프로그램 캐시로 조회 가능
+- 포기하는 것: 서버 측 검색, 자동화에서 비밀 읽기 (§3.2)
+
+**D2. 금고 형식은 KDBX 4 그대로, 라이브러리는 `kdbxweb`.**
+직접 암호 포맷을 설계하지 않는다. KDBX4(Argon2 + ChaCha20/AES-256 + HMAC-SHA256)는 검증된 형식이고, KeePassXC의 데이터 모델(그룹·항목·속성·첨부·히스토리·휴지통·태그·TOTP·패스키 속성)이 그대로 들어 있어 "KeePassXC와 동일한 기능" 요구를 데이터 수준에서 충족한다.
+- `kdbxweb` 2.1.1(MIT)은 KDBX 3/4/4.1과 Argon2d/Argon2id를 지원한다. Argon2 구현은 호출자가 넣어야 하므로 `hash-wasm`을 `CryptoEngine.setArgon2Impl`에 연결한다.
+- 유지보수가 활발하지 않으므로 버전을 고정하고, `packages/core/src/vault/`가 유일한 접점이 되게 감싸서 교체 가능하게 둔다.
+- 대가: 변경 시 파일 전체를 다시 올린다. 가정용 규모(수백~수천 항목, 보통 1 MB 미만)에서는 문제없다. 첨부파일이 큰 금고는 크기 제한으로 관리한다.
+
+**D3. 패널은 "셸 + 샌드박스 보안 프레임" 2단 구조.**
+HA 프런트엔드에는 HACS 카드 같은 서드파티 JS가 같은 영역에서 실행된다. 같은 영역에 금고를 풀어두면 다른 카드가 메모리를 읽거나 키 입력을 가로챌 수 있다(키보드 이벤트는 섀도 DOM 경계를 넘는다). 그래서 평문과 마스터 비밀번호 입력은 `sandbox="allow-scripts …"`(`allow-same-origin` 없음) iframe 안에서만 다룬다. 브라우저가 출처 격리로 프레임 내부 접근을 막는다. 상세는 §4.7.
+
+**D4. 확장프로그램은 Manifest V3, 금고 엔진은 offscreen document.**
+서비스워커에는 `DOMParser`가 없고(KDBX는 XML) 30초 유휴 시 종료된다. offscreen document는 DOM·WASM·WebCrypto가 있고 수명이 서비스워커와 독립적이라, 잠금 해제 상태를 여기에 둔다. 상세는 §4.8.
+
+**D5. 동기화는 파일 단위 + 리비전 낙관적 잠금 + 클라이언트 병합.**
+업로드는 `If-Match: "<기준 리비전>"`을 요구한다. 불일치(412)면 클라이언트가 최신본을 받아 `kdbxweb`의 병합으로 합친 뒤 다시 올린다. 서버가 유일한 중앙 사본이라 `kdbxweb`가 요구하는 "중앙 복제본 하나" 조건과 맞는다. 상세는 §4.6.
+
+**D6. 인증은 Home Assistant 표준 인증을 쓴다.**
+확장프로그램은 HA의 OAuth 인가 코드 흐름(`/auth/authorize` → `/auth/token`)으로 로그인한다. 자체 토큰 체계를 만들지 않으므로 HA의 MFA·차단 목록·토큰 해지가 그대로 적용된다. 실패 시 대체 수단은 장기 액세스 토큰 붙여넣기. 상세는 §4.9.
+
+**D7. 패널은 보안 컨텍스트(HTTPS 또는 localhost)에서만 동작한다.**
+HTTP에서는 브라우저가 WebCrypto를 주지 않고, 같은 네트워크의 공격자가 페이지에 스크립트를 주입할 수 있다. HTTP로 접속하면 패널은 잠금 해제 화면 대신 안내를 보여준다. 확장프로그램은 내용이 종단간 암호화되어 있으므로 LAN의 HTTP 주소도 허용하되 경고를 띄운다(부록 A-3).
+
+**D8. 서버 의존성 0, 프런트 의존성 최소·버전 고정.**
+비밀번호 관리자에서 공급망은 가장 큰 공격면이다. 허용 목록은 부록 C. 목록 밖 패키지를 추가하려면 사용자 승인이 필요하다.
+
+**D9. 모노레포(npm workspaces) + 공용 `core`.**
+패널과 확장프로그램이 URL 매칭·생성기·TOTP·병합 로직을 따로 구현하면 동작이 어긋난다. 한 번 구현하고 한 번 테스트한다.
+
+**D10. 프런트 빌드 산출물은 깃에 넣지 않고 릴리스 zip에 넣는다.**
+`hacs.json`의 `zip_release`를 쓴다. CI가 빌드해 `ha_secure_keypass.zip`을 릴리스에 붙인다. 깃에는 검토 가능한 소스만 둔다.
+
+**D11. WebAuthn은 두 곳에 쓴다 — 간편 잠금 해제(PRF)와 패스키 저장소.**
+`ha-webauthn-mfa`의 "HA 로그인용 패스키"는 HA 인증 내부(`hass.auth._providers`, 로그인 뷰 교체)를 건드리는 기능이라 금고와 묶지 않는다. 그 통합을 함께 설치해 쓰는 것을 기본으로 하고, 내장은 선택 모듈로 미룬다(부록 A-4, M10).
+
+### 4.3 보안 모델
+
+#### 신뢰 수준
+
+| 경로 | 신뢰 근거 | 남는 위험 |
+|---|---|---|
+| 확장프로그램 | 코드가 스토어/로컬 파일에서 오고 서버가 준 코드를 실행하지 않는다 | 감염된 브라우저·악성 확장, 잠금 해제 중 메모리 |
+| 패널(보안 프레임) | 프레임 격리로 같은 페이지의 다른 JS를 차단 | 서버가 프레임 HTML을 변조하면 뚫린다. 가짜 프레임을 띄우는 화면 위조 |
+| 서버(HA) | 신뢰하지 않는다 (암호문 보관자) | 가용성(삭제·롤백)은 서버에 달려 있다 → 백업 링, 롤백 감지 |
+
+#### 위협과 대응
+
+| 위협 | 공격자가 얻는 것 | 대응 |
+|---|---|---|
+| HA 백업·설정 폴더 유출 | KDBX 암호문 → 오프라인 대입 공격 | Argon2id, 마스터 비밀번호 최소 강도 강제, 키 파일(선택) |
+| 악성 HA 통합(파이썬) | 암호문·메타데이터, 패널 코드 변조 가능 | 확장프로그램 경로는 영향 없음. 패널의 한계로 문서화 |
+| 악성·감염된 프런트엔드 카드 | HA 토큰 | 평문·키 입력은 프레임 안에만 존재 |
+| LAN의 네트워크 공격자 | HTTP일 때 토큰·암호문, 패널 JS 주입 | 패널은 HTTPS 필수, 확장은 HTTP 경고 |
+| 악성 웹페이지 | 자동 입력 오용, 클릭재킹, 메시지 위조 | 출처 검증, 사용자 동작 기반 입력, 확장 출처 iframe UI |
+| HA 토큰 유출 | 암호문 다운로드·덮어쓰기·삭제 | 백업 링, 리비전 감시, 기기 해지 |
+| 서버의 이전 버전 제공(롤백) | 삭제한 항목 부활 등 | KDBX HMAC 무결성 + 클라이언트가 본 마지막 리비전과 비교 |
+| 분실 기기 | 암호화된 캐시, HA 토큰 | 금고는 마스터 비밀번호 필요, 패널에서 기기 해지 |
+
+#### 불변식 — 테스트로 강제한다
+
+- **I1** 서버 API에는 평문 비밀·마스터 비밀번호·파생 키를 담는 필드가 없다. 금고 본문은 불투명 바이트(KDBX)뿐이다.
+- **I2** 프레임 → 셸 메시지에 평문이 없다. 메시지 타입은 허용 목록으로 검사한다. 반대로 셸 → 프레임 명령은 비밀 표시·내보내기를 일으킬 수 없다(그런 동작은 프레임 안의 사용자 조작으로만 시작).
+- **I3** 콘텐츠 스크립트는 금고 전체나 다른 출처의 항목을 받지 않는다. 선택한 한 항목의 값만, 입력 시점에, 해당 프레임으로 간다.
+- **I4** 입력 대상 출처는 서비스워커가 `sender`(탭·프레임 정보)로 계산한다. 페이지나 콘텐츠 스크립트가 보낸 URL 문자열을 믿지 않는다.
+- **I5** 원격 코드·CDN·`eval` 금지. 확장 CSP는 `script-src 'self' 'wasm-unsafe-eval'; object-src 'self'`.
+- **I6** 비밀은 로그·진단·이벤트·엔티티 속성에 들어가지 않는다.
+- **I7** 암호 프리미티브·포맷을 직접 설계하지 않는다. KDBX4(`kdbxweb`), WebCrypto(AES-GCM, HKDF), `hash-wasm`만 쓴다.
+- **I8** 서버는 금고를 덮어쓰기 전에 직전 리비전을 백업한다.
+- **I9** 금고의 모든 문자열은 신뢰하지 않는 입력으로 렌더링한다. 텍스트 바인딩만 쓰고 `innerHTML`을 쓰지 않는다.
+- **I10** 기본값은 안전한 쪽이다. 페이지 로드 자동 입력 꺼짐, 자동 제출 꺼짐, HTTP 패널 차단.
+
+#### 사용자에게 알릴 한계 (README·SECURITY.md에 명시)
+
+- 마스터 비밀번호를 잊으면 복구할 수 없다. 금고 생성 시 비상 키트(인쇄용)를 안내한다.
+- 자바스크립트는 메모리 소거를 보장하지 못한다. 잠금은 참조 제거와 DOM 정리까지의 최선의 노력이다.
+- 패널의 보안은 HA 서버가 변조되지 않았다는 전제에 선다. 가장 강한 경로는 확장프로그램이다.
+
+### 4.4 데이터 모델
+
+금고 하나 = KDBX 4 파일 하나. 사용자는 금고를 여러 개 가질 수 있다(M9).
+
+**기본 암호화 설정** (금고 생성 시)
+- 암호: ChaCha20 · 압축: gzip · KDF: Argon2id, 메모리 64 MiB, 병렬 2, 반복은 "이 기기에서 약 1초" 벤치마크로 결정(최소 3)
+- 마스터 비밀번호 최소 강도: zxcvbn 엔트로피 기준 "양호" 이상(설정으로 조정)
+
+**KeePassXC 호환 규약** — 아래 이름을 그대로 써야 같은 파일이 KeePassXC에서 동일하게 동작한다.
+
+| 용도 | 저장 위치 | 값 |
+|---|---|---|
+| TOTP | 속성 `otp` | `otpauth://totp/...` URI. 읽기는 `TOTP Seed`+`TOTP Settings`, `TimeOtp-*`도 지원 |
+| 추가 URL | 속성 `KP2A_URL`, `KP2A_URL_1`, … | 와일드카드 `*`, `"정확히 일치"` 지원 |
+| 브라우저 허용·거부 기억 | 항목 커스텀 데이터 `KeePassXC-Browser Settings` | JSON `{"Allow":[],"Deny":[],"Realm":""}` |
+| 브라우저 옵션 | 커스텀 데이터 `BrowserHideEntry`, `BrowserSkipAutoSubmit`, `BrowserOnlyHttpAuth`, `BrowserNotHttpAuth`, 그룹 `BrowserOmitWww`, `BrowserRestrictKey` | `true`/`false` (그룹은 상속) |
+| 추가 입력 필드 | 속성 접두사 `KPH: ` | 이름순 |
+| 패스키 | 속성 `KPEX_PASSKEY_USERNAME`, `_CREDENTIAL_ID`, `_PRIVATE_KEY_PEM`, `_RELYING_PARTY`, `_USER_HANDLE`, `_FLAG_BE`, `_FLAG_BS`, `_GENERATED_USER_ID` | PEM은 PKCS#8 |
+| 리포트 제외 | 커스텀 데이터 `KnownBad`(구형), KDBX 4.1 `QualityCheck` | — |
+
+**이 프로젝트 전용 데이터** — `HASKP_` 접두사 커스텀 데이터에만 쓴다. 다른 KeePass 앱은 무시하고 보존한다.
+- DB: `HASKP_SETTINGS`(금고에 따라다니는 설정 JSON), `HASKP_SCHEMA`(버전)
+- 항목: `HASKP_TYPE`(항목 유형, M10)
+- 확장프로그램 기본 저장 그룹 이름: `HA Secure KeyPass`
+- 연결 금고 자동 열기: 루트 아래 `AutoOpen` 그룹, URL `haskp://vault/<vault_id>` (M9)
+
+**목록 화면의 열과 KDBX 필드**
+
+| 화면 열 | KDBX | 비고 |
+|---|---|---|
+| 저장일 | `Times.CreationTime` | 수정일(`LastModificationTime`) 열도 제공 |
+| 사이트명 | `Title` | — |
+| 사이트 주소 | `URL` | http/https만 링크로 표시 |
+| 계정 아이디 | `UserName` | 같은 사이트의 여러 계정은 "사이트별 묶음" 보기에서 1번·2번 계정으로 표시 |
+| 비밀번호 | `Password` | 기본 마스킹. 보기 버튼을 눌러야 표시, 일정 시간 뒤 다시 가림 |
+
+### 4.5 서버 (HA 통합) 설계
+
+`single_config_entry: true`, 런타임 상태는 `entry.runtime_data`(타입 지정 dataclass).
+
+#### 저장소
+
+```
+<config>/.storage/ha_secure_keypass                  인덱스(JSON, Store private=True)
+<config>/ha_secure_keypass/vaults/<vault_id>/current.kdbx
+<config>/ha_secure_keypass/vaults/<vault_id>/backups/<revision>.kdbx
+<config>/ha_secure_keypass/trash/<vault_id>/         삭제된 금고 (기본 30일 보관)
+```
+
+- 파일 쓰기: 같은 폴더 임시 파일 → `fsync` → `os.replace`, 권한 0600(폴더 0700), 모두 `hass.async_add_executor_job`
+- `vault_id`는 `^[0-9a-f]{32}$`만 허용. 사용자 입력을 경로에 직접 붙이지 않는다
+- 금고 파일이 보이는 폴더에 있으므로 사용자가 직접 복사해 KeePassXC로 열 수 있다(종속 없음의 근거)
+- 인덱스 레코드(금고): `vault_id, owner_user_id, label, color, icon, revision, sha256, size, created_at, updated_at, updated_by{device_id, client}, kdbx{version, cipher, kdf, kdf_memory, kdf_iterations, kdf_parallelism}, credentials_epoch, backups[], members[]`
+- `kdbx{}`는 서버가 KDBX **바깥 헤더**(암호화되지 않은 부분)에서 읽는다. 시그니처 `0x9AA2D903 0xB54BFB67`와 버전을 확인해 KDBX가 아닌 업로드를 거부하고, KDF 설정이 약하면 수리 항목을 띄운다
+- 백업 보존: 최근 20개 + 하루 1개씩 30일 (옵션으로 조정)
+
+#### HTTP API (`requires_auth = True`, 프레임만 예외)
+
+| 메서드 | 경로 | 동작 |
+|---|---|---|
+| GET | `/api/ha_secure_keypass/info` | `api_version`, 통합 버전, 최소 클라이언트 버전, 제한값, 기능 플래그 |
+| GET | `/api/ha_secure_keypass/vaults` | 내 금고 메타 목록 |
+| POST | `/api/ha_secure_keypass/vaults` | 금고 생성. 본문 = KDBX 바이트, 헤더 `X-HASKP-Label`(URL 인코딩), `X-HASKP-SHA256` → 201 |
+| GET | `/api/ha_secure_keypass/vaults/{vault_id}/blob` | 다운로드. `ETag: "<revision>"`, `X-HASKP-SHA256`, `Cache-Control: no-store`, `If-None-Match` 지원 |
+| PUT | `/api/ha_secure_keypass/vaults/{vault_id}/blob` | 업로드. `If-Match: "<기준 리비전>"` 필수. 불일치 → 412 `{current_revision}` |
+| GET | `/api/ha_secure_keypass/vaults/{vault_id}/backups/{revision}/blob` | 백업 다운로드 |
+| POST | `/api/ha_secure_keypass/devices` | 기기 등록(이름, 클라이언트 종류·버전) |
+| GET | `/ha_secure_keypass/frame.html` | 보안 프레임. 인증 없음(공개 코드), CSP + nonce (§4.7) |
+| GET | `/ha_secure_keypass/static/*` | 셸·카드 JS |
+
+- 업로드는 스트리밍으로 받고 자체 크기 제한을 적용한다(기본 32 MiB). `request.read()`를 쓰면 HA 기본 본문 제한에 걸린다
+- 금고별 `asyncio.Lock`으로 리비전 확인 → 백업 → 교체 → 인덱스 저장 → 이벤트 순서를 보장한다
+- 모든 핸들러는 `request["hass_user"].id`로 소유권을 확인한다. 금고 본문은 소유자·구성원만 접근한다
+- 오류 코드: `not_found`, `forbidden`, `revision_conflict`, `too_large`, `invalid_kdbx`, `quota_exceeded`, `rate_limited`, `unsupported_api_version`
+- 남용 방지: 사용자당 금고 수 제한(기본 10), 쓰기 빈도 제한(분당 60회)
+
+#### WebSocket 명령 (`ha_secure_keypass/…`)
+
+`info` · `vaults/list` · `vaults/update` · `vaults/delete` · `vaults/backups` · `vaults/restore_backup` · `devices/list` · `devices/rename` · `devices/revoke` · `quick_unlock/list|put|delete` · `prefs/get|set` · `stats/report` · `lock_all` · `subscribe`
+
+`subscribe`가 보내는 이벤트: `vault_updated`, `vault_deleted`, `lock_requested`, `device_revoked`, `prefs_updated`
+
+#### HA다운 요소
+
+- **설정 흐름**: 확인 1단계. 옵션 흐름에서 금고 최대 크기, 백업 보존, 사이드바 표시·제목·아이콘, 통계 센서 사용
+- **사이드바 패널**: `panel_custom.async_register_panel`, `require_admin=False`(사용자마다 자기 금고)
+- **엔티티**(기기 1개, `MASTER_PLAN.md`의 후원 메타 적용): 금고 수(진단). 금고별 리비전·수정 시각·크기·항목 수·취약/재사용/만료 수는 금고 소유자가 "HA에 통계 공개"를 켠 경우에만 만든다(금고 이름이 다른 사용자에게 보이기 때문)
+- **이벤트**: `ha_secure_keypass_vault_updated`, `_device_registered`, `_device_revoked` (비밀 없음)
+- **서비스**: `lock_all`, `backup_now`, `prune_backups`
+- **수리 항목**: HTTPS 미사용, 약한 KDF, 용량 임박, 프런트 파일 누락
+- **진단**: 개수·버전만, 금고 내용과 이름은 제외
+- 새 기기가 등록되면 지속 알림을 띄운다
+
+### 4.6 동기화 프로토콜
+
+클라이언트 상태(금고별): `revision_seen`, 암호화된 캐시, `dirty`, `kdbxweb` 로컬 편집 상태
+
+```
+pull:   GET /vaults → revision > revision_seen 이면 blob 다운로드
+          dirty 아님 → 교체
+          dirty      → db.merge(remote) 후 push
+push:   bytes = db.save();  PUT blob  If-Match: "revision_seen"
+          200 → revision_seen 갱신, dirty 해제, 로컬 편집 상태 제거
+          412 → pull(병합) 후 재시도 (최대 3회)
+          오프라인 → dirty 유지, 연결 복구 시 재시도
+감시:   subscribe 의 vault_updated → pull
+        revision < revision_seen → "서버가 이전 버전으로 되돌려졌습니다" 경고 후 사용자가 선택
+```
+
+- 다른 기기에서 마스터 비밀번호가 바뀌면(`credentials_epoch` 증가) 최신본이 열리지 않는다. 새 비밀번호를 물어보고, 그동안 로컬 변경은 메모리에 유지한다. 끝내 합칠 수 없으면 `…(충돌 2026-12-01).kdbx`로 내려받게 한다. **변경을 조용히 버리지 않는다**
+- 확장프로그램은 최신 암호문을 IndexedDB에 캐시해 HA가 꺼져 있어도 잠금 해제·조회가 된다. 오프라인 편집은 `dirty`로 쌓았다가 복구 시 올린다
+
+### 4.7 패널 (셸 + 보안 프레임)
+
+#### 셸 — `packages/shell`
+
+- `ha-secure-keypass-panel` 커스텀 엘리먼트. HA 헤더(`ha-menu-button`, 제목)와 프레임을 그린다
+- 하는 일: 암호문 다운로드·업로드(`hass.fetchWithAuth`), WS 호출·구독, 테마 색상·언어·사용자 표시명 전달, HIBP 범위 조회 대행
+- `window.isSecureContext`가 아니면 프레임 대신 HTTPS 안내를 그린다
+- 프레임은 패널 안에 둔다. 패널을 벗어나면 프레임이 사라지고 금고는 잠긴다(단순하고 안전한 기본값)
+
+```html
+<iframe sandbox="allow-scripts allow-downloads allow-modals"
+        allow="clipboard-write" referrerpolicy="no-referrer"
+        src="/ha_secure_keypass/frame.html?v=<버전>"></iframe>
+```
+
+`allow-same-origin`은 **절대 넣지 않는다**. 넣는 순간 격리가 사라진다.
+
+#### 보안 프레임 — `packages/frame`
+
+- 단일 HTML 파일로 빌드한다(스크립트·스타일·WASM 인라인). 출처가 불투명(`null`)이라 하위 리소스 요청이 CORS에 막히기 때문이다. `hash-wasm`은 WASM을 base64로 내장한다
+- 빌드 결과의 `<script>`·`<style>` 태그에 자리표시자를 두고, 서버가 응답마다 nonce로 바꿔 다음 헤더와 함께 보낸다
+
+```
+Content-Security-Policy: default-src 'none'; script-src 'nonce-<N>' 'wasm-unsafe-eval';
+  style-src 'nonce-<N>'; img-src data: blob:; font-src data:; worker-src blob:;
+  connect-src 'none'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'
+X-Content-Type-Options: nosniff
+Referrer-Policy: no-referrer
+```
+
+- `connect-src 'none'`: 프레임은 네트워크에 접근할 수 없다. 프레임 코드에 결함이 있어도 직접 유출 경로가 없다
+- `frame-ancestors 'self'`: 다른 사이트가 프레임을 끼워 넣지 못한다
+- 저장소가 없다(불투명 출처). 패널은 항상 서버에서 받아 온다
+
+**셸 ↔ 프레임 통신**
+1. 프레임이 `parent.postMessage({type:'haskp:ready'}, '*')`
+2. 셸이 `event.source === iframe.contentWindow`와 `event.origin === 'null'`을 확인하고 `MessageChannel`을 만들어 포트를 넘긴다(`haskp:init`: 테마·언어·사용자 표시명·금고 메타, 비밀 없음)
+3. 이후 모든 통신은 포트로만 한다. 프레임은 첫 `init` 이후의 창 메시지를 무시한다
+
+| 방향 | 메시지 |
+|---|---|
+| 셸 → 프레임 | `init`, `blob`, `upload_result`, `event`, `theme_changed`, `language_changed`, `hibp_range_result`, `ws_result` |
+| 프레임 → 셸 | `ready`, `request_blob`, `upload`(암호문), `create_vault`(암호문), `ws_call`(허용 목록), `hibp_range`(SHA-1 앞 5자), `open_url`(http/https만), `toast`, `title` |
+
+- 내보내기·첨부 저장·클립보드 복사·인쇄는 프레임 안에서 직접 한다. 평문을 셸로 보내지 않는다
+- 파일 선택(가져오기, 키 파일)은 프레임 안의 `<input type="file">`
+
+**화면**
+- 잠금 해제(마스터 비밀번호, 키 파일, 금고 선택), 금고 만들기 마법사(이름 → 암호화 설정·벤치마크 → 마스터 비밀번호·강도 → 키 파일(선택) → 비상 키트 인쇄)
+- 메인: 왼쪽 그룹·태그·저장된 검색 / 가운데 항목 표(§4.4 열, 정렬, 열 선택, 사이트별 묶음) / 아래 미리보기 / 도구 모음(추가, 수정, 삭제, 복사, 잠금, 생성기, 리포트, 설정, 동기화 상태)
+- 항목 편집기: 기본 · 고급(속성, 첨부) · 아이콘 · 브라우저 연동 · TOTP · 패스키 · 히스토리 · 속성 정보
+- 생성기, 리포트, 가져오기 마법사, 내보내기, 금고 설정, 앱 설정(언어, 테마, 자동 잠금, 클립보드)
+- 자동 잠금: 유휴 15분(기본), 탭 숨김, `lock_requested`, 마스터 키 변경 시
+
+#### Lovelace 카드 (M6)
+
+`custom:ha-secure-keypass-card` — 저장일·사이트명·주소·아이디·비밀번호(마스킹, 보기 버튼) 표. 프레임을 카드 모드로 끼운다. 카드마다 잠금 해제가 필요하다(프레임끼리 상태를 공유하면 키가 HA 영역을 지나가므로 공유하지 않는다). `frontend.add_extra_js_url`로 자동 등록한다.
+
+### 4.8 크롬 확장프로그램
+
+#### 구성
+
+| 부분 | 역할 | 비밀 보유 |
+|---|---|---|
+| 서비스워커 | 메시지 라우팅, HA API, 동기화 일정(`alarms`), 잠금 타이머(`alarms`, `idle`), 배지, 컨텍스트 메뉴, 단축키 | 없음(일시적) |
+| offscreen document | 금고 엔진(`kdbxweb` + Argon2). 잠금 해제된 DB를 메모리에 보유. 클립보드 지우기 | 있음 |
+| 팝업 | 잠금 해제, 현재 탭 계정, 검색, 상세, 추가·수정, 생성기, TOTP, 잠금 | 화면 표시분 |
+| 옵션 페이지 | 서버 연결, 로그인, 금고 선택, 보안·자동 입력·사이트 규칙·언어 설정 | 없음 |
+| 콘텐츠 스크립트(선택 권한) | 폼 감지, 인라인 아이콘, 입력 실행, 제출 감지, 저장 배너 | 입력할 한 항목 |
+
+- offscreen document는 `chrome.runtime` API만 쓸 수 있다. 저장소 접근은 서비스워커를 거친다
+- offscreen document가 닫혀 있으면(브라우저 재시작 등) 금고는 잠긴 상태다. "브라우저를 닫을 때까지 유지" 설정이 켜져 있으면 자격 증명 해시를 `chrome.storage.session`(메모리 전용, 신뢰 컨텍스트만 접근)에 두어 조용히 다시 연다
+
+#### 권한 — 2단계
+
+| 단계 | 권한 | 되는 것 |
+|---|---|---|
+| 1 (기본) | `storage`, `activeTab`, `scripting`, `alarms`, `idle`, `offscreen`, `identity`, `contextMenus`, `clipboardWrite` + HA 출처(선택 호스트 권한) | 툴바 버튼 → 현재 사이트 계정 → 입력. 팝업에서 저장("현재 페이지에서 가져오기"). 검색·복사·생성기·TOTP |
+| 2 (사용자가 켬) | 모든 사이트 호스트 권한, `webNavigation`, 선택적으로 `webRequest`+`webRequestAuthProvider` | 폼 자동 감지, 인라인 아이콘·메뉴, 저장·갱신 제안 배너, 배지 숫자, HTTP 인증, 패스키 |
+
+1단계만으로 R4·R5가 된다. 스토어 심사와 사용자 신뢰 양쪽에 유리하므로 2단계는 온보딩에서 설명하고 선택하게 한다.
+
+#### 입력 흐름 (1단계)
+
+1. 사용자가 툴바 버튼을 누른다 → `activeTab` 부여
+2. 팝업이 서비스워커에 "현재 탭 계정"을 요청한다. 서비스워커가 `chrome.tabs`로 탭 URL을 읽고(페이지가 준 값이 아니다) 금고 엔진에 매칭을 요청한다
+3. 사용자가 계정을 고른다 → `chrome.scripting.executeScript`로 입력 함수를 주입한다
+4. 입력 함수는 보이는 필드에만 값을 넣고 `input`/`change` 이벤트를 발생시킨다. 실행 직전에 프레임 출처를 다시 확인한다
+
+#### URL 매칭 — KeePassXC 규칙을 `packages/core/urlmatch`에 구현
+
+- 기준 도메인(공개 접미사 목록, `tldts`)이 같아야 한다. 사이트 호스트가 항목 호스트와 같거나 그 하위 도메인이면 일치
+- 항목 URL에 포트가 있으면 포트도 일치해야 한다. 스킴 일치 옵션(기본 켬)
+- 추가 URL은 와일드카드(`https://*.example.com`, `/*/path`)와 따옴표 정확 일치를 지원
+- 정렬 우선순위: 정확 일치 100 → 쿼리 제외 일치 90 → 상위 경로 85 → 호스트 일치 80(폼 URL은 70) → 하위 도메인 60(폼 50)
+- 옵션: 최적 일치만, `www.` 무시(그룹), 만료 항목 제외, 항목 숨김
+- 테스트는 `keepassxc/tests/TestBrowser.cpp`·`TestUrlTools.cpp`의 사례를 기준으로 새로 작성한다
+
+#### 2단계 기능 (M4)
+
+- 감지: `autocomplete` 속성, type·name·id·placeholder·label 키워드(언어별 사전: 아이디, 비밀번호, 이메일, 로그인 등), 2단계 로그인, SPA(`MutationObserver`), 열린 섀도 DOM, iframe
+- 인라인 UI: 닫힌 섀도 루트의 아이콘, 메뉴는 확장 출처 iframe(`web_accessible_resources`, `use_dynamic_url`). 페이지 DOM에는 최종 입력값만 들어간다
+- 클릭재킹 대응: 메뉴가 가려지거나 투명해졌는지 확인하고, 의심되면 팝업으로 유도한다. 다른 출처 iframe에 입력할 때는 그 출처를 보여주고 확인을 받는다
+- 저장 제안: 제출 감지 → 서비스워커 메모리(`storage.session`, 60초 만료) → 이동 후 배너(저장 / 갱신 / 이 사이트 안 함 / 닫기)
+- 단축키: 아이디+비밀번호 입력, 비밀번호만, TOTP, 생성기, 저장
+- 사이트 규칙: 저장 안 함, 입력 안 함, 사용자 지정 필드
+
+#### 그 밖의 보안 규칙
+
+- `externally_connectable`를 선언하지 않는다(웹페이지 → 확장 메시지 차단)
+- `chrome.storage.local`: 암호화된 금고 캐시, 설정, HA 토큰. 기본 접근 수준(신뢰 컨텍스트)을 유지한다
+- 저장된 URL이 https인데 현재 페이지가 http면 경고한다
+- 국제화 도메인은 혼합 문자일 때 퓨니코드로 보여준다
+- `chrome.idle`의 `locked` 상태, 유휴 시간, 브라우저 종료 시 잠근다. 클립보드는 기본 10초 뒤 지운다
+
+### 4.9 인증과 기기 연결
+
+**기본 — HA OAuth 인가 코드 흐름**
+- `client_id = https://<확장 ID>.chromiumapp.org/`, `redirect_uri = https://<확장 ID>.chromiumapp.org/cb` (HA는 리디렉션 URL이 client_id와 호스트·포트가 같으면 허용한다)
+- `chrome.identity.launchWebAuthFlow`로 HA 로그인 창을 띄우고, 받은 코드를 `/auth/token`에서 토큰으로 바꾼다. PKCE(S256)를 함께 보낸다
+- 액세스 토큰(30분)은 리프레시 토큰으로 갱신한다. REST는 `Authorization: Bearer`, WebSocket은 `auth` 메시지
+- 확장 ID가 바뀌지 않도록 개발 빌드 매니페스트에 고정 공개키(`key`)를 넣는다. 개인키(`.pem`)는 커밋하지 않는다
+
+**기기 레지스트리** — KeePassXC의 "브라우저 연결"에 해당
+- 로그인 후 `POST /devices`로 이름을 등록한다. 서버는 요청의 리프레시 토큰 ID와 묶어 기록한다
+- 패널의 "연결된 브라우저"에서 목록·마지막 접속·이름 변경·해지. 해지는 `hass.auth.async_remove_refresh_token`
+
+**대체 수단**
+- 장기 액세스 토큰 붙여넣기(HA 프로필에서 생성)
+- 위 둘이 모두 막히면: 패널이 페어링 코드를 보여주고, 통합이 승인한 사용자 명의로 토큰을 발급하는 흐름
+
+**서버 주소**: 내부 주소와 외부 주소를 여러 개 등록하고 순서대로 시도한다. 주소마다 선택 호스트 권한을 요청한다.
+
+> 참고 코드 주석에 따르면 코어 2026.10부터 로그인 흐름에 PKCE가, 2026.11부터 `verify_client_id`에 요청 출처 인자가 추가됐다. M0 스파이크 S4에서 실제 동작을 확인하고 필요하면 대체 수단을 기본으로 올린다.
+
+### 4.10 간편 잠금 해제 (WebAuthn PRF) — M5
+
+KeePassXC의 Quick Unlock(Windows Hello, Touch ID)에 해당한다. `ha-webauthn-mfa`의 등록·인증 절차와 `origins.py`의 출처 정규화를 참고한다.
+
+- 등록: 패스키 생성 시 `prf` 확장을 요청하고 지원 여부를 확인한다
+- 잠금 해제: `navigator.credentials.get()`의 PRF 출력(32바이트) → HKDF-SHA256(salt=`vault_id`, info=`haskp-quick-unlock-v1`) → AES-256-GCM 키 → 저장해 둔 "금고 열쇠 묶음"을 푼다
+- 묶음 내용: KDBX 복합 키 구성요소(비밀번호 해시, 키 파일 해시)와 `credentials_epoch`. 마스터 키가 바뀌면 묶음은 폐기된다
+- 저장 위치: 확장프로그램은 `chrome.storage.local`, 패널은 서버(`quick_unlock/*`, 불투명 블롭). 인증기 없이는 풀 수 없다
+- 서버는 인증 판단을 하지 않으므로 검증 로직과 `webauthn` 패키지가 필요 없다
+- **확장프로그램 먼저**. 패널에서는 PRF 출력이 HA 영역(셸)을 지나가므로 경고와 함께 선택 기능으로 제공한다
+- HA Companion 앱 웹뷰는 WebAuthn을 지원하지 않는다. 마스터 비밀번호로만 연다
+- 보조 수단: PIN 재잠금 해제(브라우저 세션 동안만, 묶음은 `storage.session`, 시도 5회 제한)
+
+### 4.11 다국어 (i18n)
+
+- **원본**: `locales/en.json`. 네임스페이스 키(`common.*`, `unlock.*`, `entry.*`, `generator.*`, `reports.*`, `settings.*`, `ext.popup.*`, `ext.options.*`, `ext.content.*`, `errors.*`)
+- **언어**: 한국어·영어(M1부터 완전 지원) → 일본어, 중국어 간체, 독일어, 프랑스어, 스페인어, 포르투갈어, 이탈리아어, 네덜란드어(M7). `ha_secure_space`와 같은 10개
+- **전환**: 패널은 "자동(HA 프로필 언어) / 직접 선택", 확장은 "자동(브라우저 언어) / 직접 선택". 새로고침 없이 즉시 적용
+- **런타임**: `packages/core/i18n` — `{name}` 치환, `Intl.PluralRules` 복수형, 키 단위 영어 대체, 대체 사슬(`pt-BR` → `pt` → `en`)
+- **확장프로그램**: `chrome.i18n`은 실행 중 언어를 바꿀 수 없다. 화면 문자열은 자체 런타임으로 그리고, `_locales/<lang>/messages.json`은 매니페스트 이름·설명용으로만 생성한다
+- **HA 백엔드 문자열**(설정 흐름·서비스·엔티티·수리 항목): `strings.json` + `translations/<lang>.json`. hassfest 스키마가 엄격하고 값에 URL을 쓸 수 없다
+- **형식**: 날짜·숫자는 `Intl.DateTimeFormat`·`Intl.RelativeTimeFormat`. CSS는 논리 속성(`margin-inline-start`)으로 써서 RTL 언어를 나중에 추가할 수 있게 한다
+- **검사**(CI): 언어 간 키 일치, `{name}` 자리표시자 일치, 빈 값 없음. 영어·한국어는 누락 시 실패, 나머지는 경고
+- 기계 번역으로 채운 언어는 README에 "커뮤니티 검수 환영"으로 표시한다
+
+---
+
+## 5. 파일 구조
+
+```
+ha-secure-keypass/
+├── PLAN.md · CLAUDE.md · README.md(한국어) · README.en.md · SECURITY.md · LICENSE
+├── hacs.json                       # zip_release, filename, homeassistant 최소 버전
+├── package.json                    # npm workspaces
+├── tsconfig.base.json · pyproject.toml · requirements_test.txt · Makefile
+├── compose.yaml · Caddyfile        # https://ha.test 개발 환경 (참고 프로젝트 방식)
+├── custom_components/ha_secure_keypass/
+│   ├── __init__.py · manifest.json · const.py · models.py
+│   ├── config_flow.py · index_store.py · blob_store.py · kdbx_header.py
+│   ├── http_views.py · websocket_api.py · panel.py
+│   ├── sensor.py · services.py · services.yaml · repairs.py · diagnostics.py
+│   ├── strings.json · icons.json · translations/<lang>.json
+│   ├── brand/                      # icon.png, logo.png …
+│   └── frontend/                   # 빌드 산출물 (깃 제외): shell.js, card.js, frame.html
+├── packages/
+│   ├── core/                       # 공용 TS
+│   │   └── src/{crypto,vault,urlmatch,search,generator,totp,health,hibp,io,passkeys,sync,i18n,settings}/
+│   ├── frame/                      # 보안 프레임 (Lit, 단일 HTML)
+│   ├── shell/                      # 패널 셸 + Lovelace 카드 (Lit)
+│   └── extension/                  # MV3
+│       ├── manifest.json · _locales/
+│       └── src/{background,offscreen,popup,options,content,inline,shared}/
+├── locales/<lang>.json             # UI 문자열 원본
+├── tests/                          # pytest (통합)
+├── e2e/                            # Playwright (확장 + 테스트 페이지)
+├── docs/                           # PARITY.md · ARCHITECTURE.md · PROTOCOL.md · I18N.md · spikes/
+├── scripts/                        # build, i18n-check, gen-locales, release, make-fixtures
+├── .github/workflows/              # hassfest · hacs · pytest · lint · js-test · build · release
+└── .gitignore                      # ha-webauthn-mfa/, keepassxc/, node_modules/, frontend/, *.pem
+```
+
+참고 사본 `ha-webauthn-mfa/`와 `keepassxc/`는 지금 위치에 둔 채 `.gitignore`에 넣는다. 저장소에 올리지 않는다.
+
+---
+
+## 6. 마일스톤
+
+각 마일스톤은 **수락 테스트를 통과해야** 끝난다. 끝날 때마다 `CLAUDE.md`의 "현재 상태"를 갱신한다.
+
+### M0 — 골격과 기술 검증
+
+설계의 가정을 코드로 확인한다. 결과는 `docs/spikes/S<n>.md`에 남긴다(통과/실패, 대체안).
+
+| 스파이크 | 확인할 것 | 실패 시 |
+|---|---|---|
+| S1 | `kdbxweb` + `hash-wasm` Argon2id로 KDBX4 생성·열기·저장. KeePassXC와 `keepassxc/share/demo.kdbx`로 상호 열기 | 다른 KDBX 라이브러리 검토 |
+| S2 | HA 커스텀 패널 안의 샌드박스 단일 파일 프레임: 보안 컨텍스트, WASM, `MessageChannel`, nonce CSP, 다운로드, 클립보드, 파일 선택 | CSP 완화 범위를 사용자와 협의 |
+| S3 | MV3 offscreen 금고 엔진: 서비스워커 종료 후 메모리 유지, 메시지 왕복 | 서비스워커 + `xmldom` 폴리필 |
+| S4 | 확장 → HA OAuth(`launchWebAuthFlow`), 토큰 갱신, WebSocket 인증 — HA 2026.11.x | 장기 토큰 → 페어링 흐름 |
+| S5 | 확장 → HA 통신: LAN HTTP와 HTTPS, 호스트 권한, 로컬 네트워크 접근 정책 | HTTPS 전용으로 제한 |
+| S6 | 두 클라이언트 동시 편집 후 `kdbxweb` 병합(추가·수정·삭제·히스토리) | 항목 단위 충돌 해결 UI |
+
+그 밖의 작업
+- `git init`, `.gitignore`, LICENSE, 모노레포·타입스크립트·Vite·Vitest·ruff·pytest 설정
+- CI: hassfest, HACS 액션, pytest, ruff, JS 테스트·빌드
+- `https://ha.test` 개발 환경(`compose.yaml`, `Caddyfile` — 참고 프로젝트 방식)
+- `keepassxreboot/keepassxc-browser`를 참고용으로 내려받을지 사용자에게 확인(로컬에 없다)
+- 임시 브랜드 아이콘
+
+**수락**: S1–S6 문서와 재현 코드, CI 통과, 빈 통합이 HA에 로드됨.
+
+### M1 — 서버와 패널 MVP (R1, R3, R6)
+
+- 통합: 설정 흐름, 인덱스·블롭 저장소, KDBX 헤더 검사, HTTP API, WS 명령, 패널 등록, 백업 링
+- 프레임: 금고 만들기, 잠금 해제, 항목 표(저장일·사이트명·주소·아이디·비밀번호 마스킹과 보기 버튼), 추가·수정·삭제, 복사, 잠금·자동 잠금
+- 셸: 통신, 테마·언어 전달, HTTPS 안내
+- 동기화 엔진(단일 클라이언트 경로), i18n 런타임, 한국어·영어, 언어 전환
+
+**수락**
+- 패널에서 만든 금고 파일을 KeePassXC로 열어 같은 항목이 보인다(반대도)
+- pytest: 소유권 격리(다른 사용자 403), `If-Match` 충돌 412, 크기 제한, KDBX 아닌 업로드 거부, 백업 생성·정리
+- 불변식 I1·I2·I9 테스트 통과
+- HTTP 접속 시 잠금 해제 화면이 나오지 않는다
+
+### M2 — 확장프로그램 MVP (R2, R4, R5)
+
+- 옵션: 서버 주소(여러 개), HA 로그인, 기기 이름, 금고 선택
+- 금고 엔진(offscreen), 잠금 해제·자동 잠금, 암호문 캐시, 동기화(충돌 병합 포함)
+- 팝업: 현재 탭 계정 → 입력, 검색, 상세·복사, 추가("현재 페이지에서 가져오기"), 기본 생성기, 잠금
+- URL 매칭 모듈, 배지·아이콘 상태(미연결 / 로그인 필요 / 잠김 / 준비됨)
+- 패널: 연결된 브라우저 목록·해지
+
+**수락**
+- e2e: 테스트 로그인 페이지에서 버튼 → 계정 선택 → 입력됨
+- e2e: 확장에서 저장한 항목이 패널에 나타나고, 패널에서 고친 값이 확장에 반영됨
+- e2e: 두 클라이언트 동시 수정 후 양쪽 변경이 모두 남는다
+- HA를 끈 상태에서 확장이 캐시로 잠금 해제·조회한다
+- 불변식 I3·I4·I5 테스트 통과, URL 매칭 단위 테스트
+
+### M3 — 데이터 관리 기능 (KeePassXC 대응 I)
+
+- 그룹(중첩)·태그·휴지통·복원·히스토리·복제·이동
+- 사용자 속성(보호 표시), 첨부파일(추가·저장·미리보기), 아이콘·파비콘, 만료·색상
+- 검색 문법 전체, 저장된 검색, 열 선택·정렬, 미리보기 창, 자리표시자·참조(`{REF:…}`)
+- 생성기 전체(비밀번호 문자 종류·제외·유사 문자, 패스프레이즈 EFF 단어 목록·구분자·대소문자)
+- TOTP 설정·표시·복사·QR
+- 금고 설정: 이름, 기본 사용자명, 휴지통, 히스토리 한도, KDF·암호, 마스터 키 변경, 키 파일
+- 백업 목록·복원
+- 가져오기: KDBX, CSV(열 매핑 + 크롬·엣지·파이어폭스 프리셋), Bitwarden JSON, 1Password 1PUX, Proton Pass
+- 내보내기: KDBX, CSV, XML, HTML(인쇄용)
+
+**수락**: 가져오기·내보내기 형식별 왕복 테스트, 검색·생성기·TOTP 단위 테스트(RFC 6238 벡터), KeePassXC로 만든 금고의 모든 필드가 보존된다.
+
+### M4 — 확장프로그램 고급 기능 (KeePassXC-Browser 대응)
+
+- 2단계 권한 온보딩, 폼 감지, 인라인 아이콘·메뉴, 저장·갱신 제안 배너
+- TOTP 입력, 페이지 내 생성기, 컨텍스트 메뉴, 단축키
+- 사용자 지정 로그인 필드, 사이트 규칙, 항목·그룹 브라우저 옵션, 추가 URL
+- HTTP 기본 인증, 항목 접근 확인(허용·거부 기억, 선택), 최적 일치만
+
+**수락**: 대표 로그인 유형 e2e(단일 폼, 2단계, SPA, iframe, 섀도 DOM), 클릭재킹 시나리오 테스트, 다른 출처 iframe 확인 절차.
+
+### M5 — 보안 강화와 간편 잠금 해제
+
+- WebAuthn PRF 간편 잠금 해제(확장 → 패널 선택 기능), PIN 재잠금 해제
+- 롤백 감지, 수리 항목, `lock_all` 서비스, 비상 키트
+- 보안 점검: 불변식 전체 테스트, 메시지 스키마 퍼징, 의존성 감사, `SECURITY.md`
+
+**수락**: 불변식 I1–I10 자동 테스트, 마스터 키 변경 시 간편 잠금 묶음 폐기 확인.
+
+### M6 — 리포트와 HA 연동
+
+- 리포트: 상태 점검(엔트로피·재사용·만료, KeePassXC 채점 규칙), HIBP(k-익명), 통계, 브라우저 통계
+- HA: 통계 센서(선택), 이벤트, 서비스, 진단, 만료 알림 예시 자동화
+- Lovelace 카드와 카드 편집기
+
+**수락**: 채점 규칙 단위 테스트, HIBP가 SHA-1 앞 5자만 보내는지 확인, 카드가 대시보드에서 동작.
+
+### M7 — 다국어·접근성·문서·배포 준비
+
+- 10개 언어, 번역 완전성 검사, 키보드 조작·ARIA·명암비
+- README(한국어 본문 + 영어), 설치·보안 모델·FAQ 문서, 화면 캡처
+- HACS 기본 저장소 등록 요건 점검, 브랜드 이미지, 확장 스토어 패키지·개인정보 처리방침 초안
+
+**수락**: hassfest·HACS 액션 통과, 릴리스 zip으로 깨끗한 HA에 설치 가능, 발행 전 점검(§7) 0건.
+
+### M8 — 패스키 저장소
+
+- 페이지의 `navigator.credentials.create/get` 가로채기(MAIN 월드), 동의 화면, 기본 동작으로 넘기기
+- ES256·EdDSA·RS256 키 생성과 서명, CBOR, `KPEX_PASSKEY_*` 저장, `.passkey` 가져오기·내보내기, 패스키 리포트
+
+**수락**: 공개 WebAuthn 데모 사이트에서 등록·로그인, KeePassXC가 만든 패스키 항목으로 로그인.
+
+### M9 — 여러 금고와 가족 공유
+
+- 사용자당 여러 금고, `AutoOpen` 연결 금고 자동 열기
+- 공유 금고: 구성원별 공개키(X25519)로 금고 키를 감싸 서버에 보관, 구성원 관리
+- 그룹을 별도 KDBX로 내보내기·가져오기(KeeShare 컨테이너 호환)
+
+**수락**: HA 사용자 A가 만든 공유 금고를 B가 자기 비밀번호만으로 연다. 구성원 제거 후 접근 불가.
+
+### M10 — 선택 모듈
+
+HA 로그인 패스키 내장(`webauthn_mfa`가 있으면 비활성 + 수리 항목) · 항목 유형(카드, 신원, 보안 메모, 와이파이)과 해당 자동 입력 · Firefox·Edge 포팅 · 파이썬 CLI
+
+---
+
+## 7. 무료·보안 가드
+
+**저장소에 넣지 않는 것** (`../MASTER_PLAN.md` 1순위 규칙)
+- 실제 HA 주소·사설 IP·도메인, 토큰, 비밀번호, 가족 실명, 이메일
+- 실제 금고 파일. 테스트 금고는 합성 데이터만(`example.com`, `user@example.com`, 테스트 전용 비밀번호)
+- 확장프로그램 서명 개인키(`.pem`), `.env`
+
+**발행 전 점검** — 0건이어야 한다. 검사 패턴(사설 IP, 개인 도메인, 실명, `Bearer `, `-----BEGIN` 개인키 등)은 저장소에 적지 않고 `../MASTER_PLAN.md`의 금지 목록에서 가져와 로컬에서 실행한다.
+
+**무료 원칙**
+- 유료 API·SaaS 금지. HIBP 비밀번호 범위 조회는 무료·무인증
+- GitHub Actions에서 유료 AI API 호출 금지
+- 크롬 웹 스토어 등록비는 사용자 결정 사항(부록 A-5). 기본은 GitHub 릴리스 zip 배포
+
+**공급망**
+- 의존성은 부록 C 허용 목록 안에서, 정확한 버전 고정, lockfile 커밋, CI는 `npm ci`
+- 설치 스크립트가 있는 패키지는 피한다. `npm audit`을 CI에 넣는다
+- 프런트·확장 코드는 번들에 모두 포함한다. 실행 중 외부에서 코드를 받지 않는다
+
+**라이선스**
+- KeePassXC 코드를 번역·포팅하면 GPL 조건을 따른다. 이 프로젝트를 GPL-3.0-or-later로 두는 이유다
+- KeePassXC 아이콘·번역 파일은 가져오지 않는다(개별 라이선스). 아이콘은 Material Design Icons를 쓴다
+- EFF 단어 목록(CC BY 3.0 US), `ha-webauthn-mfa`(MIT) 코드를 쓸 때 출처를 `NOTICE`에 적는다
+
+**후원 메타** — 기기 엔트리에 `MASTER_PLAN.md`의 값을 넣고 README에 후원 섹션을 둔다.
+
+**작업 방식**
+- 변경 전 현재 상태를 확인하고, §4.2 결정과 부록 A 항목은 사용자 승인 없이 바꾸지 않는다
+- 가독성 우선. 주석·식별자는 영어, 사용자에게 보이는 문자열은 번역 파일로
+- 커밋은 관례적 커밋(`feat:`, `fix(security):`, `docs:` …). 푸시·저장소 생성·릴리스는 사용자 승인 후
+
+---
+
+## 8. 참고 자산 — 어디를 보고 무엇을 가져오나
+
+### `ha-webauthn-mfa/` (MIT)
+
+| 파일 | 참고할 것 |
+|---|---|
+| `custom_components/webauthn_mfa/__init__.py` | 설정 엔트리 구성, 정적 경로 등록, `add_extra_js_url` |
+| `panel.py` | 사이드바 패널 등록, 캐시 무효화 |
+| `store.py` | `helpers.storage.Store` 사용법 |
+| `http_views.py` | `HomeAssistantView` 패턴, WebAuthn 등록·인증 절차(§4.10) |
+| `origins.py` | 출처 정규화(기본 포트 생략, 여러 출처) |
+| `frontend_translations.py` | 자체 프런트 번역 로더, 영어 위에 덮어쓰는 대체 방식 |
+| `config_flow.py` | 설정·옵션 흐름, 검증 오류 키 |
+| `tests/` | pytest 구성, `test_translations.py`의 키 일치 검사 |
+| `.github/workflows/`, `Makefile`, `scripts/release.py` | CI, 릴리스 자동화 |
+| `compose.yaml`, `Caddyfile` | `https://ha.test` HTTPS 개발 환경 |
+| `CONTRIBUTING.md` | 번역 폴더 두 개의 구분, hassfest의 URL 금지 규칙 |
+
+### `keepassxc/` (GPL)
+
+| 위치 | 참고할 것 |
+|---|---|
+| `docs/topics/*.adoc` | 기능 명세(사용자 관점) — 브라우저 연동, DB 작업, 생성기, 가져오기·내보내기, 패스키, 참조 |
+| `src/browser/BrowserService.cpp` | URL 매칭(`handleURL`, `sortPriority`), 접근 확인, 항목 준비 |
+| `src/browser/BrowserAction.cpp` | 브라우저 프로토콜 동작 목록 |
+| `src/browser/BrowserPasskeys.cpp`, `PasskeyUtils.cpp`, `BrowserCbor.cpp` | 패스키 구현 |
+| `src/core/PasswordGenerator.cpp`, `PassphraseGenerator.cpp` | 문자 종류, 생성 규칙 |
+| `src/core/PasswordHealth.cpp`, `DatabaseStats.cpp` | 상태 점검 채점, 통계 항목 |
+| `src/core/Totp.cpp`, `EntrySearcher.cpp`, `Entry.cpp`, `EntryAttributes.cpp` | TOTP, 검색 문법, 자리표시자, 속성 이름 |
+| `src/core/Config.cpp` | 설정 항목과 기본값 전체 |
+| `src/format/*` | CSV·HTML 내보내기, Bitwarden·1PUX·Proton 가져오기 |
+| `src/networking/HibpDownloader.cpp` | HIBP k-익명 조회 |
+| `tests/TestBrowser.cpp`, `TestUrlTools.cpp`, `TestPasswordGenerator.cpp`, `TestTotp.cpp`, `TestEntrySearcher.cpp`, `TestPasswordHealth.cpp`, `TestMerge.cpp`, `TestPasskeys.cpp` | 테스트 사례의 기준 |
+| `share/demo.kdbx`, `share/demo_readme.md` | 상호 운용 테스트용 금고 |
+| `share/wordlists/eff_large.wordlist` | 패스프레이즈 단어 목록 |
+
+KeePassXC-Browser 확장프로그램 소스(`keepassxreboot/keepassxc-browser`)는 로컬에 없다. 확장 UX를 맞추려면 M0에서 참고용으로 받는다.
+
+### 본인 자산
+
+| 위치 | 참고할 것 |
+|---|---|
+| `../MASTER_PLAN.md` | 공통 규칙, PLAN 템플릿 |
+| `../ha_secure_space/` | 패널 등록(`panel_custom`), WebSocket 명령 구성, 10개 언어 번역, README 한·영 구성, 브랜드 폴더, 워크플로 |
+| `../kr_*_kit/` | 후원 메타가 들어간 기기 엔트리 |
+| `../HA_커뮤니티_등재_가이드.md` | 커뮤니티 등재 절차 |
+
+---
+
+## 9. 수락 기준 (DoD)
+
+**v0.1** (M0–M2)
+- [ ] HACS 사용자 지정 저장소로 설치되고 설정 흐름으로 추가된다
+- [ ] 패널에서 금고를 만들고 항목을 추가하면 목록에 저장일·사이트명·주소·아이디·마스킹된 비밀번호가 보인다. 보기 버튼으로만 비밀번호가 드러난다
+- [ ] 확장프로그램에서 HA에 로그인하고 금고를 열어, 사이트에서 버튼 → 계정 선택 → 입력이 된다
+- [ ] 확장프로그램에서 저장한 계정이 HA에 암호문으로 저장되고 패널에 보인다
+- [ ] 서버의 금고 파일을 KeePassXC로 열 수 있다
+- [ ] 서버 저장소·로그·네트워크 캡처 어디에도 평문 비밀이 없다(자동 테스트)
+- [ ] 한국어·영어 전환이 패널과 확장에서 즉시 적용된다
+
+**v1.0** (M3–M7)
+- [ ] [docs/PARITY.md](docs/PARITY.md)의 M7 이하 항목이 모두 ✅ 또는 사유가 적힌 ❌
+- [ ] 불변식 I1–I10 자동 테스트 통과
+- [ ] 10개 언어, 번역 검사 통과
+- [ ] hassfest·HACS 액션·pytest·JS 테스트·e2e 통과
+- [ ] `SECURITY.md`에 위협 모델과 한계가 적혀 있다
+- [ ] §7 발행 전 점검 0건
+
+---
+
+## 10. 다음 세션 시작 프롬프트
+
+```
+ha-secure-keypass 프로젝트를 이어서 개발한다.
+
+1. CLAUDE.md, PLAN.md, docs/PARITY.md, ../MASTER_PLAN.md 를 읽는다.
+2. CLAUDE.md 의 "현재 상태"에서 진행 중인 마일스톤을 확인한다. 기록이 없으면 M0 부터다.
+3. PLAN.md §6 의 해당 마일스톤 작업을 순서대로 진행한다.
+   - M0 은 스파이크 S1→S6 순서. 각 결과를 docs/spikes/S<n>.md 에 남긴다.
+   - 스파이크가 실패하면 표의 "실패 시" 대체안을 적용하기 전에 나에게 알린다.
+4. PLAN.md §4.2 의 설계 결정과 §4.3 의 불변식 I1–I10 은 내 승인 없이 바꾸지 않는다.
+5. 의존성은 부록 C 허용 목록 안에서만 추가한다.
+6. 마일스톤의 수락 테스트를 통과하면 CLAUDE.md "현재 상태"를 갱신하고 결과를 보고한다.
+7. 커밋은 내가 요청할 때만, 푸시·저장소 생성·릴리스는 내 승인 후에 한다.
+```
+
+---
+
+## 부록 A. 결정 사항 (기본값으로 진행, 바꾸려면 알려주세요)
+
+| # | 결정 | 기본값 | 다른 선택 |
+|---|---|---|---|
+| A-1 | 암호화 모델 | 클라이언트 측 종단간 암호화 + KDBX4 | 서버가 복호화(자동화 연동은 쉬워지나 서버 유출 시 전부 노출) |
+| A-2 | 라이선스 | GPL-3.0-or-later | MIT(이 경우 KeePassXC 코드를 보고 옮기지 못하고 문서·동작만 참고) |
+| A-3 | HTTP 접속에서 패널 | 차단하고 HTTPS 안내 | 경고 후 허용(순수 JS 암호 대체 구현이 추가로 필요) |
+| A-4 | HA 로그인용 패스키 | `ha-webauthn-mfa`를 함께 설치해 사용 | 이 통합에 내장(M10) |
+| A-5 | 확장프로그램 배포 | GitHub 릴리스 zip(개발자 모드 로드) | 크롬 웹 스토어 등록(등록비 발생), Edge 애드온 |
+| A-6 | 이름 | 도메인 `ha_secure_keypass`, 표시 "HA Secure KeyPass" | — |
+| A-7 | 지원 언어 | 10개(`ha_secure_space`와 동일) | 추가·축소 |
+| A-8 | 최소 HA 버전 | 2026.6.0(잠정, M0에서 확정). 개발·검증은 2026.11.x | — |
+
+## 부록 B. 위험과 대응
+
+| 위험 | 가능성 | 대응 |
+|---|---|---|
+| `kdbxweb` 유지보수 중단·결함 | 중 | 버전 고정, `vault/` 뒤로 격리, KeePassXC 상호 운용 테스트를 CI에 |
+| HA 인증 흐름이 확장프로그램 리디렉션을 거부 | 중 | S4에서 조기 확인, 장기 토큰·페어링 대체 |
+| 샌드박스 프레임 제약(클립보드, 다운로드, CSP) | 중 | S2에서 조기 확인 |
+| MV3 정책 변화(offscreen, 로컬 네트워크 접근) | 중 | 엔진을 `VaultHost` 인터페이스 뒤에 두어 실행 위치 교체 가능 |
+| 큰 금고(첨부파일)로 업로드·SD 카드 부담 | 중 | 크기 제한·경고, 쓰기 빈도 제한, 백업 보존 정책 |
+| 사용자가 마스터 비밀번호 분실 | 높음 | 비상 키트, 생성 시 재확인, README 경고 |
+| 인라인 UI 클릭재킹 | 중 | 기본은 팝업 입력, 인라인은 선택 + 가림 감지 |
+| 범위 과다로 완성 지연 | 높음 | v0.1을 M2로 고정하고 먼저 실사용 |
+| 번역 품질 | 중 | 한·영 우선, 나머지는 검수 환영 표시 |
+
+## 부록 C. 의존성 허용 목록
+
+버전은 M0에서 그 시점 최신 안정판으로 고정한다.
+
+| 패키지 | 용도 | 라이선스 |
+|---|---|---|
+| `kdbxweb` 2.1.1 | KDBX 3/4 읽기·쓰기·병합 | MIT |
+| `hash-wasm` | Argon2(d/id), SHA, HMAC | MIT |
+| `@zxcvbn-ts/core` + 언어 팩 | 비밀번호 강도 | MIT |
+| `tldts` | 공개 접미사·기준 도메인 | MIT |
+| `lit` | UI | BSD-3-Clause |
+| `@mdi/js` | 아이콘 경로 | Apache-2.0 |
+| `fflate` | zip(1PUX 가져오기) | MIT |
+| `qrcode-generator` | TOTP QR | MIT |
+| 개발용: `typescript`, `vite`, `vite-plugin-singlefile`, `vitest`, `@playwright/test`, `eslint`, `prettier` | 빌드·테스트 | MIT/Apache-2.0 |
+| 파이썬 개발용: `pytest-homeassistant-custom-component`, `ruff` | 테스트·린트 | MIT 등 |
+
+직접 구현(소형, 테스트 포함): TOTP, CBOR 인코더, CSV 파서, i18n 런타임, 검색 파서.
+서버 런타임 의존성: 없음.

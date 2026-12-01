@@ -1,0 +1,13 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Set up HA Secure KeyPass",
+        "description": "HA Secure KeyPass stores encrypted password vaults (KDBX 4) in Home Assistant. Vaults are decrypted only in your browser; Home Assistant never sees your master password or secrets."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "HA Secure KeyPass is already set up. Only one instance is allowed."
+    }
+  }
+}

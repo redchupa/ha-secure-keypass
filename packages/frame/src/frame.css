@@ -1,0 +1,38 @@
+:root {
+  color-scheme: light dark;
+  font-family: system-ui, sans-serif;
+}
+
+body {
+  margin: 0;
+  padding: 16px;
+}
+
+table {
+  border-collapse: collapse;
+  width: 100%;
+}
+
+td,
+th {
+  border-bottom: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+  padding: 4px 8px;
+  text-align: start;
+  font-size: 14px;
+}
+
+.pass {
+  color: #1b873f;
+}
+
+.fail {
+  color: #c62828;
+}
+
+.info {
+  color: #6b6b6b;
+}
+
+button {
+  margin: 4px 8px 4px 0;
+}

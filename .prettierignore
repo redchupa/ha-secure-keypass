@@ -1,0 +1,16 @@
+# Reference copies (never formatted, never committed)
+ha-webauthn-mfa/
+keepassxc/
+keepassxc-browser/
+
+# Generated
+node_modules/
+dist/
+packages/extension/dist-*/
+packages/*/test/.out/
+spikes/haskp_spike/www/
+custom_components/ha_secure_keypass/frontend/
+package-lock.json
+
+# Prose is written by hand (tables with Korean text keep their own layout)
+*.md

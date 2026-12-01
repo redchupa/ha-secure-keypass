@@ -1,0 +1,4 @@
+ha.test:443 {
+	tls internal
+	reverse_proxy haskp_ha_dev:8123
+}

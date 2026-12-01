@@ -1,0 +1,28 @@
+# Development Home Assistant configuration. Copied to the dev config folder by
+# `make dev-init` (Docker) or `scripts/dev-ha-wsl.sh` (no Docker).
+# Synthetic dev instance only: never point this at a real installation.
+
+homeassistant:
+  name: HASKP Dev
+  unit_system: metric
+  time_zone: UTC
+
+# The frontend pulls in auth, onboarding, config, websocket_api, etc.
+frontend:
+api:
+config:
+
+# No `http:` block: since Home Assistant 2026.11 the HTTP settings live in the
+# UI (Settings > System > Network) and the YAML block is deprecated. A changed
+# HTTP config must be confirmed there within 5 minutes or HA reverts it and
+# restarts. For the Caddy setup (https://ha.test) enable "use X-Forwarded-For"
+# and add the Docker network (172.16.0.0/12) as a trusted proxy in that screen.
+
+logger:
+  default: info
+  logs:
+    custom_components.ha_secure_keypass: debug
+    custom_components.haskp_spike: debug
+
+# Dev-only spike helper (docs/spikes/S2.md). Requires `npm run build:spike`.
+haskp_spike:

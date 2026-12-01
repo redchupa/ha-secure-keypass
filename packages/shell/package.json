@@ -1,0 +1,15 @@
+{
+  "name": "@haskp/shell",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Home Assistant panel shell: talks to HA, hosts the sandboxed frame, holds no plaintext.",
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "scripts": {
+    "build": "vite build",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@haskp/core": "0.0.1"
+  }
+}

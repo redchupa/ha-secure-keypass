@@ -1,0 +1,13 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "HA Secure KeyPass 설정",
+        "description": "HA Secure KeyPass는 암호화된 비밀번호 금고(KDBX 4)를 Home Assistant에 보관합니다. 금고는 브라우저에서만 복호화되며, Home Assistant는 마스터 비밀번호나 비밀 값을 알지 못합니다."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "HA Secure KeyPass가 이미 설정되어 있습니다. 하나만 설정할 수 있습니다."
+    }
+  }
+}

@@ -1,0 +1,52 @@
+# Reference copies of third-party projects (read-only, never commit)
+/ha-webauthn-mfa/
+/keepassxc/
+/keepassxc-browser/
+/_reference/
+
+# Secrets and local environment
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+/certs/*
+!/certs/.gitkeep
+
+# Real vault files must never be committed. Synthetic test fixtures are allowed
+# only under the fixtures folders below.
+*.kdbx
+!/packages/core/test/fixtures/*.kdbx
+!/tests/fixtures/*.kdbx
+
+# Build output
+node_modules/
+dist/
+/packages/extension/dist-*/
+/custom_components/ha_secure_keypass/frontend/
+/spikes/haskp_spike/www/
+*.tsbuildinfo
+.vite/
+*.zip
+*.crx
+
+# Files written by spike tests (e.g. vaults to open manually in KeePassXC)
+/packages/*/test/.out/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Local Home Assistant dev instance
+/dev/ha-config/
+
+# Tooling
+.playwright-mcp/
+/e2e/test-results/
+/e2e/playwright-report/
+.DS_Store
+Thumbs.db

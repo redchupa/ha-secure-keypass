@@ -1,0 +1,104 @@
+# 개발 환경
+
+## 필요한 것
+
+- Node.js 22.12 이상(검증: 24.15), npm 11
+- Python 3.14(HA 테스트 하네스 요구). Windows에서는 **WSL2**에서 실행한다 — HA와 `pytest-homeassistant-custom-component`는 Windows를 직접 지원하지 않는다.
+- (선택) Docker: `https://ha.test` 구성용
+- 보안: `.npmrc`가 `ignore-scripts=true`라 의존성 설치 스크립트가 실행되지 않는다. 의존성은 `PLAN.md` 부록 C 안에서만, 정확한 버전으로.
+
+## 자주 쓰는 명령
+
+| 하는 일 | 명령 |
+|---|---|
+| JS 의존성 설치 | `npm ci` |
+| JS 린트(Prettier + TypeScript strict) | `npm run lint` |
+| JS 테스트(Vitest) | `npm test` |
+| 프런트 빌드(프레임·셸·확장) | `npm run build` |
+| 스파이크 서버 자산 빌드 | `npm run build:spike` |
+| Python 린트·테스트 | `ruff check custom_components tests scripts spikes` · `pytest tests` |
+| 임시 브랜드 아이콘 다시 만들기 | `python scripts/make_brand_icons.py` |
+
+Windows에서 Python 쪽은 WSL에서 실행한다. Ubuntu 24.04에는 Python 3.14가 없으므로 [uv](https://docs.astral.sh/uv/)로 만든다.
+
+```powershell
+wsl -d Ubuntu-24.04 -- bash -c "cd /mnt/c/<checkout> && uv venv --python 3.14 ~/.venvs/haskp-test && uv pip install --python ~/.venvs/haskp-test/bin/python -r requirements_test.txt -r requirements_lint.txt"
+```
+
+```powershell
+wsl -d Ubuntu-24.04 -- bash -c "cd /mnt/c/<checkout> && ~/.venvs/haskp-test/bin/ruff check custom_components tests scripts spikes && ~/.venvs/haskp-test/bin/pytest tests -q"
+```
+
+## 개발용 Home Assistant
+
+### A. Docker 없이 (리눅스·WSL2) — M0 검증에 쓴 방법
+
+Windows에서 받은 `node_modules`에는 Windows용 네이티브 바이너리만 있으므로, 빌드는 Windows에서 하고 HA만 WSL에서 띄운다.
+
+```powershell
+npm run build:spike
+```
+
+```powershell
+wsl -d Ubuntu-24.04 -- bash -c "cd /mnt/c/<checkout> && bash scripts/dev-ha-wsl.sh"
+```
+
+- `~/haskp-dev/`에 HA 2026.11.3 가상환경과 설정 폴더를 만들고, 통합과 스파이크 컴포넌트를 이 체크아웃에서 심볼릭 링크로 연결한다(`HASKP_HA_VERSION`으로 버전 변경).
+- Windows 브라우저에서 `http://localhost:8123`(WSL2가 localhost를 전달). localhost는 보안 컨텍스트라 패널 프레임이 동작한다.
+- 처음 한 번 온보딩(개발용 계정을 무작위 비밀번호로 만들고 `~/haskp-dev/dev-credentials.json`(권한 600)에 저장, 통합 추가까지):
+
+```powershell
+wsl -d Ubuntu-24.04 -- bash -c "cd /mnt/c/<checkout> && ~/haskp-dev/venv-2026.11.3/bin/python -I scripts/dev_onboard.py"
+```
+
+### B. Docker + Caddy (`https://ha.test`)
+
+1. hosts 파일에 `127.0.0.1 ha.test`
+2. `make dev-up` (또는 `npm run build:spike` → `make dev-init` → `docker compose up -d`)
+3. Caddy 로컬 CA의 **공개** 루트 인증서만 꺼내 신뢰 저장소에 넣는다(CA 개인키는 컨테이너 볼륨에 남는다).
+
+```powershell
+docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt certs/root.crt
+```
+
+```powershell
+Import-Certificate -FilePath certs\root.crt -CertStoreLocation Cert:\CurrentUser\Root
+```
+
+4. **HA 2026.11부터 HTTP 설정은 UI에서 한다.** 설정 › 시스템 › 네트워크에서 X-Forwarded-For 사용을 켜고 신뢰 프록시에 Docker 네트워크(`172.16.0.0/12`)를 넣은 뒤 **5분 안에 확인**한다. 확인하지 않으면 HA가 이전 설정으로 되돌리고 재시작한다. `configuration.yaml`의 `http:` 블록은 폐기 예정이라 예시 설정에서 뺐다.
+5. `https://ha.test` 접속.
+
+## 확장프로그램 로드
+
+```powershell
+npm run build -w @haskp/extension
+```
+
+크롬 `chrome://extensions` → 개발자 모드 → "압축해제된 확장 프로그램 로드" → `packages/extension/dist`. 개발 매니페스트의 고정 공개키 때문에 ID는 항상 `onfkapiodcjnciimcdbocncnjpalhgbb`이다. 브랜드 크롬은 `--load-extension` 플래그를 무시하므로 자동화(Playwright)는 Chrome for Testing을 쓴다.
+
+## 스파이크 다시 돌리기
+
+| 스파이크 | 명령 |
+|---|---|
+| S1 | `npm run spike:s1` |
+| S2 | `node scripts/spike-s2.mjs` (`HASKP_DEV_CREDS`, 선택 `HASKP_INSECURE_URL`, `HASKP_S2_UPLOAD`) |
+| S3 | `npm run spike:s3` |
+| S4 | `npx vitest run packages/extension/test` (`HASKP_DEV_CREDS`) |
+| S4+S5 | `node scripts/spike-s4-s5.mjs` (`HASKP_DEV_CREDS`, 선택 `HASKP_LAN_URL`) |
+| S6 | `npm run spike:s6` |
+
+PowerShell에서 WSL 경로는 `$env:HASKP_DEV_CREDS = '\\wsl.localhost\Ubuntu-24.04\home\<user>\haskp-dev\dev-credentials.json'`처럼 넘긴다(Git Bash는 UNC 경로를 바꿔 버린다).
+
+## hassfest 로컬 실행
+
+CI는 `home-assistant/actions/hassfest`를 쓴다. 로컬에서 같은 검사를 하려면(HA 2026.11부터 hassfest는 코어 저장소의 `packages/hassfest`로 분리):
+
+```powershell
+wsl -d Ubuntu-24.04 -- bash -c "git clone --depth 1 --filter=blob:none --sparse --branch 2026.11.3 https://github.com/home-assistant/core.git ~/src/ha-core && git -C ~/src/ha-core sparse-checkout set script packages/hassfest"
+```
+
+```powershell
+wsl -d Ubuntu-24.04 -- bash -c "cd ~/src/ha-core && PYTHONPATH=packages/hassfest ~/haskp-dev/venv-2026.11.3/bin/python -m script.hassfest --action validate --integration-path /mnt/c/<checkout>/custom_components/ha_secure_keypass"
+```
+
+가상환경에 `ruff`가 있어야 한다(`uv pip install ruff`).

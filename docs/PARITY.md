@@ -1,0 +1,279 @@
+# 기능 대응표 — KeePassXC · ha-webauthn-mfa → HA Secure KeyPass
+
+두 참고 프로젝트의 기능을 하나씩 대조해 처리 방법과 마일스톤을 정한 표다. 마일스톤 정의는 [PLAN.md §6](../PLAN.md)에 있다.
+
+| 표시 | 뜻 |
+|---|---|
+| ✅ | 같은 기능으로 구현 |
+| 🔁 | Home Assistant·브라우저 환경에 맞게 바꿔 구현 |
+| ⏳ | 선택 모듈로 미룸 (M10) |
+| ❌ | 구현하지 않음 — 사유 기재 |
+
+원본 위치는 `keepassxc/` 또는 `ha-webauthn-mfa/` 기준 경로다. 구현이 끝나면 이 표의 해당 줄에 테스트 파일 경로를 덧붙인다.
+
+---
+
+## A. 데이터베이스와 암호화
+
+| 기능 | 원본 위치 | 처리 | M | 비고 |
+|---|---|---|---|---|
+| KDBX 4 / 4.1 생성·열기·저장 | `src/format/Kdbx4*` | ✅ | M1 | `kdbxweb` |
+| KDBX 3.1 열기 | `src/format/Kdbx3*` | ✅ | M3 | 저장할 때 KDBX 4로 올린다(확인 후) |
+| KeePass 1 (`.kdb`) 가져오기 | `src/format/KeePass1Reader` | ⏳ | M10 | 드물다. KeePassXC에서 변환하도록 안내 |
+| 암호 AES-256, ChaCha20 | `src/crypto/SymmetricCipher` | ✅ | M1 | 새 금고 기본 ChaCha20 |
+| 암호 Twofish | 같음 | ❌ | — | `kdbxweb` 미지원. 변환 안내 |
+| KDF Argon2d / Argon2id | `src/crypto/kdf/Argon2Kdf` | ✅ | M1 | `hash-wasm` |
+| KDF AES-KDF | `src/crypto/kdf/AesKdf` | ✅ | M3 | 열기 지원. 새 금고는 Argon2id |
+| 복호화 시간 조절(벤치마크) | `src/gui/wizard/NewDatabaseWizardPageEncryption` | ✅ | M1 | "이 기기에서 약 1초" |
+| 마스터 비밀번호 | `src/keys/PasswordKey` | ✅ | M1 | 최소 강도 강제 |
+| 키 파일(생성 포함) | `src/keys/FileKey` | ✅ | M3 | 확장프로그램은 "이 기기에 기억" 선택 가능 |
+| YubiKey 챌린지-응답 | `src/keys/ChallengeResponseKey`, `drivers/` | 🔁 | M5 | 브라우저가 해당 USB 접근을 막는다. WebAuthn PRF 간편 잠금 해제로 대신한다 |
+| 새 데이터베이스 마법사 | `src/gui/wizard/NewDatabaseWizard*` | ✅ | M1 | 비상 키트 단계 추가 |
+| 이름·설명·기본 사용자명 | `src/gui/dbsettings/DatabaseSettingsWidgetGeneral` | ✅ | M3 | |
+| 공개 메타데이터(이름·아이콘·색) | 같음 | 🔁 | M1 | 서버 인덱스의 `label`·`color`·`icon` |
+| 휴지통 사용, 히스토리 최대 개수·크기 | 같음 | ✅ | M3 | |
+| 압축 | 같음 | ✅ | M3 | |
+| 자동 저장 지연 | 같음 | 🔁 | M2 | 변경을 묶어 한 번에 업로드 |
+| 마스터 키 변경 | `DatabaseSettingsWidgetDatabaseKey` | ✅ | M3 | `credentials_epoch` 증가, 간편 잠금 묶음 폐기 |
+| 암호화 설정 변경 | `DatabaseSettingsWidgetEncryption` | ✅ | M3 | |
+| 유지보수(쓰지 않는 아이콘 정리) | `DatabaseSettingsWidgetMaintenance` | ✅ | M6 | |
+| 원격 데이터베이스 동기화(명령 실행) | `src/gui/remote/` | 🔁 | M1 | Home Assistant가 동기화 서버 역할 |
+| 안전 저장(원자적 쓰기) | `Config::UseAtomicSaves` | 🔁 | M1 | 서버의 임시 파일 + 교체 |
+| 저장 전 백업 | `Config::BackupBeforeSave` | 🔁 | M1 | 서버 백업 링 |
+| 여러 데이터베이스 동시 열기 | `src/gui/DatabaseTabWidget` | ✅ | M9 | 금고 전환기 |
+| AutoOpen(연결 DB 자동 열기) | `docs/topics/DatabaseOperations.adoc` | 🔁 | M9 | URL `haskp://vault/<vault_id>` |
+| 데이터베이스 병합 | `src/core/Merger` | 🔁 | M2, M3 | 동기화 충돌 병합(M2). 다른 KDBX는 하위 그룹으로 가져오기(M3) |
+
+## B. 항목과 그룹
+
+| 기능 | 원본 위치 | 처리 | M | 비고 |
+|---|---|---|---|---|
+| 제목·사용자명·비밀번호·URL·메모 | `src/core/Entry` | ✅ | M1 | |
+| 태그 | `src/gui/tag/` | ✅ | M3 | |
+| 만료와 프리셋 | `src/gui/entry/EditEntryWidget` | ✅ | M3 | |
+| 기본 아이콘·사용자 아이콘 | `src/gui/EditWidgetIcons`, `DatabaseIcons` | 🔁 | M3 | KDBX 아이콘 번호는 보존하고 화면은 Material Design Icons로 대응 |
+| 파비콘 다운로드 | `src/gui/IconDownloader` | 🔁 | M3, M4 | 확장프로그램이 저장 시 탭의 파비콘을 금고에 넣는다. 프레임은 네트워크를 쓰지 않는다 |
+| 추가 속성(보호·표시) | `src/core/EntryAttributes` | ✅ | M3 | |
+| 첨부파일(추가·저장·미리보기) | `src/core/EntryAttachments`, `src/gui/entry/` | ✅ | M3 | 미리보기는 이미지·텍스트만 |
+| 전경색·배경색 | `EditEntryWidget` | ✅ | M3 | |
+| 속성 정보(UUID, 생성·수정·접근 시각) | `src/core/TimeInfo` | ✅ | M3 | |
+| 히스토리(보기·복원·삭제·전체 삭제) | `src/gui/entry/EntryHistoryModel` | ✅ | M3 | |
+| 복제(제목 접미사, 참조로 대체, 히스토리 복사) | `src/gui/CloneDialog` | ✅ | M3 | |
+| 휴지통·복원·비우기 | `src/core/Database`, `Group` | ✅ | M3 | |
+| 자리표시자(`{TITLE}`, `{URL:HOST}`, `{DT_*}` …) | `src/core/Entry`, `EntryPlaceholders` | ✅ | M3 | `{DB_DIR}`은 해당 없음 |
+| 항목 참조 `{REF:…}` | 같음 | ✅ | M3 | |
+| 텍스트 변환 `{T-CONV}`, `{T-REPLACE-RX}` | 같음 | ✅ | M3 | |
+| URL 스킴 `cmd://` | `docs/topics/DatabaseOperations.adoc` | ❌ | — | 브라우저에서 명령 실행 불가 |
+| URL 스킴 `kdbx://` | 같음 | 🔁 | M9 | `haskp://vault/<vault_id>` |
+| Auto-Type 설정(항목·그룹) | `src/core/AutoTypeAssociations` | ❌ | — | 데이터는 그대로 보존 |
+| 자주 쓰는 사용자명 자동완성 | `Config::AutocompleteSuggestions` | ✅ | M3 | |
+| 새 항목에 비밀번호 자동 생성 | `Config::AutoGeneratePasswordForNewEntries` | ✅ | M3 | |
+| 그룹 중첩, 이름·메모·아이콘·만료, 검색 포함 상속 | `src/core/Group`, `src/gui/group/` | ✅ | M3 | |
+| 그룹 브라우저 옵션(숨김, 자동 제출 건너뛰기, HTTP 인증 전용·제외, `www.` 무시, 키 제한) | `src/browser/BrowserService` | ✅ | M4 | 키 제한은 "특정 기기만"으로 대응 |
+| 리포트에서 제외 | `Entry::setExcludeFromReports` | ✅ | M6 | `KnownBad`, `QualityCheck` |
+
+## C. 검색과 보기
+
+| 기능 | 원본 위치 | 처리 | M | 비고 |
+|---|---|---|---|---|
+| 기본 검색(제목·사용자명·URL·태그·메모) | `src/core/EntrySearcher` | ✅ | M1 | |
+| 수식어 `-` `!` `+` `*` | 같음 | ✅ | M3 | |
+| 필드 지정 `t` `u` `p`/`pw` `url` `n` `attr` `attach` `g` `tag` | 같음 | ✅ | M3 | |
+| `is:expired`, `is:weak`, `has:totp`, `uuid:` | 같음 | ✅ | M3 | |
+| 와일드카드 `*` `?`, 논리합 `\|`, 따옴표 | 같음 | ✅ | M3 | |
+| 대소문자 구분, 현재 그룹 한정 | `src/gui/SearchWidget` | ✅ | M3 | |
+| 저장된 검색, 태그 패널 | `src/gui/tag/` | ✅ | M3 | |
+| 항목 표의 열(그룹, 제목, 사용자명, 비밀번호, URL, 메모, 만료, 생성, 수정, 접근, 첨부, 크기, TOTP, 강도, 색) | `src/gui/entry/EntryModel` | ✅ | M1, M3 | 요청 열(저장일·사이트명·주소·아이디·비밀번호)은 M1 |
+| 열 정렬·표시 선택 | `src/gui/entry/EntryView` | ✅ | M3 | |
+| 미리보기 창 | `src/gui/EntryPreviewWidget` | ✅ | M3 | |
+| 사용자명·비밀번호·메모 숨김 | `Config::GUI_Hide*`, `Security_HideNotes` | ✅ | M3 | 비밀번호 숨김은 M1부터 기본 |
+| 잠금 해제 시 만료(임박) 항목 표시 | `Config::GUI_ShowExpiredEntriesOnDatabaseUnlock` | ✅ | M3 | 기본 3일 전 |
+| 테마 | `src/gui/styles/` | 🔁 | M1 | Home Assistant 테마 색을 따른다 |
+| 컴팩트 모드 | `Config::GUI_CompactMode` | ✅ | M7 | |
+| 키보드 단축키 | `docs/topics/KeyboardShortcuts.adoc` | ✅ | M3, M7 | 프레임 안에서 동작 |
+| 더블클릭 복사 | `Config::Security_EnableCopyOnDoubleClick` | ✅ | M3 | 기본 꺼짐 |
+| 언어 선택 | `Config::GUI_Language` | ✅ | M1 | |
+| 사이트별 묶음 보기(1번·2번 계정) | — | 추가 | M1 | 사용자 요청 |
+
+## D. 생성기와 TOTP
+
+| 기능 | 원본 위치 | 처리 | M | 비고 |
+|---|---|---|---|---|
+| 길이, 대문자·소문자·숫자 | `src/core/PasswordGenerator` | ✅ | M2 | 기본 길이 20 |
+| 특수문자 세부 묶음(괄호, 구두점, 따옴표, 대시, 수학, 로고그램), 확장 ASCII | 같음 | ✅ | M3 | |
+| 추가 문자, 제외 문자, 비슷한 문자 제외, 모든 묶음에서 한 글자 이상 | 같음 | ✅ | M3 | |
+| 엔트로피·품질 표시 | `src/gui/PasswordGeneratorWidget` | ✅ | M3 | |
+| 패스프레이즈(단어 수, 구분자, 대소문자 4종, 단어 목록) | `src/core/PassphraseGenerator` | ✅ | M3 | EFF 목록 + 사용자 목록 |
+| 생성기 설정 기억 | `Config::PasswordGenerator_*` | ✅ | M3 | |
+| TOTP 설정(RFC 6238, Steam, 사용자 지정) | `src/core/Totp`, `src/gui/TotpSetupDialog` | ✅ | M3 | |
+| TOTP 표시·복사·남은 시간 | `src/gui/TotpDialog` | ✅ | M3 | |
+| TOTP QR 내보내기 | `src/gui/TotpExportSettingsDialog`, `src/qrcode/` | ✅ | M3 | |
+| 구형 TOTP 형식 읽기(`TOTP Seed`, `TimeOtp-*`) | `src/core/Totp` | ✅ | M3 | |
+| 브라우저에서 TOTP 입력 | `BrowserService::getCurrentTotp` | ✅ | M4 | |
+
+## E. 리포트
+
+| 기능 | 원본 위치 | 처리 | M | 비고 |
+|---|---|---|---|---|
+| 상태 점검(엔트로피·재사용·만료 채점) | `src/core/PasswordHealth`, `src/gui/reports/ReportsWidgetHealthcheck` | ✅ | M6 | 채점 규칙 동일 |
+| 유출 확인(HIBP 온라인) | `src/networking/HibpDownloader`, `ReportsWidgetHibp` | ✅ | M6 | SHA-1 앞 5자만 전송 |
+| 유출 확인(오프라인 파일) | `src/core/HibpOffline` | ⏳ | M10 | |
+| 통계 | `src/core/DatabaseStats`, `ReportsWidgetStatistics` | ✅ | M6 | |
+| 브라우저 통계 | `ReportsWidgetBrowserStatistics` | ✅ | M6 | |
+| 패스키 목록 | `ReportsWidgetPasskeys` | ✅ | M8 | |
+| 리포트에서 편집·제외 | `src/gui/reports/` | ✅ | M6 | |
+
+## F. 가져오기·내보내기·백업
+
+| 기능 | 원본 위치 | 처리 | M | 비고 |
+|---|---|---|---|---|
+| CSV 가져오기(열 매핑, 미리보기, 구분자·인코딩) | `src/format/CsvParser`, `src/gui/csvImport/` | ✅ | M3 | 크롬·엣지·파이어폭스 프리셋 추가 |
+| 1Password 1PUX | `src/format/OPUXReader` | ✅ | M3 | |
+| 1Password OPVault | `src/format/OpVaultReader*` | ⏳ | M10 | 구형 형식 |
+| Bitwarden JSON(암호화 내보내기 포함) | `src/format/BitwardenReader` | ✅ | M3 | |
+| Proton Pass JSON | `src/format/ProtonPassReader` | ✅ | M3 | |
+| KDBX 가져오기 | `src/gui/wizard/ImportWizard` | ✅ | M3 | 금고로 그대로 올리기 또는 하위 그룹으로 합치기 |
+| 원격 데이터베이스 가져오기 | `src/gui/remote/` | ❌ | — | 명령 실행이 필요 |
+| CSV 내보내기 | `src/format/CsvExporter` | ✅ | M3 | 열 구성 동일 |
+| XML 내보내기 | `src/format/KdbxXmlWriter` | ✅ | M3 | |
+| HTML 내보내기(인쇄용) | `src/format/HtmlExporter` | ✅ | M3 | |
+| 데이터베이스 백업 저장 | `DatabaseWidget` | ✅ | M3 | KDBX 내려받기 |
+| 설정 가져오기·내보내기 | `Config::importSettings` | ✅ | M7 | |
+
+## G. 브라우저 연동
+
+### G-1. 앱 쪽 기능 (KeePassXC 본체)
+
+| 기능 | 원본 위치 | 처리 | M | 비고 |
+|---|---|---|---|---|
+| 브라우저 연결과 연결 이름 | `BrowserAction` `associate`, `test-associate` | 🔁 | M2 | Home Assistant 로그인 + 기기 이름 등록 |
+| 모든 브라우저 연결 해제 | `DatabaseSettingsWidgetBrowser` | ✅ | M2 | 패널의 "연결된 브라우저" |
+| 계정 조회 | `get-logins` | 🔁 | M2 | 확장프로그램이 금고를 직접 열어 찾는다 |
+| 계정 저장·갱신 | `set-login` | ✅ | M2 | |
+| 비밀번호 생성 | `generate-password` | ✅ | M2 | |
+| 데이터베이스 잠금 | `lock-database` | ✅ | M2 | |
+| 잠긴 데이터베이스 잠금 해제 요청 | `Config::Browser_UnlockDatabase` | ✅ | M2 | 팝업 잠금 해제 화면 |
+| 그룹 조회·생성 | `get-database-groups`, `create-new-group` | ✅ | M2, M4 | 저장 그룹 선택 |
+| TOTP 조회 | `get-totp` | ✅ | M4 | |
+| 항목 삭제 | `delete-entry` | ✅ | M4 | |
+| 접근 확인(허용·거부, 기억) | `BrowserAccessControlDialog`, `BrowserEntryConfig` | ✅ | M4 | 선택 옵션 |
+| 기억한 사이트 설정 지우기 | `DatabaseSettingsWidgetBrowser` | ✅ | M4 | |
+| 최적 일치만 | `Config::Browser_BestMatchOnly` | ✅ | M4 | |
+| URL 스킴 일치 | `Config::Browser_MatchUrlScheme` | ✅ | M2 | 기본 켬 |
+| 만료된 계정 허용 | `Config::Browser_AllowExpiredCredentials` | ✅ | M4 | |
+| 항상 접근 허용·항상 갱신 허용 | `Config::Browser_AlwaysAllow*` | ✅ | M4 | |
+| HTTP 인증 | `Config::Browser_HttpAuthPermission` | ✅ | M4 | `webRequestAuthProvider` |
+| 모든 데이터베이스에서 검색 | `Config::Browser_SearchInAllDatabases` | ✅ | M9 | |
+| `KPH: ` 추가 필드 | `Config::Browser_SupportKphFields` | ✅ | M4 | |
+| 항목별 설정(추가 URL·와일드카드, 숨김, 자동 제출 건너뛰기, HTTP 인증 전용·제외) | `src/gui/entry/EntryURLModel`, `BrowserService` | ✅ | M4 | |
+| URL 매칭·정렬 규칙 | `BrowserService::handleURL`, `sortPriority` | ✅ | M2 | |
+| 전역 Auto-Type 요청 | `request-autotype` | ❌ | — | |
+| 네이티브 메시징 프록시·설치기 | `src/proxy/`, `NativeMessageInstaller` | ❌ | — | HTTPS API로 대신한다 |
+| 메시지 암호화(NaCl box) | `BrowserMessageBuilder` | 🔁 | M1 | TLS + 금고 자체의 종단간 암호화 |
+| 브라우저 종류 선택 | `BrowserShared` | 🔁 | M10 | 크롬 계열 우선, Firefox는 M10 |
+
+### G-2. 확장프로그램 쪽 기능 (KeePassXC-Browser)
+
+확장프로그램 소스는 로컬에 없다. 아래는 `docs/topics/BrowserIntegration.adoc` 기준이며, M0에서 소스를 받아 이 표를 보강한다.
+
+| 기능 | 처리 | M | 비고 |
+|---|---|---|---|
+| 아이콘 상태(미연결·미연동·잠김·준비됨)와 일치 개수 배지 | ✅ | M2 | |
+| 팝업에서 계정 선택·입력 | ✅ | M2 | |
+| 연결 다시 시도 | ✅ | M2 | |
+| 사용자명 필드 아이콘·드롭다운 | ✅ | M4 | 확장 출처 iframe |
+| 비밀번호 필드에서 생성기 열기 | ✅ | M4 | |
+| 저장·갱신 제안 | ✅ | M2, M4 | 수동(M2), 자동 제안(M4) |
+| 사용자 지정 로그인 필드 선택 | ✅ | M4 | |
+| 단축키·컨텍스트 메뉴 | ✅ | M4 | |
+| 페이지 로드 자동 입력, 자동 제출 | ✅ | M4 | 기본 꺼짐 |
+| 사이트별 설정 | ✅ | M4 | |
+| TOTP 필드 입력 | ✅ | M4 | |
+| 패스키 사용, 브라우저 기본 동작으로 넘기기 | ✅ | M8 | |
+| 설정 가져오기·내보내기 | ✅ | M7 | |
+
+## H. 패스키
+
+| 기능 | 원본 위치 | 처리 | M | 비고 |
+|---|---|---|---|---|
+| 패스키 등록(확인 화면) | `src/browser/BrowserPasskeys`, `BrowserPasskeysConfirmationDialog` | ✅ | M8 | |
+| 패스키로 로그인 | 같음 | ✅ | M8 | |
+| 사이트당 여러 패스키, 기존 패스키 갱신 | `docs/topics/Passkeys.adoc` | ✅ | M8 | |
+| 알고리즘 ES256·EdDSA·RS256 | `BrowserPasskeys` | ✅ | M8 | |
+| 저장 속성 `KPEX_PASSKEY_*` | `src/core/EntryAttributes` | ✅ | M8 | KeePassXC와 호환 |
+| `.passkey` 내보내기·가져오기 | `src/gui/passkeys/` | ✅ | M8 | |
+| localhost 허용 | `Config::Browser_AllowLocalhostWithPasskeys` | ✅ | M8 | |
+
+## I. 잠금과 보안 설정
+
+| 기능 | 원본 위치 | 처리 | M | 비고 |
+|---|---|---|---|---|
+| 클립보드 자동 지우기(10초) | `Config::Security_ClearClipboard*` | ✅ | M2 | 패널은 창에 포커스가 있을 때만 가능 |
+| 유휴 시 잠금(900초) | `Config::Security_LockDatabaseIdle*` | ✅ | M1 | |
+| 화면 잠금·사용자 전환 시 잠금 | `Config::Security_LockDatabaseScreenLock` | 🔁 | M2 | `chrome.idle`의 `locked` |
+| 최소화 시 잠금 | `Config::Security_LockDatabaseMinimize` | 🔁 | M1 | 탭이 숨겨진 뒤 일정 시간 |
+| 검색어 자동 지우기 | `Config::Security_ClearSearch*` | ✅ | M3 | |
+| 미리보기에서 비밀번호·TOTP 숨김 | `Config::Security_Hide*PreviewPanel` | ✅ | M3 | |
+| 휴지통 이동 확인 | `Config::Security_NoConfirmMoveEntryToRecycleBin` | ✅ | M3 | |
+| 빠른 잠금 해제(Windows Hello, Touch ID) | `src/quickunlock/` | 🔁 | M5 | WebAuthn PRF, PIN |
+| 데이터베이스 비밀번호 최소 품질 | `Config::Security_DatabasePasswordMinimumQuality` | ✅ | M1 | |
+| 화면 캡처 방지 | `docs/topics/UserInterface.adoc` | ❌ | — | 웹에서 불가. 창이 비활성일 때 가리는 옵션(M7) |
+| 아이콘 다운로드 대체 서비스 | `Config::Security_IconDownloadFallback` | ❌ | — | 외부 조회를 하지 않는다 |
+
+## J. 데스크톱 전용 기능
+
+| 기능 | 원본 위치 | 처리 | 비고 |
+|---|---|---|---|
+| Auto-Type(전역 단축키, 시퀀스, 창 연결) | `src/autotype/` | ❌ | 확장프로그램 자동 입력이 대신한다 |
+| SSH Agent | `src/sshagent/` | ❌ | `KeeAgent.settings` 첨부는 보존 |
+| Secret Service | `src/fdosecrets/` | ❌ | |
+| 트레이, 시작 시 실행, 창 최소화 동작 | `Config::GUI_*` | ❌ | |
+| 업데이트 확인 | `src/networking/UpdateChecker` | 🔁 | HACS·스토어가 담당. 통합과 확장의 버전 호환 확인(M2) |
+| 명령줄 옵션·환경 변수 | `docs/topics/UserInterface.adoc` | ❌ | |
+| 관리자 정책 | `docs/topics/AdminOptions.adoc` | ⏳ | `chrome.storage.managed` (M10) |
+
+## K. KeeShare
+
+| 기능 | 원본 위치 | 처리 | M | 비고 |
+|---|---|---|---|---|
+| 그룹 공유(가져오기·내보내기·동기화) | `src/keeshare/` | 🔁 | M9 | Home Assistant 사용자 간 공유 금고 |
+| 공유 컨테이너(비밀번호 있는 KDBX) | `ShareExport`, `ShareImport` | ✅ | M9 | 그룹을 별도 KDBX로 내보내기·가져오기 |
+| 서명 인증서 | `KeeShareSettings` | ❌ | — | 원본에서도 폐기 예정 |
+
+## L. 명령줄 도구
+
+| 기능 | 원본 위치 | 처리 | M | 비고 |
+|---|---|---|---|---|
+| `add` `edit` `rm` `mv` `mkdir` `rmdir` `ls` `show` `search` `clip` `db-create` `db-edit` `db-info` `export` `import` `merge` `attachment-*` `open` `close` | `src/cli/` | ⏳ | M10 | 파이썬 CLI(HTTP API로 받아 로컬에서 복호화) |
+| `generate` `diceware` | `src/cli/Generate`, `Diceware` | ✅ | M3 | 생성기 화면 |
+| `estimate` | `src/cli/Estimate` | ✅ | M3 | 생성기의 강도 추정 |
+| `analyze` | `src/cli/Analyze` | ✅ | M6 | 유출 확인 리포트 |
+
+## M. ha-webauthn-mfa
+
+| 기능 | 원본 위치 | 처리 | M | 비고 |
+|---|---|---|---|---|
+| 패스키로 Home Assistant 로그인 | `__init__.py`, `provider.py` | ⏳ | M10 | 기본은 그 통합을 함께 설치. 내장하면 `webauthn_mfa`가 있을 때 비활성 |
+| 패스키 등록·이름·삭제 패널 | `www/webauthn-panel.js`, `http_views.py` | 🔁 | M5 | 금고 간편 잠금 해제용 패스키 관리 화면 |
+| WebAuthn 등록·인증 절차 | `http_views.py` | 🔁 | M5 | PRF 확장으로 금고 키 묶음을 푼다. 서버 검증 불필요 |
+| 출처 정규화 | `origins.py` | ✅ | M5 | |
+| 여러 출처(Related Origin Requests), `/.well-known/webauthn` | `origins.py`, `http_views.py` | ⏳ | M10 | 로그인 모듈에만 필요 |
+| "로그인 유지" 호환 | `www/webauthn-login.js` | ⏳ | M10 | |
+| 사용자별 독립 관리 | `store.py` | ✅ | M1 | 금고·기기·설정 모두 사용자별 |
+| 설정 흐름·옵션 흐름 | `config_flow.py` | ✅ | M1 | |
+| YAML 설정 가져오기 | `__init__.py` | ❌ | — | 신규 통합이라 불필요 |
+| 다국어 프런트(패널·로그인 화면) | `frontend_translations.py`, `www/translations/` | ✅ | M1, M7 | |
+| HTTPS 개발 환경 | `compose.yaml`, `Caddyfile` | ✅ | M0 | `compose.yaml`, `Caddyfile`, Docker 없는 `scripts/dev-ha-wsl.sh`, `docs/DEVELOPMENT.md` |
+| CI·릴리스 자동화 | `.github/workflows/`, `scripts/release.py` | ✅ | M0, M7 | M0: `.github/workflows/{validate,hacs,python,js}.yml`. 릴리스는 M7 |
+
+## N. 참고 프로젝트에 없지만 넣는 것
+
+| 기능 | M | 이유 |
+|---|---|---|
+| 비상 키트(인쇄용) | M5 | 마스터 비밀번호 분실 대비 |
+| Home Assistant 센서·이벤트·서비스·수리 항목 | M6 | Home Assistant다운 연동 |
+| Lovelace 카드 | M6 | 대시보드 요청 |
+| 만료 임박 알림 예시 자동화 | M6 | |
+| 오프라인 캐시(HA가 꺼져도 조회) | M2 | 가정용 서버의 가용성 보완 |
+| 서버 백업 링과 복원 화면 | M1, M3 | |
+| 항목 유형(카드·신원·보안 메모·와이파이) | M10 | 1Password와 비슷한 사용성 |

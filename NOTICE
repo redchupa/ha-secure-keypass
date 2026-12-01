@@ -1,0 +1,20 @@
+HA Secure KeyPass
+Copyright (C) 2026 HA Secure KeyPass contributors
+Licensed under the GNU General Public License v3.0 or later (see LICENSE).
+
+This project builds on the following works:
+
+- kdbxweb (MIT) — KDBX 3/4 reading, writing and merging.
+  https://github.com/keeweb/kdbxweb
+- hash-wasm (MIT) — Argon2 implementation in WebAssembly.
+  https://github.com/Daninet/hash-wasm
+- ha-webauthn-mfa (MIT) — the https://ha.test development setup
+  (compose.yaml, Caddyfile) and the CI workflow layout follow its approach.
+  https://github.com/anrolosia/ha-webauthn-mfa
+- KeePassXC (GPL-3.0-or-later) — feature specification and behaviour used as
+  the reference for compatibility. Code ported from KeePassXC in later
+  milestones is marked at the place where it is used.
+  https://github.com/keepassxreboot/keepassxc
+- Argon2 reference test vector from the phc-winner-argon2 test suite
+  (CC0 / Apache-2.0), used in tests only.
+  https://github.com/P-H-C/phc-winner-argon2

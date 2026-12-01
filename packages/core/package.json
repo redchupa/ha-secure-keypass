@@ -1,0 +1,21 @@
+{
+  "name": "@haskp/core",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Shared vault, sync and utility code for the panel frame and the extension.",
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./vault": "./src/vault/index.ts",
+    "./sync": "./src/sync/index.ts",
+    "./frame-protocol": "./src/frame-protocol.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "hash-wasm": "4.13.0",
+    "kdbxweb": "2.1.1"
+  }
+}

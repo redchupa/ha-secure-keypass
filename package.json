@@ -1,0 +1,40 @@
+{
+  "name": "ha-secure-keypass",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Self-hosted, end-to-end encrypted password vault for Home Assistant (KDBX 4).",
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "build": "npm run build --workspaces --if-present",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "lint": "npm run format:check && npm run typecheck",
+    "spike:s1": "vitest run packages/core/test/s1-kdbx.test.ts",
+    "spike:s6": "vitest run packages/core/test/s6-merge.test.ts",
+    "spike:s3": "npm run build -w @haskp/extension && node scripts/spike-s3.mjs",
+    "build:spike": "npm run build -w @haskp/frame && npm run build -w @haskp/shell && node scripts/build-spike.mjs",
+    "spike:s2": "node scripts/spike-s2.mjs",
+    "spike:s4s5": "node scripts/spike-s4-s5.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1",
+    "prettier": "3.10.1",
+    "typescript": "7.0.2",
+    "vite": "8.4.0",
+    "vite-plugin-singlefile": "2.3.4",
+    "vitest": "5.1.2"
+  },
+  "overrides": {
+    "@xmldom/xmldom": "0.8.15"
+  }
+}

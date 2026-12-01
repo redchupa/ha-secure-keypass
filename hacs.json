@@ -1,0 +1,7 @@
+{
+  "name": "HA Secure KeyPass",
+  "render_readme": true,
+  "zip_release": true,
+  "filename": "ha_secure_keypass.zip",
+  "homeassistant": "2026.6.0"
+}
