@@ -9,8 +9,8 @@ help:
 	@echo "make install      Python test/lint deps (Python 3.14) + npm ci"
 	@echo "make lint         ruff + prettier + TypeScript"
 	@echo "make test         pytest + vitest"
-	@echo "make build        frontend bundles (frame, shell, extension)"
-	@echo "make spikes       build spike assets and run S3 (needs Chromium from Playwright)"
+	@echo "make build        frontend bundles (frame, shell, extension) into frontend/"
+	@echo "make e2e          panel e2e in Chromium (Playwright, after make build)"
 	@echo "make dev-init     create dev/ha-config from the example (Docker setup)"
 	@echo "make dev-up       docker compose up -d (https://ha.test)"
 	@echo "make dev-wsl      run a dev Home Assistant without Docker (Linux/WSL2)"
@@ -23,14 +23,14 @@ install:
 
 .PHONY: lint
 lint:
-	ruff check custom_components tests scripts spikes
-	ruff format --check custom_components tests scripts spikes
+	ruff check custom_components tests scripts
+	ruff format --check custom_components tests scripts
 	npm run lint
 
 .PHONY: format
 format:
-	ruff format custom_components tests scripts spikes
-	ruff check --fix custom_components tests scripts spikes
+	ruff format custom_components tests scripts
+	ruff check --fix custom_components tests scripts
 	npm run format
 
 .PHONY: test
@@ -42,10 +42,9 @@ test:
 build:
 	npm run build
 
-.PHONY: spikes
-spikes:
-	npm run build:spike
-	npm run spike:s3
+.PHONY: e2e
+e2e:
+	npm run e2e
 
 .PHONY: dev-init
 dev-init:
@@ -59,14 +58,14 @@ dev-init:
 
 .PHONY: dev-up
 dev-up: dev-init
-	npm run build:spike
+	npm run build
 	docker compose up -d
 
-# On Windows + WSL, run `npm run build:spike` on Windows first (node_modules
-# holds Windows binaries) and use `bash scripts/dev-ha-wsl.sh` directly.
+# On Windows + WSL, run `npm run build` on Windows first (node_modules holds
+# Windows binaries) and use `bash scripts/dev-ha-wsl.sh` directly.
 .PHONY: dev-wsl
 dev-wsl:
-	npm run build:spike
+	npm run build
 	bash scripts/dev-ha-wsl.sh
 
 .PHONY: test-docker

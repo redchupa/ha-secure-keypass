@@ -5,7 +5,7 @@
 | # | 주제 | 결과 | 남은 사용자 확인 |
 |---|---|---|---|
 | [S1](S1.md) | kdbxweb + hash-wasm Argon2id, KDBX 4, demo.kdbx | 통과(양방향, CI 포함) | 없음(선택: KeePassXC GUI로 열어 보기) |
-| [S2](S2.md) | HA 패널 안 샌드박스 단일 파일 프레임 | 통과(29/29) | 실제 크롬에서 다운로드·클립보드·인쇄, 가능하면 HTTPS |
+| [S2](S2.md) | HA 패널 안 샌드박스 단일 파일 프레임 | 통과(29/29). M1에서 실제 패널로 대체 | 실제 크롬에서 다운로드·인쇄, 가능하면 HTTPS |
 | [S3](S3.md) | MV3 offscreen 금고 엔진 | 통과 | 실제 크롬에서 워커 유휴 종료 후 상태 유지 |
 | [S4](S4.md) | 확장 → HA OAuth, 갱신, WebSocket | 통과 | 실제 크롬 + 사용자 HA(MFA 포함) 로그인 |
 | [S5](S5.md) | LAN HTTP/HTTPS, 호스트 권한 | 통과(HTTP) | HTTPS 주소와 LAN 주소로 S4 절차 |
@@ -15,11 +15,11 @@
 
 CI(GitHub Actions, https://github.com/redchupa/ha-secure-keypass/actions): 첫 푸시에서 hassfest · HACS Action · Python(ruff, pytest) · JavaScript(감사, 린트, 테스트, 빌드, KeePassXC 상호 운용) 모두 통과.
 
-## 사용자 결정이 필요한 것
+## 결정 (2026-12-01, 사용자가 결정을 위임)
 
-1. **최소 HA 버전(부록 A-8)**: 확장이 항상 PKCE를 보내므로 2026.10.0 이상을 제안한다(S4). 지금 `hacs.json`은 계획대로 2026.6.0.
-2. **의존성 허용 목록 밖 패키지(부록 C)**: `@types/chrome`, `@types/node`(타입 정의만, 런타임 코드 없음), `typescript-eslint`(ESLint로 TS를 검사하려면 필요). 승인 전까지 `chrome`을 느슨한 전역 타입으로 두고, 린트는 `tsc --strict` + Prettier로 대신한다.
-3. **S6 충돌 처리 방식**: 항목 단위 last-writer-wins + 히스토리 보존 + "Sync conflicts" 그룹 + 알림(S6 결론 3)으로 대체안("항목 단위 충돌 해결 UI")을 갈음해도 되는지.
+1. **최소 HA 버전(부록 A-8)**: **2026.10.0**. 확장이 항상 PKCE를 보내고(S4), 단위 테스트 하네스가 2026.10.4를 고정한다. `hacs.json`에 반영.
+2. **의존성 허용 목록(부록 C)**: `@types/chrome`·`@types/node`는 승인(타입 정의만). `typescript-eslint`는 채택하지 않는다 — 8.74가 TypeScript `<6.1`만 지원해 TS 7과 맞지 않는다. 같은 위험은 `tsc` 엄격 옵션과 소스 검사 테스트(I5·I9)로 막는다.
+3. **S6 충돌 처리(부록 A-9)**: 항목 단위 last-writer-wins + 히스토리 보존 + "Sync conflicts" 그룹 + 알림으로 확정. 대체안 UI는 만들지 않는다.
 
 ## 함께 발견한 것
 

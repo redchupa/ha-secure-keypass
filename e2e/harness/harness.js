@@ -1,0 +1,206 @@
+/**
+ * Stand-in for the Home Assistant frontend: a fake `hass` object backed by an
+ * in-page copy of the integration API, hosting the real panel shell
+ * (shell.js) which in turn hosts the real sandboxed frame.
+ *
+ * Exposes `window.__fake` so tests can inspect uploads and inject vaults.
+ */
+const API = '/api/ha_secure_keypass';
+const SIGNATURE = 0x9aa2d903;
+
+const vaults = new Map();
+const listeners = new Set();
+const uploads = [];
+const wsCalls = [];
+let prefs = {
+  language: 'auto',
+  auto_lock_minutes: 15,
+  lock_on_hidden_minutes: 5,
+  clipboard_clear_seconds: 10,
+};
+let nextId = 1;
+let language = 'en';
+let offline = false;
+
+function record(meta) {
+  return {
+    ...meta,
+    owner_user_id: 'test-user',
+    sha256: '',
+    color: null,
+    icon: null,
+    updated_by: { client: 'panel', device_id: null },
+    credentials_epoch: 0,
+    members: [],
+  };
+}
+
+function json(body, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+function isKdbx(buffer) {
+  return buffer.byteLength >= 12 && new DataView(buffer).getUint32(0, true) === SIGNATURE;
+}
+
+function addVault(label, data) {
+  const now = new Date().toISOString();
+  const vault_id = (nextId++).toString(16).padStart(32, '0');
+  const meta = {
+    vault_id,
+    label,
+    revision: 1,
+    size: data.byteLength,
+    created_at: now,
+    updated_at: now,
+    kdbx: {
+      version: '4.0',
+      cipher: 'chacha20',
+      kdf: 'argon2id',
+      kdf_memory: 67108864,
+      kdf_iterations: 3,
+      kdf_parallelism: 2,
+    },
+  };
+  vaults.set(vault_id, { meta, data: data.slice(0) });
+  emit({ event: 'vault_updated', vault_id, revision: 1, client: 'panel' });
+  return meta;
+}
+
+function emit(event) {
+  for (const listener of listeners) listener(event);
+}
+
+function header(init, name) {
+  const headers = new Headers(init?.headers ?? {});
+  return headers.get(name);
+}
+
+async function fetchWithAuth(path, init = {}) {
+  if (offline) throw new TypeError('Failed to fetch');
+  const method = (init.method ?? 'GET').toUpperCase();
+  const blob = path.match(/^\/api\/ha_secure_keypass\/vaults\/([0-9a-f]{32})\/blob$/);
+  if (method === 'POST' && path === `${API}/vaults`) {
+    const body = init.body;
+    uploads.push(body.slice(0));
+    if (!isKdbx(body)) return json({ code: 'invalid_kdbx' }, 400);
+    const label = decodeURIComponent(header(init, 'X-HASKP-Label') ?? '');
+    return json(record(addVault(label, body)), 201);
+  }
+  if (blob) {
+    const stored = vaults.get(blob[1]);
+    if (!stored) return json({ code: 'not_found' }, 404);
+    if (method === 'GET') {
+      return new Response(stored.data.slice(0), {
+        status: 200,
+        headers: {
+          ETag: `"${stored.meta.revision}"`,
+          'X-HASKP-Revision': String(stored.meta.revision),
+        },
+      });
+    }
+    if (method === 'PUT') {
+      const body = init.body;
+      uploads.push(body.slice(0));
+      const ifMatch = Number(String(header(init, 'If-Match') ?? '').replaceAll('"', ''));
+      if (ifMatch !== stored.meta.revision) {
+        return json({ code: 'revision_conflict', current_revision: stored.meta.revision }, 412);
+      }
+      if (!isKdbx(body)) return json({ code: 'invalid_kdbx' }, 400);
+      stored.data = body.slice(0);
+      stored.meta = {
+        ...stored.meta,
+        revision: stored.meta.revision + 1,
+        size: body.byteLength,
+        updated_at: new Date().toISOString(),
+      };
+      emit({
+        event: 'vault_updated',
+        vault_id: stored.meta.vault_id,
+        revision: stored.meta.revision,
+      });
+      return json(record(stored.meta));
+    }
+  }
+  return json({ code: 'not_found' }, 404);
+}
+
+async function callWS(message) {
+  wsCalls.push(structuredClone(message));
+  if (offline) throw { code: 'not_connected', message: 'offline' };
+  switch (message.type) {
+    case 'ha_secure_keypass/vaults/list':
+      return { vaults: [...vaults.values()].map((vault) => record(vault.meta)) };
+    case 'ha_secure_keypass/prefs/get':
+      return { prefs };
+    case 'ha_secure_keypass/prefs/set':
+      prefs = { ...prefs, ...message.prefs };
+      emit({ event: 'prefs_updated', prefs });
+      return { prefs };
+    case 'ha_secure_keypass/lock_all':
+      emit({ event: 'lock_requested' });
+      return {};
+    default:
+      throw { code: 'unknown_command', message: message.type };
+  }
+}
+
+function makeHass() {
+  return {
+    language,
+    locale: { language },
+    themes: { darkMode: false },
+    connection: {
+      async subscribeMessage(callback) {
+        listeners.add(callback);
+        return async () => listeners.delete(callback);
+      },
+    },
+    callWS,
+    fetchWithAuth,
+  };
+}
+
+let panel;
+
+async function startPanel() {
+  await import('/shell.js');
+  panel = document.createElement('ha-secure-keypass-panel');
+  panel.panel = { config: { frame_url: '/ha_secure_keypass/frame.html' } };
+  panel.hass = makeHass();
+  document.body.append(panel);
+}
+
+function toBase64(buffer) {
+  let text = '';
+  for (const byte of new Uint8Array(buffer)) text += String.fromCharCode(byte);
+  return btoa(text);
+}
+
+function fromBase64(text) {
+  const bytes = Uint8Array.from(atob(text), (char) => char.charCodeAt(0));
+  return bytes.buffer;
+}
+
+window.__fake = {
+  startPanel,
+  vaultIds: () => [...vaults.keys()],
+  revisions: () => [...vaults.values()].map((vault) => vault.meta.revision),
+  exportVault: (id) => toBase64(vaults.get(id).data),
+  importVault: (label, base64) => addVault(label, fromBase64(base64)).vault_id,
+  uploads: () => uploads.map(toBase64),
+  wsCalls: () => wsCalls,
+  setLanguage(next) {
+    language = next;
+    panel.hass = makeHass();
+  },
+  setOffline(value) {
+    offline = value;
+  },
+  lockAll: () => emit({ event: 'lock_requested' }),
+};
+
+if (!new URLSearchParams(location.search).has('manual')) void startPanel();

@@ -1,0 +1,230 @@
+/**
+ * Root element: picks the screen, shows notices and toasts, tracks activity
+ * and visibility for auto-lock, and keeps the UI language in sync.
+ */
+import { css, html, LitElement, nothing } from 'lit';
+import { mdiAlertOutline, mdiClose } from '@mdi/js';
+import type { Translator } from '@haskp/core/i18n';
+import type { FrameController, FrameState, Toast } from '../controller';
+import { baseStyles, icon } from './shared';
+import './create-view';
+import './unlock-view';
+import './vault-view';
+
+export class FrameApp extends LitElement {
+  static override properties = {
+    state: { state: true },
+    toast: { state: true },
+  };
+
+  declare state: FrameState;
+  declare toast: Toast | null;
+  controller!: FrameController;
+  translator!: Translator;
+  #unsubscribe: (() => void)[] = [];
+  #toastTimer: ReturnType<typeof setTimeout> | undefined;
+  readonly #activity = () => this.controller.touch();
+  readonly #visibility = () => this.controller.setHidden(document.hidden);
+
+  constructor() {
+    super();
+    this.toast = null;
+  }
+
+  static override styles = [
+    baseStyles,
+    css`
+      :host {
+        display: block;
+        min-height: 100vh;
+        background: var(--bg);
+      }
+      .notices {
+        max-width: 1280px;
+        margin: 8px auto 0;
+        padding: 0 16px;
+        display: grid;
+        gap: 8px;
+      }
+      .notice {
+        display: flex;
+        gap: 8px;
+        align-items: flex-start;
+        padding: 10px 12px;
+        border-radius: 8px;
+        background: color-mix(in srgb, var(--primary) 10%, var(--card));
+      }
+      .notice[data-tone='warning'] {
+        background: color-mix(in srgb, var(--warning) 15%, var(--card));
+      }
+      .notice[data-tone='error'] {
+        background: color-mix(in srgb, var(--error) 12%, var(--card));
+      }
+      .notice p {
+        margin: 0;
+        flex: 1;
+      }
+      .toast {
+        position: fixed;
+        inset-inline: 0;
+        bottom: 24px;
+        margin: 0 auto;
+        width: fit-content;
+        max-width: calc(100vw - 32px);
+        background: #323232;
+        color: #ffffff;
+        padding: 10px 16px;
+        border-radius: 8px;
+        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+      }
+    `,
+  ];
+
+  override connectedCallback(): void {
+    super.connectedCallback();
+    this.state = this.controller.state;
+    this.#unsubscribe = [
+      this.controller.subscribe(() => {
+        this.state = this.controller.state;
+        this.translator.setLanguage(this.controller.language);
+      }),
+      this.controller.onToast((toast) => this.#showToast(toast)),
+      this.translator.onChange(() => {
+        document.documentElement.lang = this.translator.language;
+        this.requestUpdate();
+      }),
+    ];
+    this.translator.setLanguage(this.controller.language);
+    document.documentElement.lang = this.translator.language;
+    window.addEventListener('pointerdown', this.#activity, { capture: true, passive: true });
+    window.addEventListener('keydown', this.#activity, { capture: true, passive: true });
+    document.addEventListener('visibilitychange', this.#visibility);
+  }
+
+  override disconnectedCallback(): void {
+    super.disconnectedCallback();
+    this.#unsubscribe.forEach((unsubscribe) => unsubscribe());
+    window.removeEventListener('pointerdown', this.#activity, { capture: true });
+    window.removeEventListener('keydown', this.#activity, { capture: true });
+    document.removeEventListener('visibilitychange', this.#visibility);
+  }
+
+  #showToast(toast: Toast): void {
+    this.toast = toast;
+    clearTimeout(this.#toastTimer);
+    this.#toastTimer = setTimeout(() => (this.toast = null), 4000);
+  }
+
+  readonly #t = (key: string, params?: Record<string, string | number>) =>
+    this.translator.t(key, params);
+
+  #screen() {
+    const { state, controller } = this;
+    const t = this.#t;
+    switch (state.screen) {
+      case 'create':
+        return html`<haskp-create
+          .controller=${controller}
+          .state=${state}
+          .t=${t}
+        ></haskp-create>`;
+      case 'unlock':
+        return html`<haskp-unlock
+          .controller=${controller}
+          .state=${state}
+          .t=${t}
+        ></haskp-unlock>`;
+      case 'unlocked':
+        return html`<haskp-vault
+          .controller=${controller}
+          .state=${state}
+          .t=${t}
+          .language=${this.translator.language}
+        ></haskp-vault>`;
+    }
+  }
+
+  #notices() {
+    const t = this.#t;
+    const { state } = this;
+    const rolledBack = state.screen === 'unlocked' ? state.rolledBack : null;
+    if (state.notices.length === 0 && !rolledBack) return nothing;
+    return html`<div class="notices" role="status">
+      ${
+        rolledBack
+          ? html`<div class="notice" data-tone="warning">
+              ${icon(mdiAlertOutline)}
+              <p>${t('sync.rolled_back', { server: rolledBack.server, seen: rolledBack.seen })}</p>
+              <button type="button" @click=${() => void this.controller.useServer()}>
+                ${t('sync.use_server')}
+              </button>
+              <button type="button" class="primary" @click=${() => void this.controller.keepMine()}>
+                ${t('sync.keep_mine')}
+              </button>
+            </div>`
+          : nothing
+      }
+      ${state.notices.map(
+        (notice) =>
+          html`<div class="notice" data-tone=${notice.tone}>
+            ${icon(mdiAlertOutline)}
+            <p>${t(notice.key, notice.params)}</p>
+            <button
+              type="button"
+              class="icon-button"
+              aria-label=${t('common.close')}
+              title=${t('common.close')}
+              @click=${() => this.controller.dismissNotice(notice.key)}
+            >
+              ${icon(mdiClose)}
+            </button>
+          </div>`,
+      )}
+    </div>`;
+  }
+
+  #unsavedDialog() {
+    const t = this.#t;
+    if (!this.state.unsavedPrompt) return nothing;
+    return html`<dialog id="unsaved-dialog" @cancel=${() => this.controller.cancelLock()}>
+      <h2>${t('sync.unsaved_title')}</h2>
+      <p>${t('sync.unsaved_body')}</p>
+      <div class="actions">
+        <button type="button" @click=${() => this.controller.cancelLock()}>
+          ${t('sync.keep_editing')}
+        </button>
+        <button type="button" class="outlined" @click=${() => void this.controller.downloadCopy()}>
+          ${t('sync.download_copy')}
+        </button>
+        <button
+          type="button"
+          class="primary danger"
+          @click=${() => this.controller.discardAndLock()}
+        >
+          ${t('sync.lock_anyway')}
+        </button>
+      </div>
+    </dialog>`;
+  }
+
+  override updated(): void {
+    const dialog = this.renderRoot.querySelector<HTMLDialogElement>('#unsaved-dialog');
+    if (dialog && !dialog.open) dialog.showModal();
+  }
+
+  override render() {
+    const t = this.#t;
+    return html`
+      ${this.#notices()} ${this.#screen()} ${this.#unsavedDialog()}
+      ${
+        this.toast
+          ? html`<div class="toast" role="status" aria-live="polite">
+              ${t(this.toast.key, this.toast.params)}
+            </div>`
+          : nothing
+      }
+    `;
+  }
+}
+
+customElements.define('haskp-app', FrameApp);

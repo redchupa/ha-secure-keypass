@@ -2,8 +2,9 @@
 
 ## Status
 
-HA Secure KeyPass is in early development (milestone M0: skeleton and
-technical spikes). **Do not store real secrets in it yet.**
+HA Secure KeyPass is in early development (milestone M1: integration and
+sidebar panel; the browser extension and the security review come later).
+**Do not store real secrets in it yet.**
 
 ## Design in one paragraph
 

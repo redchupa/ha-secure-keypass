@@ -9,5 +9,30 @@
     "abort": {
       "single_instance_allowed": "HA Secure KeyPass가 이미 설정되어 있습니다. 하나만 설정할 수 있습니다."
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "HA Secure KeyPass 옵션",
+        "description": "크기 제한과 백업은 모든 사용자에게 적용됩니다. 금고 내용은 암호화된 채로 있으며, 이 설정은 비밀 값에 닿지 않습니다.",
+        "data": {
+          "max_vault_mb": "금고 최대 크기",
+          "backup_keep_recent": "보관할 최근 백업 수",
+          "backup_keep_days": "날짜별 백업 보관 기간(일)",
+          "show_in_sidebar": "사이드바에 표시",
+          "sidebar_title": "사이드바 제목"
+        },
+        "data_description": {
+          "max_vault_mb": "이보다 큰 업로드는 거부합니다. 첨부파일이 있으면 금고가 커집니다.",
+          "backup_keep_recent": "가장 최근 백업은 항상 보관합니다.",
+          "backup_keep_days": "그 밖에 하루에 하나씩 가장 최근 백업을 이 기간 동안 보관합니다. 0이면 끕니다.",
+          "show_in_sidebar": "끄더라도 패널 주소로는 들어갈 수 있습니다.",
+          "sidebar_title": "사이드바에 보이는 이름입니다."
+        }
+      }
+    },
+    "error": {
+      "invalid_title": "1~50자의 제목을 입력하세요."
+    }
   }
 }

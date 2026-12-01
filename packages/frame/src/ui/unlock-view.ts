@@ -1,0 +1,190 @@
+/** "Unlock vault": vault choice, master password, kept-changes notices. */
+import { css, html, LitElement, nothing } from 'lit';
+import { mdiEye, mdiEyeOff, mdiShieldKeyOutline } from '@mdi/js';
+import type { FrameController, FrameState } from '../controller';
+import { baseStyles, icon, onEnter, type T } from './shared';
+
+export class UnlockView extends LitElement {
+  static override properties = {
+    controller: { attribute: false },
+    state: { attribute: false },
+    t: { attribute: false },
+    show: { state: true },
+  };
+
+  declare controller: FrameController;
+  declare state: FrameState;
+  declare t: T;
+  declare show: boolean;
+
+  constructor() {
+    super();
+    this.show = false;
+  }
+
+  static override styles = [
+    baseStyles,
+    css`
+      :host {
+        display: block;
+        max-width: 440px;
+        margin: 48px auto;
+        padding: 0 16px;
+      }
+      .badge {
+        display: flex;
+        justify-content: center;
+        color: var(--primary);
+        margin-bottom: 8px;
+      }
+      .badge .icon {
+        width: 48px;
+        height: 48px;
+      }
+      h1 {
+        text-align: center;
+      }
+      .notice {
+        border-inline-start: 4px solid var(--primary);
+        padding: 8px 12px;
+        margin: 12px 0;
+        background: color-mix(in srgb, var(--primary) 8%, transparent);
+        border-radius: 4px;
+      }
+      .notice.warning {
+        border-color: var(--warning);
+        background: color-mix(in srgb, var(--warning) 10%, transparent);
+      }
+      .vault-name {
+        font-weight: 500;
+        color: var(--text);
+      }
+    `,
+  ];
+
+  override firstUpdated(): void {
+    // Only when the frame already has focus (e.g. right after "Lock");
+    // otherwise browsers block focusing a cross-origin frame.
+    if (document.hasFocus()) this.renderRoot.querySelector<HTMLInputElement>('#password')?.focus();
+  }
+
+  readonly #submit = (): void => {
+    if (this.state.busy) return;
+    const input = this.renderRoot.querySelector<HTMLInputElement>('#password');
+    const vaultId = this.state.selectedVaultId;
+    if (!input || !vaultId) return;
+    const password = input.value;
+    void this.controller.unlock(vaultId, password).then((ok) => {
+      if (ok) input.value = '';
+      else input.select();
+    });
+  };
+
+  #discardPending(vaultId: string): void {
+    if (window.confirm(this.t('unlock.discard_pending_confirm'))) {
+      this.controller.discardPending(vaultId);
+    }
+  }
+
+  override render() {
+    const { t, state } = this;
+    const selected = state.vaults.find((vault) => vault.vault_id === state.selectedVaultId);
+    const pending = selected
+      ? state.pending.find((item) => item.vault_id === selected.vault_id)
+      : undefined;
+    const unreadable = selected ? state.unreadablePending.includes(selected.vault_id) : false;
+    const busy = state.busy === 'unlocking';
+    return html`
+      <form class="card" @keydown=${onEnter(this.#submit)}>
+        <div class="badge">${icon(mdiShieldKeyOutline)}</div>
+        <h1>${t('unlock.title')}</h1>
+
+        ${
+          state.vaults.length > 1
+            ? html`<label class="field">
+                ${t('unlock.vault_label')}
+                <select
+                  id="vault"
+                  @change=${(e: Event) =>
+                    this.controller.selectVault((e.target as HTMLSelectElement).value)}
+                >
+                  ${state.vaults.map(
+                    (vault) =>
+                      html`<option
+                        value=${vault.vault_id}
+                        ?selected=${vault.vault_id === state.selectedVaultId}
+                      >
+                        ${vault.label}
+                      </option>`,
+                  )}
+                </select>
+              </label>`
+            : html`<p class="hint">
+                ${t('unlock.vault_label')}:
+                <span class="vault-name">${selected?.label ?? ''}</span>
+              </p>`
+        }
+
+        <label class="field">
+          ${t('unlock.password_label')}
+          <span class="row">
+            <input
+              id="password"
+              type=${this.show ? 'text' : 'password'}
+              autocomplete="current-password"
+              data-lpignore="true"
+              data-1p-ignore
+              required
+            />
+            <button
+              type="button"
+              class="icon-button"
+              aria-label=${this.show ? t('entry.hide_password') : t('entry.show_password')}
+              title=${this.show ? t('entry.hide_password') : t('entry.show_password')}
+              @click=${() => (this.show = !this.show)}
+            >
+              ${icon(this.show ? mdiEyeOff : mdiEye)}
+            </button>
+          </span>
+        </label>
+
+        ${pending && !unreadable ? html`<p class="notice">${t('unlock.pending_notice')}</p>` : nothing}
+        ${
+          unreadable && selected
+            ? html`<div class="notice warning">
+                <p>${t('unlock.pending_unreadable')}</p>
+                <div class="actions">
+                  <button
+                    type="button"
+                    class="danger"
+                    @click=${() => this.#discardPending(selected.vault_id)}
+                  >
+                    ${t('unlock.discard_pending')}
+                  </button>
+                  <button
+                    type="button"
+                    class="outlined"
+                    @click=${() => this.controller.downloadPending(selected.vault_id)}
+                  >
+                    ${t('unlock.download_pending')}
+                  </button>
+                </div>
+              </div>`
+            : nothing
+        }
+        ${state.error ? html`<p class="error" role="alert">${t(state.error)}</p>` : nothing}
+
+        <div class="actions">
+          <button type="button" @click=${() => this.controller.showCreate()}>
+            ${t('create.another')}
+          </button>
+          <button class="primary" type="button" ?disabled=${busy} @click=${this.#submit}>
+            ${busy ? t('unlock.unlocking') : t('unlock.submit')}
+          </button>
+        </div>
+      </form>
+    `;
+  }
+}
+
+customElements.define('haskp-unlock', UnlockView);

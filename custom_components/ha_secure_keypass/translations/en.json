@@ -9,5 +9,30 @@
     "abort": {
       "single_instance_allowed": "HA Secure KeyPass is already set up. Only one instance is allowed."
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "HA Secure KeyPass options",
+        "description": "Limits and backups apply to every user. Vault contents stay encrypted; these settings never touch your secrets.",
+        "data": {
+          "max_vault_mb": "Maximum vault size",
+          "backup_keep_recent": "Recent backups to keep",
+          "backup_keep_days": "Daily backups to keep (days)",
+          "show_in_sidebar": "Show in sidebar",
+          "sidebar_title": "Sidebar title"
+        },
+        "data_description": {
+          "max_vault_mb": "Uploads larger than this are rejected. Attachments make vaults grow.",
+          "backup_keep_recent": "The newest backups are always kept.",
+          "backup_keep_days": "In addition, the newest backup of each day is kept for this many days. 0 turns this off.",
+          "show_in_sidebar": "When off, the panel is still reachable at its address.",
+          "sidebar_title": "Name shown in the sidebar."
+        }
+      }
+    },
+    "error": {
+      "invalid_title": "Enter a title of 1 to 50 characters."
+    }
   }
 }

@@ -14,9 +14,10 @@
 | JS 의존성 설치 | `npm ci` |
 | JS 린트(Prettier + TypeScript strict) | `npm run lint` |
 | JS 테스트(Vitest) | `npm test` |
-| 프런트 빌드(프레임·셸·확장) | `npm run build` |
-| 스파이크 서버 자산 빌드 | `npm run build:spike` |
-| Python 린트·테스트 | `ruff check custom_components tests scripts spikes` · `pytest tests` |
+| 프런트 빌드(프레임·셸·확장) → `custom_components/ha_secure_keypass/frontend/` | `npm run build` |
+| 패널 e2e(Chromium, 가짜 HA API) | `npm run e2e` (빌드 후. 처음 한 번 `npx playwright install chromium`) |
+| Python 테스트용 KDBX 픽스처 다시 만들기 | `npm run fixtures` |
+| Python 린트·테스트 | `ruff check custom_components tests scripts` · `pytest tests` |
 | 임시 브랜드 아이콘 다시 만들기 | `python scripts/make_brand_icons.py` |
 
 Windows에서 Python 쪽은 WSL에서 실행한다. Ubuntu 24.04에는 Python 3.14가 없으므로 [uv](https://docs.astral.sh/uv/)로 만든다.
@@ -26,7 +27,7 @@ wsl -d Ubuntu-24.04 -- bash -c "cd /mnt/c/<checkout> && uv venv --python 3.14 ~/
 ```
 
 ```powershell
-wsl -d Ubuntu-24.04 -- bash -c "cd /mnt/c/<checkout> && ~/.venvs/haskp-test/bin/ruff check custom_components tests scripts spikes && ~/.venvs/haskp-test/bin/pytest tests -q"
+wsl -d Ubuntu-24.04 -- bash -c "cd /mnt/c/<checkout> && ~/.venvs/haskp-test/bin/ruff check custom_components tests scripts && ~/.venvs/haskp-test/bin/pytest tests -q"
 ```
 
 ## 개발용 Home Assistant
@@ -36,14 +37,14 @@ wsl -d Ubuntu-24.04 -- bash -c "cd /mnt/c/<checkout> && ~/.venvs/haskp-test/bin/
 Windows에서 받은 `node_modules`에는 Windows용 네이티브 바이너리만 있으므로, 빌드는 Windows에서 하고 HA만 WSL에서 띄운다.
 
 ```powershell
-npm run build:spike
+npm run build
 ```
 
 ```powershell
 wsl -d Ubuntu-24.04 -- bash -c "cd /mnt/c/<checkout> && bash scripts/dev-ha-wsl.sh"
 ```
 
-- `~/haskp-dev/`에 HA 2026.11.3 가상환경과 설정 폴더를 만들고, 통합과 스파이크 컴포넌트를 이 체크아웃에서 심볼릭 링크로 연결한다(`HASKP_HA_VERSION`으로 버전 변경).
+- `~/haskp-dev/`에 HA 2026.11.3 가상환경과 설정 폴더를 만들고, 통합을 이 체크아웃에서 심볼릭 링크로 연결한다(`HASKP_HA_VERSION`으로 버전 변경). 프레임 HTML은 설정 항목을 불러올 때 읽으므로, 다시 빌드한 뒤에는 HA를 재시작한다.
 - Windows 브라우저에서 `http://localhost:8123`(WSL2가 localhost를 전달). localhost는 보안 컨텍스트라 패널 프레임이 동작한다.
 - 처음 한 번 온보딩(개발용 계정을 무작위 비밀번호로 만들고 `~/haskp-dev/dev-credentials.json`(권한 600)에 저장, 통합 추가까지):
 
@@ -54,7 +55,7 @@ wsl -d Ubuntu-24.04 -- bash -c "cd /mnt/c/<checkout> && ~/haskp-dev/venv-2026.11
 ### B. Docker + Caddy (`https://ha.test`)
 
 1. hosts 파일에 `127.0.0.1 ha.test`
-2. `make dev-up` (또는 `npm run build:spike` → `make dev-init` → `docker compose up -d`)
+2. `make dev-up` (또는 `npm run build` → `make dev-init` → `docker compose up -d`)
 3. Caddy 로컬 CA의 **공개** 루트 인증서만 꺼내 신뢰 저장소에 넣는다(CA 개인키는 컨테이너 볼륨에 남는다).
 
 ```powershell
@@ -67,6 +68,17 @@ Import-Certificate -FilePath certs\root.crt -CertStoreLocation Cert:\CurrentUser
 
 4. **HA 2026.11부터 HTTP 설정은 UI에서 한다.** 설정 › 시스템 › 네트워크에서 X-Forwarded-For 사용을 켜고 신뢰 프록시에 Docker 네트워크(`172.16.0.0/12`)를 넣은 뒤 **5분 안에 확인**한다. 확인하지 않으면 HA가 이전 설정으로 되돌리고 재시작한다. `configuration.yaml`의 `http:` 블록은 폐기 예정이라 예시 설정에서 뺐다.
 5. `https://ha.test` 접속.
+
+## 실제 HA에서 패널 확인 (M1)
+
+개발용 HA를 띄운 뒤(위 A) Windows에서 실행한다. 패널 로드 → 금고 만들기 또는 잠금 해제 → 계정 추가 → 표(가림·보기 버튼) → 디스크의 KDBX를 마스터 비밀번호로 열어 확인(평문 없음) → 잠금·해제 → HTTP 주소에서 HTTPS 안내까지 확인하고 결과를 JSON으로 낸다.
+
+```powershell
+$env:HASKP_DEV_CREDS = '\\wsl.localhost\Ubuntu-24.04\home\<user>\haskp-dev\dev-credentials.json'; $env:HASKP_DEV_CONFIG = '\\wsl.localhost\Ubuntu-24.04\home\<user>\haskp-dev\config'; node scripts/verify-dev-ha.mjs
+```
+
+- HTTP 확인은 `haskp-insecure.test`를 127.0.0.1로 돌리는 브라우저 옵션을 쓴다(localhost가 아니라 보안 컨텍스트가 아니다).
+- 새 브라우저 프로필로 처음 로그인하면 HA가 서비스 워커를 넘겨받으며 페이지를 한 번 새로 고친다(HA 기본 화면도 같다). 스크립트는 이를 기다린 뒤 진행한다.
 
 ## 확장프로그램 로드
 
@@ -81,7 +93,7 @@ npm run build -w @haskp/extension
 | 스파이크 | 명령 |
 |---|---|
 | S1 | `npm run spike:s1` |
-| S2 | `node scripts/spike-s2.mjs` (`HASKP_DEV_CREDS`, 선택 `HASKP_INSECURE_URL`, `HASKP_S2_UPLOAD`) |
+| S2 | M1에서 실제 패널로 대체: `npm run e2e`, `node scripts/verify-dev-ha.mjs`. 원래 하네스는 커밋 `a2034c4` |
 | S3 | `npm run spike:s3` |
 | S4 | `npx vitest run packages/extension/test` (`HASKP_DEV_CREDS`) |
 | S4+S5 | `node scripts/spike-s4-s5.mjs` (`HASKP_DEV_CREDS`, 선택 `HASKP_LAN_URL`) |

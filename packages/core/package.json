@@ -9,12 +9,17 @@
     ".": "./src/index.ts",
     "./vault": "./src/vault/index.ts",
     "./sync": "./src/sync/index.ts",
-    "./frame-protocol": "./src/frame-protocol.ts"
+    "./frame-protocol": "./src/frame-protocol.ts",
+    "./i18n": "./src/i18n/index.ts",
+    "./generator": "./src/generator/index.ts",
+    "./strength": "./src/strength/index.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@zxcvbn-ts/core": "4.3.0",
+    "@zxcvbn-ts/language-common": "4.2.0",
     "hash-wasm": "4.13.0",
     "kdbxweb": "2.1.1"
   }

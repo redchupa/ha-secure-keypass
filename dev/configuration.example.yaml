@@ -22,7 +22,3 @@ logger:
   default: info
   logs:
     custom_components.ha_secure_keypass: debug
-    custom_components.haskp_spike: debug
-
-# Dev-only spike helper (docs/spikes/S2.md). Requires `npm run build:spike`.
-haskp_spike:

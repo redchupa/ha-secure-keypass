@@ -12,7 +12,7 @@
     "node": ">=22.12.0"
   },
   "scripts": {
-    "build": "npm run build --workspaces --if-present",
+    "build": "npm run build --workspaces --if-present && node scripts/copy-frontend.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "npm run typecheck --workspaces --if-present",
@@ -22,12 +22,13 @@
     "spike:s1": "vitest run packages/core/test/s1-kdbx.test.ts",
     "spike:s6": "vitest run packages/core/test/s6-merge.test.ts",
     "spike:s3": "npm run build -w @haskp/extension && node scripts/spike-s3.mjs",
-    "build:spike": "npm run build -w @haskp/frame && npm run build -w @haskp/shell && node scripts/build-spike.mjs",
-    "spike:s2": "node scripts/spike-s2.mjs",
-    "spike:s4s5": "node scripts/spike-s4-s5.mjs"
+    "spike:s4s5": "node scripts/spike-s4-s5.mjs",
+    "fixtures": "node scripts/make-fixtures.mjs",
+    "e2e": "playwright test -c e2e/playwright.config.ts"
   },
   "devDependencies": {
     "@playwright/test": "1.65.1",
+    "@types/node": "24.19.2",
     "prettier": "3.10.1",
     "typescript": "7.0.2",
     "vite": "8.4.0",

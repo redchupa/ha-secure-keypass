@@ -1,0 +1,63 @@
+/**
+ * Pure table logic of the vault view (filter, sort, group by site), kept
+ * apart from Lit so it can be unit tested.
+ */
+import type { EntrySummary } from '@haskp/core/vault';
+
+export type SortKey = 'created' | 'title' | 'url' | 'userName';
+
+export function filterEntries(entries: EntrySummary[], query: string): EntrySummary[] {
+  const needle = query.trim().toLocaleLowerCase();
+  if (!needle) return entries;
+  return entries.filter((entry) =>
+    [entry.title, entry.url, entry.userName, entry.notes].some((value) =>
+      value.toLocaleLowerCase().includes(needle),
+    ),
+  );
+}
+
+export function sortEntries(
+  entries: EntrySummary[],
+  key: SortKey,
+  ascending: boolean,
+): EntrySummary[] {
+  const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
+  const sorted = [...entries].sort((a, b) =>
+    key === 'created' ? a.created - b.created : collator.compare(a[key], b[key]),
+  );
+  return ascending ? sorted : sorted.reverse();
+}
+
+/** Key of the "group by site" view: the address host without "www.". */
+export function siteKey(entry: EntrySummary): string {
+  if (entry.url) {
+    try {
+      const host = new URL(entry.url).hostname.toLowerCase();
+      if (host) return host.replace(/^www\./, '');
+    } catch {
+      // Not a URL: fall through to the title.
+    }
+  }
+  return entry.title.trim().toLowerCase();
+}
+
+/** Groups already sorted rows by site; groups are ordered by their key. */
+export function groupBySite(entries: EntrySummary[]): [string, EntrySummary[]][] {
+  const groups = new Map<string, EntrySummary[]>();
+  for (const entry of entries) {
+    const key = siteKey(entry);
+    const list = groups.get(key) ?? [];
+    list.push(entry);
+    groups.set(key, list);
+  }
+  const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
+  return [...groups.entries()].sort(([a], [b]) => collator.compare(a, b));
+}
+
+export function hostOf(url: string): string {
+  try {
+    return new URL(url).host || url;
+  } catch {
+    return url;
+  }
+}

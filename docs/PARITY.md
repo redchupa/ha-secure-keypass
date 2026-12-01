@@ -17,29 +17,29 @@
 
 | 기능 | 원본 위치 | 처리 | M | 비고 |
 |---|---|---|---|---|
-| KDBX 4 / 4.1 생성·열기·저장 | `src/format/Kdbx4*` | ✅ | M1 | `kdbxweb` |
+| KDBX 4 / 4.1 생성·열기·저장 | `src/format/Kdbx4*` | ✅ | M1 | `kdbxweb` · `packages/core/test/s1-kdbx.test.ts`, `e2e/panel.spec.ts`(KeePassXC 양방향) |
 | KDBX 3.1 열기 | `src/format/Kdbx3*` | ✅ | M3 | 저장할 때 KDBX 4로 올린다(확인 후) |
 | KeePass 1 (`.kdb`) 가져오기 | `src/format/KeePass1Reader` | ⏳ | M10 | 드물다. KeePassXC에서 변환하도록 안내 |
-| 암호 AES-256, ChaCha20 | `src/crypto/SymmetricCipher` | ✅ | M1 | 새 금고 기본 ChaCha20 |
+| 암호 AES-256, ChaCha20 | `src/crypto/SymmetricCipher` | ✅ | M1 | 새 금고 기본 ChaCha20 · `tests/test_kdbx_header.py` |
 | 암호 Twofish | 같음 | ❌ | — | `kdbxweb` 미지원. 변환 안내 |
-| KDF Argon2d / Argon2id | `src/crypto/kdf/Argon2Kdf` | ✅ | M1 | `hash-wasm` |
+| KDF Argon2d / Argon2id | `src/crypto/kdf/Argon2Kdf` | ✅ | M1 | `hash-wasm` · `packages/core/test/s1-kdbx.test.ts` |
 | KDF AES-KDF | `src/crypto/kdf/AesKdf` | ✅ | M3 | 열기 지원. 새 금고는 Argon2id |
-| 복호화 시간 조절(벤치마크) | `src/gui/wizard/NewDatabaseWizardPageEncryption` | ✅ | M1 | "이 기기에서 약 1초" |
-| 마스터 비밀번호 | `src/keys/PasswordKey` | ✅ | M1 | 최소 강도 강제 |
+| 복호화 시간 조절(벤치마크) | `src/gui/wizard/NewDatabaseWizardPageEncryption` | ✅ | M1 | "이 기기에서 약 1초"(최소 3회) · `packages/core/src/vault/benchmark.ts` |
+| 마스터 비밀번호 | `src/keys/PasswordKey` | ✅ | M1 | 최소 강도 강제(zxcvbn 3 이상) · `packages/core/test/generator-strength.test.ts` |
 | 키 파일(생성 포함) | `src/keys/FileKey` | ✅ | M3 | 확장프로그램은 "이 기기에 기억" 선택 가능 |
 | YubiKey 챌린지-응답 | `src/keys/ChallengeResponseKey`, `drivers/` | 🔁 | M5 | 브라우저가 해당 USB 접근을 막는다. WebAuthn PRF 간편 잠금 해제로 대신한다 |
-| 새 데이터베이스 마법사 | `src/gui/wizard/NewDatabaseWizard*` | ✅ | M1 | 비상 키트 단계 추가 |
+| 새 데이터베이스 마법사 | `src/gui/wizard/NewDatabaseWizard*` | ✅ | M1 | 이름 → 마스터 비밀번호·강도 → 경고 확인 → 벤치마크 후 생성. 비상 키트 인쇄는 M5 · `packages/frame/test/controller.test.ts` |
 | 이름·설명·기본 사용자명 | `src/gui/dbsettings/DatabaseSettingsWidgetGeneral` | ✅ | M3 | |
-| 공개 메타데이터(이름·아이콘·색) | 같음 | 🔁 | M1 | 서버 인덱스의 `label`·`color`·`icon` |
+| 공개 메타데이터(이름·아이콘·색) | 같음 | 🔁 | M1 | 서버 인덱스의 `label`·`color`·`icon`(WS `vaults/update`). 변경 화면은 M3 · `tests/test_websocket_api.py` |
 | 휴지통 사용, 히스토리 최대 개수·크기 | 같음 | ✅ | M3 | |
 | 압축 | 같음 | ✅ | M3 | |
 | 자동 저장 지연 | 같음 | 🔁 | M2 | 변경을 묶어 한 번에 업로드 |
 | 마스터 키 변경 | `DatabaseSettingsWidgetDatabaseKey` | ✅ | M3 | `credentials_epoch` 증가, 간편 잠금 묶음 폐기 |
 | 암호화 설정 변경 | `DatabaseSettingsWidgetEncryption` | ✅ | M3 | |
 | 유지보수(쓰지 않는 아이콘 정리) | `DatabaseSettingsWidgetMaintenance` | ✅ | M6 | |
-| 원격 데이터베이스 동기화(명령 실행) | `src/gui/remote/` | 🔁 | M1 | Home Assistant가 동기화 서버 역할 |
-| 안전 저장(원자적 쓰기) | `Config::UseAtomicSaves` | 🔁 | M1 | 서버의 임시 파일 + 교체 |
-| 저장 전 백업 | `Config::BackupBeforeSave` | 🔁 | M1 | 서버 백업 링 |
+| 원격 데이터베이스 동기화(명령 실행) | `src/gui/remote/` | 🔁 | M1 | Home Assistant가 동기화 서버 역할 · `docs/PROTOCOL.md` §4 |
+| 안전 저장(원자적 쓰기) | `Config::UseAtomicSaves` | 🔁 | M1 | 서버의 임시 파일 + `fsync` + 교체 · `tests/test_blob_store.py` |
+| 저장 전 백업 | `Config::BackupBeforeSave` | 🔁 | M1 | 서버 백업 링(최근 20 + 날짜별 30일) · `tests/test_http_api.py` |
 | 여러 데이터베이스 동시 열기 | `src/gui/DatabaseTabWidget` | ✅ | M9 | 금고 전환기 |
 | AutoOpen(연결 DB 자동 열기) | `docs/topics/DatabaseOperations.adoc` | 🔁 | M9 | URL `haskp://vault/<vault_id>` |
 | 데이터베이스 병합 | `src/core/Merger` | 🔁 | M2, M3 | 동기화 충돌 병합(M2). 다른 KDBX는 하위 그룹으로 가져오기(M3) |
@@ -48,7 +48,7 @@
 
 | 기능 | 원본 위치 | 처리 | M | 비고 |
 |---|---|---|---|---|
-| 제목·사용자명·비밀번호·URL·메모 | `src/core/Entry` | ✅ | M1 | |
+| 제목·사용자명·비밀번호·URL·메모 | `src/core/Entry` | ✅ | M1 | `packages/core/test/entries.test.ts` |
 | 태그 | `src/gui/tag/` | ✅ | M3 | |
 | 만료와 프리셋 | `src/gui/entry/EditEntryWidget` | ✅ | M3 | |
 | 기본 아이콘·사용자 아이콘 | `src/gui/EditWidgetIcons`, `DatabaseIcons` | 🔁 | M3 | KDBX 아이콘 번호는 보존하고 화면은 Material Design Icons로 대응 |
@@ -76,7 +76,7 @@
 
 | 기능 | 원본 위치 | 처리 | M | 비고 |
 |---|---|---|---|---|
-| 기본 검색(제목·사용자명·URL·태그·메모) | `src/core/EntrySearcher` | ✅ | M1 | |
+| 기본 검색(제목·사용자명·URL·태그·메모) | `src/core/EntrySearcher` | ✅ | M1 | 태그는 M3 · `packages/frame/test/table-model.test.ts` |
 | 수식어 `-` `!` `+` `*` | 같음 | ✅ | M3 | |
 | 필드 지정 `t` `u` `p`/`pw` `url` `n` `attr` `attach` `g` `tag` | 같음 | ✅ | M3 | |
 | `is:expired`, `is:weak`, `has:totp`, `uuid:` | 같음 | ✅ | M3 | |
@@ -92,8 +92,8 @@
 | 컴팩트 모드 | `Config::GUI_CompactMode` | ✅ | M7 | |
 | 키보드 단축키 | `docs/topics/KeyboardShortcuts.adoc` | ✅ | M3, M7 | 프레임 안에서 동작 |
 | 더블클릭 복사 | `Config::Security_EnableCopyOnDoubleClick` | ✅ | M3 | 기본 꺼짐 |
-| 언어 선택 | `Config::GUI_Language` | ✅ | M1 | |
-| 사이트별 묶음 보기(1번·2번 계정) | — | 추가 | M1 | 사용자 요청 |
+| 언어 선택 | `Config::GUI_Language` | ✅ | M1 | 자동(HA 언어)·직접 선택, 새로고침 없이 · `e2e/panel.spec.ts` |
+| 사이트별 묶음 보기(1번·2번 계정) | — | 추가 | M1 | 사용자 요청 · `packages/frame/test/table-model.test.ts`, `e2e/panel.spec.ts` |
 
 ## D. 생성기와 TOTP
 
@@ -228,14 +228,14 @@
 | 기능 | 원본 위치 | 처리 | M | 비고 |
 |---|---|---|---|---|
 | 클립보드 자동 지우기(10초) | `Config::Security_ClearClipboard*` | ✅ | M2 | 패널은 창에 포커스가 있을 때만 가능 |
-| 유휴 시 잠금(900초) | `Config::Security_LockDatabaseIdle*` | ✅ | M1 | |
+| 유휴 시 잠금(900초) | `Config::Security_LockDatabaseIdle*` | ✅ | M1 | 기본 15분 · `packages/frame/test/controller.test.ts` |
 | 화면 잠금·사용자 전환 시 잠금 | `Config::Security_LockDatabaseScreenLock` | 🔁 | M2 | `chrome.idle`의 `locked` |
-| 최소화 시 잠금 | `Config::Security_LockDatabaseMinimize` | 🔁 | M1 | 탭이 숨겨진 뒤 일정 시간 |
+| 최소화 시 잠금 | `Config::Security_LockDatabaseMinimize` | 🔁 | M1 | 패널이 숨겨진 뒤 일정 시간(기본 5분, 바로·안 함 선택) |
 | 검색어 자동 지우기 | `Config::Security_ClearSearch*` | ✅ | M3 | |
 | 미리보기에서 비밀번호·TOTP 숨김 | `Config::Security_Hide*PreviewPanel` | ✅ | M3 | |
 | 휴지통 이동 확인 | `Config::Security_NoConfirmMoveEntryToRecycleBin` | ✅ | M3 | |
 | 빠른 잠금 해제(Windows Hello, Touch ID) | `src/quickunlock/` | 🔁 | M5 | WebAuthn PRF, PIN |
-| 데이터베이스 비밀번호 최소 품질 | `Config::Security_DatabasePasswordMinimumQuality` | ✅ | M1 | |
+| 데이터베이스 비밀번호 최소 품질 | `Config::Security_DatabasePasswordMinimumQuality` | ✅ | M1 | zxcvbn "양호"(3) 이상 |
 | 화면 캡처 방지 | `docs/topics/UserInterface.adoc` | ❌ | — | 웹에서 불가. 창이 비활성일 때 가리는 옵션(M7) |
 | 아이콘 다운로드 대체 서비스 | `Config::Security_IconDownloadFallback` | ❌ | — | 외부 조회를 하지 않는다 |
 
@@ -278,8 +278,8 @@
 | 출처 정규화 | `origins.py` | ✅ | M5 | |
 | 여러 출처(Related Origin Requests), `/.well-known/webauthn` | `origins.py`, `http_views.py` | ⏳ | M10 | 로그인 모듈에만 필요 |
 | "로그인 유지" 호환 | `www/webauthn-login.js` | ⏳ | M10 | |
-| 사용자별 독립 관리 | `store.py` | ✅ | M1 | 금고·기기·설정 모두 사용자별 |
-| 설정 흐름·옵션 흐름 | `config_flow.py` | ✅ | M1 | |
+| 사용자별 독립 관리 | `store.py` | ✅ | M1 | 금고·설정 사용자별(기기는 M2) · `tests/test_http_api.py`(다른 사용자 403) |
+| 설정 흐름·옵션 흐름 | `config_flow.py` | ✅ | M1 | 최대 크기·백업 보존·사이드바 · `tests/test_config_flow.py` |
 | YAML 설정 가져오기 | `__init__.py` | ❌ | — | 신규 통합이라 불필요 |
 | 다국어 프런트(패널·로그인 화면) | `frontend_translations.py`, `www/translations/` | ✅ | M1, M7 | |
 | HTTPS 개발 환경 | `compose.yaml`, `Caddyfile` | ✅ | M0 | `compose.yaml`, `Caddyfile`, Docker 없는 `scripts/dev-ha-wsl.sh`, `docs/DEVELOPMENT.md` |

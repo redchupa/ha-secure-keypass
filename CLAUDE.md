@@ -12,6 +12,7 @@ Home Assistant에 비밀번호 금고(KDBX 4)를 암호문으로 보관하고, �
 |---|---|
 | 2026-12-01 | 계획 완료(`PLAN.md`, `docs/PARITY.md`). 코드 없음. 깃 저장소 아님. **다음: M0** |
 | 2026-12-01 | **M0 완료(로컬 검증)**. 스파이크 S1–S6 모두 통과, 대체안 적용 없음(S6은 kdbxweb 병합 보완 2건을 동기화 엔진에 넣음) — `docs/spikes/`. 모노레포·TS 7·Vite 8·Vitest·ruff·pytest·CI 워크플로·`https://ha.test`/WSL 개발 환경. 빈 통합이 HA 2026.11.3에 로드됨(설정 흐름 → `loaded`), hassfest 0건, pytest 7·vitest 22 통과, `npm audit` 0건. 공개 저장소 `redchupa/ha-secure-keypass` 생성·푸시(`main`), **CI 첫 실행 전부 통과**(hassfest, HACS, ruff·pytest, JS 감사·린트·테스트·빌드, KeePassXC 2.7.10 CLI 양방향 상호 운용). 참고 사본 `keepassxc-browser/`(1.10.4.1) 받고 PARITY G-2 보강. 사용자 확인·결정 대기: 실제 크롬 수동 확인(S2–S5), 최소 HA 버전(A-8), 허용 목록 밖 `@types/chrome`·`@types/node`·`typescript-eslint`, S6 충돌 처리 방식. **다음: M1** |
+| 2026-12-01 | **M1 완료(서버와 패널 MVP)**. 사용자 위임 결정: 최소 HA 2026.10.0(A-8), S6 충돌 처리 확정(A-9), 부록 C에 `@types/chrome`·`@types/node` 추가, `typescript-eslint`는 TS 7 미지원이라 채택 안 함(소스 검사 테스트로 대체). 통합: 인덱스·블롭 저장소(원자적 쓰기, 0600/0700), KDBX 바깥 헤더 검사, HTTP API·WS 명령, 백업 링·휴지통, 옵션 흐름, 패널 등록. 프레임(Lit): 금고 만들기(벤치마크·zxcvbn), 잠금 해제, 항목 표(저장일·사이트명·주소·아이디·마스킹·보기 버튼), 추가·수정·삭제, 복사·클립보드 지우기, 사이트별 묶음, 설정, 자동 잠금, 언어 전환(한·영). 셸: 통신, 테마·언어 전달, HTTPS 안내, 오프라인 암호문 보관(IndexedDB). 수락: pytest 77(다른 사용자 403·412·428·413·KDBX 아닌 업로드 거부·백업 생성·정리·I1), vitest 93(I2·I9 포함), e2e 8 + KeePassXC 양방향 2(CI), 실제 HA 2026.11.3 확인 10/10(`scripts/verify-dev-ha.mjs`, HTTP는 HTTPS 안내만), hassfest 0건. M0 S2 하네스와 `spikes/`는 실제 패널로 대체해 지움(커밋 `a2034c4`에 남음). **다음: M2** |
 
 마일스톤을 끝낼 때마다 이 표에 한 줄을 추가한다(끝난 마일스톤, 통과한 수락 테스트, 다음 작업).
 
@@ -49,14 +50,17 @@ Home Assistant에 비밀번호 금고(KDBX 4)를 암호문으로 보관하고, �
 |---|---|
 | `PLAN.md` | 개발 계획서 |
 | `docs/PARITY.md` | KeePassXC · KeePassXC-Browser · ha-webauthn-mfa 기능 대응표 |
+| `docs/PROTOCOL.md` | HTTP API, WebSocket, 셸 ↔ 프레임 메시지, 동기화 흐름(M1 구현 기준) |
 | `docs/spikes/` | M0 기술 검증 결과(S1–S6), 사용자 확인 절차 |
+| `locales/` | 패널·확장 UI 문자열 원본(en, ko) |
+| `e2e/` | Playwright e2e: 실제 셸·프레임 + 가짜 HA API(`e2e/harness`) |
 | `docs/DEVELOPMENT.md` | 개발 환경(WSL/Docker), 스파이크 재실행, hassfest 로컬 실행 |
 | `ha-webauthn-mfa/` | 참고 사본 (MIT). 패널·설정 흐름·저장소·번역·CI 패턴 |
 | `keepassxc/` | 참고 사본 (GPL). 기능 명세(`docs/topics/`)와 알고리즘(`src/browser/`, `src/core/`) |
 | `keepassxc-browser/` | 참고 사본 (GPL, 1.10.4.1). 확장 UX·폼 감지·자동완성·배너·사이트별 설정·단축키(`keepassxc-browser/` 하위) |
 | `../ha_secure_space/` | 본인 통합. 패널 등록, WebSocket 명령, 10개 언어, README 구성 |
 
-저장소 구조는 `PLAN.md` §5를 따른다. 스파이크 전용 코드는 `spikes/`(개발용 HA 컴포넌트)와 `scripts/spike-*.mjs`에 있고 배포물에 들어가지 않는다.
+저장소 구조는 `PLAN.md` §5를 따른다. 남은 스파이크 스크립트(`scripts/spike-*.mjs`, S3·S4·S5)는 배포물에 들어가지 않는다. 실제 HA 확인은 `scripts/verify-dev-ha.mjs`.
 
 ## 코드 원칙
 

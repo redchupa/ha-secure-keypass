@@ -11,7 +11,6 @@ services:
     volumes:
       - ./dev/ha-config:/config
       - ./custom_components/ha_secure_keypass:/config/custom_components/ha_secure_keypass
-      - ./spikes/haskp_spike:/config/custom_components/haskp_spike
     ports:
       - '8123:8123'
     environment:
@@ -43,7 +42,7 @@ services:
       - .:/app
     command: >
       bash -c "pip install --quiet -r requirements_test.txt -r requirements_lint.txt &&
-               ruff check custom_components tests scripts spikes &&
+               ruff check custom_components tests scripts &&
                pytest tests -v --tb=short"
     profiles:
       - test

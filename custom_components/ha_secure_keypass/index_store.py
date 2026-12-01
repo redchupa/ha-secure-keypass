@@ -1,0 +1,110 @@
+"""Vault index and per-user preferences, kept in a private ``Store``.
+
+The index holds metadata only: ids, owner, label, revision, checksum and the
+encryption settings read from the outer KDBX header. It never contains vault
+contents, master passwords or keys (invariant I1). Backups are not listed
+here; the backup folder on disk is the source of truth for them.
+"""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, field
+from typing import Any
+
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.storage import Store
+
+from .const import STORAGE_KEY, STORAGE_VERSION
+
+DEFAULT_PREFS: dict[str, Any] = {
+    "language": "auto",
+    "auto_lock_minutes": 15,
+    "lock_on_hidden_minutes": 5,
+    "clipboard_clear_seconds": 10,
+}
+
+
+@dataclass(slots=True)
+class VaultRecord:
+    """Metadata of one vault."""
+
+    vault_id: str
+    owner_user_id: str
+    label: str
+    revision: int
+    sha256: str
+    size: int
+    created_at: str
+    updated_at: str
+    kdbx: dict[str, Any]
+    color: str | None = None
+    icon: str | None = None
+    updated_by: dict[str, str | None] = field(default_factory=dict)
+    credentials_epoch: int = 0
+    members: list[str] = field(default_factory=list)
+
+    def can_access(self, user_id: str) -> bool:
+        """Owner and members may read and write the vault body."""
+        return user_id == self.owner_user_id or user_id in self.members
+
+    def as_dict(self) -> dict[str, Any]:
+        """Serialisable form for storage and the APIs."""
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> VaultRecord:
+        """Rebuild a record from storage, ignoring unknown keys."""
+        known = {name: data[name] for name in cls.__dataclass_fields__ if name in data}
+        return cls(**known)
+
+
+class IndexStore:
+    """Async access to the index; callers hold the vault lock while mutating."""
+
+    def __init__(self, hass: HomeAssistant) -> None:
+        """Create the private store (``.storage/ha_secure_keypass``)."""
+        self._store: Store[dict[str, Any]] = Store(
+            hass, STORAGE_VERSION, STORAGE_KEY, private=True, atomic_writes=True
+        )
+        self.vaults: dict[str, VaultRecord] = {}
+        self.prefs: dict[str, dict[str, Any]] = {}
+
+    async def async_load(self) -> None:
+        """Load the index from disk."""
+        data = await self._store.async_load() or {}
+        self.vaults = {
+            vault_id: VaultRecord.from_dict(record)
+            for vault_id, record in data.get("vaults", {}).items()
+        }
+        self.prefs = {
+            user_id: dict(prefs) for user_id, prefs in data.get("prefs", {}).items()
+        }
+
+    async def async_save(self) -> None:
+        """Write the index to disk now (atomic)."""
+        await self._store.async_save(
+            {
+                "vaults": {
+                    vault_id: record.as_dict()
+                    for vault_id, record in self.vaults.items()
+                },
+                "prefs": self.prefs,
+            }
+        )
+
+    def vaults_for_user(self, user_id: str) -> list[VaultRecord]:
+        """Vaults the user owns or is a member of, oldest first."""
+        return sorted(
+            (record for record in self.vaults.values() if record.can_access(user_id)),
+            key=lambda record: record.created_at,
+        )
+
+    def owned_count(self, user_id: str) -> int:
+        """Number of vaults owned by the user (quota)."""
+        return sum(
+            1 for record in self.vaults.values() if record.owner_user_id == user_id
+        )
+
+    def prefs_for_user(self, user_id: str) -> dict[str, Any]:
+        """Stored preferences merged over the defaults."""
+        return {**DEFAULT_PREFS, **self.prefs.get(user_id, {})}

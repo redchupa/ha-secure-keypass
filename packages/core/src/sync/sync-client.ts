@@ -72,6 +72,16 @@ export class SyncClient {
     return new SyncClient(transport, credentials, await openVault(data, credentials), revision);
   }
 
+  /** Wraps a database that is already open, e.g. right after creating and uploading it. */
+  static adopt(
+    transport: VaultTransport,
+    credentials: kdbxweb.KdbxCredentials,
+    db: Kdbx,
+    revision: number,
+  ): SyncClient {
+    return new SyncClient(transport, credentials, db, revision);
+  }
+
   /** Re-opens from a cached ciphertext and snapshot, e.g. after a browser restart while offline. */
   static async restore(
     transport: VaultTransport,

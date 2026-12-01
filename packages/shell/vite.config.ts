@@ -1,6 +1,7 @@
 import { resolve } from 'node:path';
 import { defineConfig } from 'vite';
 
+/** The panel shell: one ES module loaded by Home Assistant (`module_url`). */
 export default defineConfig({
   root: import.meta.dirname,
   build: {
@@ -9,9 +10,9 @@ export default defineConfig({
     target: 'es2022',
     reportCompressedSize: false,
     lib: {
-      entry: resolve(import.meta.dirname, 'src/spike-panel.ts'),
+      entry: resolve(import.meta.dirname, 'src/panel.ts'),
       formats: ['es'],
-      fileName: () => 'spike-panel.js',
+      fileName: () => 'shell.js',
     },
   },
 });

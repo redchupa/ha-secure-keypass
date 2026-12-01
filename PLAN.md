@@ -258,6 +258,7 @@ HTTP에서는 브라우저가 WebCrypto를 주지 않고, 같은 네트워크의
 - 인덱스 레코드(금고): `vault_id, owner_user_id, label, color, icon, revision, sha256, size, created_at, updated_at, updated_by{device_id, client}, kdbx{version, cipher, kdf, kdf_memory, kdf_iterations, kdf_parallelism}, credentials_epoch, backups[], members[]`
 - `kdbx{}`는 서버가 KDBX **바깥 헤더**(암호화되지 않은 부분)에서 읽는다. 시그니처 `0x9AA2D903 0xB54BFB67`와 버전을 확인해 KDBX가 아닌 업로드를 거부하고, KDF 설정이 약하면 수리 항목을 띄운다
 - 백업 보존: 최근 20개 + 하루 1개씩 30일 (옵션으로 조정)
+- M1 구현 메모: `backups[]`는 인덱스에 두지 않고 `backups/` 폴더를 기준으로 읽는다(쓰기 도중 멈춰도 목록과 파일이 어긋나지 않는다)
 
 #### HTTP API (`requires_auth = True`, 프레임만 예외)
 
@@ -284,6 +285,8 @@ HTTP에서는 브라우저가 WebCrypto를 주지 않고, 같은 네트워크의
 `info` · `vaults/list` · `vaults/update` · `vaults/delete` · `vaults/backups` · `vaults/restore_backup` · `devices/list` · `devices/rename` · `devices/revoke` · `quick_unlock/list|put|delete` · `prefs/get|set` · `stats/report` · `lock_all` · `subscribe`
 
 `subscribe`가 보내는 이벤트: `vault_updated`, `vault_deleted`, `lock_requested`, `device_revoked`, `prefs_updated`
+
+M1에서 구현: `info`, `vaults/list|update|delete|backups|restore_backup`, `prefs/get|set`, `lock_all`, `subscribe`. `devices/*`는 M2, `quick_unlock/*`는 M5, `stats/report`는 M6.
 
 #### HA다운 요소
 
@@ -356,8 +359,10 @@ Referrer-Policy: no-referrer
 
 | 방향 | 메시지 |
 |---|---|
-| 셸 → 프레임 | `init`, `blob`, `upload_result`, `event`, `theme_changed`, `language_changed`, `hibp_range_result`, `ws_result` |
-| 프레임 → 셸 | `ready`, `request_blob`, `upload`(암호문), `create_vault`(암호문), `ws_call`(허용 목록), `hibp_range`(SHA-1 앞 5자), `open_url`(http/https만), `toast`, `title` |
+| 셸 → 프레임 | `init`(+오프라인 보관본), `blob`, `upload_result`, `event`, `theme_changed`, `language_changed`, `ws_result`, `ping` · M6: `hibp_range_result` |
+| 프레임 → 셸 | `ready`, `request_blob`, `upload`(암호문), `create_vault`(암호문), `ws_call`(허용 목록), `open_url`(http/https만, 사용자 클릭 시), `stash_clear`, `pong` · M6: `hibp_range`(SHA-1 앞 5자) |
+
+> M1 구현 메모: `toast`·`title`은 넣지 않았다(알림은 프레임 안에서 그린다. 제목에 항목 이름이 섞이면 I2 위반). HA에 닿지 못한 업로드는 셸이 암호문을 IndexedDB에 보관했다가 다음 잠금 해제 때 병합한다. 메시지 스키마와 검사는 [docs/PROTOCOL.md](docs/PROTOCOL.md) §3.
 
 - 내보내기·첨부 저장·클립보드 복사·인쇄는 프레임 안에서 직접 한다. 평문을 셸로 보내지 않는다
 - 파일 선택(가져오기, 키 파일)은 프레임 안의 `<input type="file">`
@@ -769,7 +774,8 @@ ha-secure-keypass 프로젝트를 이어서 개발한다.
 | A-5 | 확장프로그램 배포 | GitHub 릴리스 zip(개발자 모드 로드) | 크롬 웹 스토어 등록(등록비 발생), Edge 애드온 |
 | A-6 | 이름 | 도메인 `ha_secure_keypass`, 표시 "HA Secure KeyPass" | — |
 | A-7 | 지원 언어 | 10개(`ha_secure_space`와 동일) | 추가·축소 |
-| A-8 | 최소 HA 버전 | 2026.6.0(잠정, M0에서 확정). 개발·검증은 2026.11.x | — |
+| A-8 | 최소 HA 버전 | **2026.10.0**(2026-12-01 확정, 사용자 위임). 확장이 항상 PKCE를 보내고(S4), 테스트 하네스가 2026.10.4를 고정한다. 개발·검증은 2026.11.x | — |
+| A-9 | S6 충돌 처리 | **항목 단위 last-writer-wins + 히스토리 보존 + "Sync conflicts" 그룹 + 알림**(2026-12-01 확정, 사용자 위임). M0 표의 대체안 "항목 단위 충돌 해결 UI"는 만들지 않는다. 잃는 값이 없고(진 쪽은 히스토리, 원격 삭제와 겹친 편집은 충돌 그룹), KeePassXC 병합과 같은 결과다 | 충돌마다 사용자에게 고르게 하는 UI |
 
 ## 부록 B. 위험과 대응
 
@@ -804,3 +810,8 @@ ha-secure-keypass 프로젝트를 이어서 개발한다.
 
 직접 구현(소형, 테스트 포함): TOTP, CBOR 인코더, CSV 파서, i18n 런타임, 검색 파서.
 서버 런타임 의존성: 없음.
+
+**목록 변경 기록** (2026-12-01, 사용자 위임으로 결정)
+- 추가 승인: `@types/chrome`, `@types/node` — 타입 정의만 있고 번들에 들어가는 코드가 없다(개발용). `@types/chrome`은 확장을 다시 쓰는 M2에서 넣는다.
+- 채택 안 함: `typescript-eslint`(와 `eslint`). 최신 8.74가 TypeScript `<6.1`만 지원해 이 저장소의 TypeScript 7과 맞지 않고, 개발 의존성이 100개 넘게 늘어난다. 대신 `tsc --strict` 추가 옵션과 소스 검사 테스트(`innerHTML`·`eval`·`unsafeHTML` 등 금지, I5·I9)로 같은 위험을 막는다. typescript-eslint가 TS 7을 정식 지원하면 다시 검토한다.
+- 간접 의존성: `@zxcvbn-ts/core` → `fastest-levenshtein`, 언어 팩 → `@zxcvbn-ts/dictionary-compression`(둘 다 MIT, 같은 메인테이너 계열). `lit` → `lit-html`·`lit-element`·`@lit/reactive-element`·`@types/trusted-types`.

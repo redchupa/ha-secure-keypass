@@ -7,9 +7,10 @@
 #   HASKP_HA_VERSION   Home Assistant version (default 2026.11.3)
 #   HASKP_DEV_HOME     where the venv and config live (default ~/haskp-dev)
 #
-# The config folder lives on the Linux filesystem; the integration and the
-# spike helper are symlinked from this checkout, so edits apply on restart.
-# From Windows, open http://localhost:8123 (WSL2 forwards localhost).
+# The config folder lives on the Linux filesystem; the integration is
+# symlinked from this checkout, so edits apply on restart. Build the frontend
+# first on Windows (`npm run build`). From Windows, open
+# http://localhost:8123 (WSL2 forwards localhost).
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -28,6 +29,7 @@ fi
 mkdir -p "$CONFIG/custom_components"
 [ -f "$CONFIG/configuration.yaml" ] || cp "$REPO/dev/configuration.example.yaml" "$CONFIG/configuration.yaml"
 ln -sfn "$REPO/custom_components/ha_secure_keypass" "$CONFIG/custom_components/ha_secure_keypass"
-ln -sfn "$REPO/spikes/haskp_spike" "$CONFIG/custom_components/haskp_spike"
+# The M0 spike helper was retired in M1; drop a stale link if present.
+rm -f "$CONFIG/custom_components/haskp_spike"
 
 exec "$VENV/bin/hass" --config "$CONFIG"

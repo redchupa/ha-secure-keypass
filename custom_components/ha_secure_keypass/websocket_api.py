@@ -1,0 +1,307 @@
+"""WebSocket commands ``ha_secure_keypass/...`` (PLAN.md §4.5).
+
+Commands carry metadata only. No schema below has a field for plaintext
+secrets, master passwords or keys (invariant I1); ``tests/test_invariants.py``
+pins the allowed field names.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from homeassistant.components import websocket_api
+from homeassistant.core import HomeAssistant, callback
+import voluptuous as vol
+
+from .const import (
+    DOMAIN,
+    ERR_NOT_LOADED,
+    WS_EVENT_LOCK_REQUESTED,
+    WS_EVENT_PREFS_UPDATED,
+)
+from .http_views import check_rate, info_payload, runtime_data
+from .models import HaSecureKeyPassData
+from .vault_manager import VaultError
+
+SUPPORTED_LANGUAGES = ("auto", "en", "ko")
+
+VAULT_ID = vol.All(str, vol.Match(r"^[0-9a-f]{32}$"))
+REVISION = vol.All(int, vol.Range(min=1))
+
+PREFS_SCHEMA = vol.Schema(
+    {
+        vol.Optional("language"): vol.In(SUPPORTED_LANGUAGES),
+        vol.Optional("auto_lock_minutes"): vol.All(int, vol.Range(min=1, max=240)),
+        vol.Optional("lock_on_hidden_minutes"): vol.All(
+            int, vol.Range(min=-1, max=120)
+        ),
+        vol.Optional("clipboard_clear_seconds"): vol.All(
+            int, vol.Range(min=0, max=600)
+        ),
+    }
+)
+
+
+@callback
+def async_register_commands(hass: HomeAssistant) -> None:
+    """Register every command; safe to call more than once."""
+    for command in (
+        ws_info,
+        ws_vaults_list,
+        ws_vaults_update,
+        ws_vaults_delete,
+        ws_vaults_backups,
+        ws_vaults_restore_backup,
+        ws_prefs_get,
+        ws_prefs_set,
+        ws_lock_all,
+        ws_subscribe,
+    ):
+        websocket_api.async_register_command(hass, command)
+
+
+def _data_or_error(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg_id: int
+) -> HaSecureKeyPassData | None:
+    try:
+        return runtime_data(hass)
+    except VaultError:
+        connection.send_error(msg_id, ERR_NOT_LOADED, "Integration not loaded")
+        return None
+
+
+def _clearable(msg: dict[str, Any], key: str) -> str | None:
+    """Absent → None (keep); null or "" → "" (clear); else the value."""
+    if key not in msg:
+        return None
+    return msg[key] or ""
+
+
+def _send_vault_error(
+    connection: websocket_api.ActiveConnection, msg_id: int, err: VaultError
+) -> None:
+    # ActiveConnection.send_error takes no extra fields; clients re-read state.
+    connection.send_error(msg_id, err.code, err.code)
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/info"})
+@callback
+def ws_info(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """API version, limits and feature flags."""
+    if (data := _data_or_error(hass, connection, msg["id"])) is None:
+        return
+    connection.send_result(msg["id"], info_payload(data))
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/vaults/list"})
+@callback
+def ws_vaults_list(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Metadata of the vaults the user may access."""
+    if (data := _data_or_error(hass, connection, msg["id"])) is None:
+        return
+    vaults = data.manager.index.vaults_for_user(connection.user.id)
+    connection.send_result(
+        msg["id"], {"vaults": [record.as_dict() for record in vaults]}
+    )
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/vaults/update",
+        vol.Required("vault_id"): VAULT_ID,
+        vol.Optional("label"): str,
+        vol.Optional("color"): vol.Any(None, str),
+        vol.Optional("icon"): vol.Any(None, str),
+    }
+)
+@websocket_api.async_response
+async def ws_vaults_update(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Rename a vault or change its color/icon (owner only)."""
+    if (data := _data_or_error(hass, connection, msg["id"])) is None:
+        return
+    try:
+        check_rate(data, connection.user.id)
+        record = await data.manager.update_meta(
+            connection.user.id,
+            msg["vault_id"],
+            label=msg.get("label"),
+            color=_clearable(msg, "color"),
+            icon=_clearable(msg, "icon"),
+        )
+    except VaultError as err:
+        _send_vault_error(connection, msg["id"], err)
+        return
+    connection.send_result(msg["id"], record.as_dict())
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/vaults/delete",
+        vol.Required("vault_id"): VAULT_ID,
+    }
+)
+@websocket_api.async_response
+async def ws_vaults_delete(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Move a vault to the trash (owner only, kept 30 days)."""
+    if (data := _data_or_error(hass, connection, msg["id"])) is None:
+        return
+    try:
+        check_rate(data, connection.user.id)
+        await data.manager.delete(connection.user.id, msg["vault_id"])
+    except VaultError as err:
+        _send_vault_error(connection, msg["id"], err)
+        return
+    connection.send_result(msg["id"], {"vault_id": msg["vault_id"]})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/vaults/backups",
+        vol.Required("vault_id"): VAULT_ID,
+    }
+)
+@websocket_api.async_response
+async def ws_vaults_backups(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """List the backup ring of a vault."""
+    if (data := _data_or_error(hass, connection, msg["id"])) is None:
+        return
+    try:
+        backups = await data.manager.list_backups(connection.user.id, msg["vault_id"])
+    except VaultError as err:
+        _send_vault_error(connection, msg["id"], err)
+        return
+    connection.send_result(
+        msg["id"], {"backups": [backup.as_dict() for backup in backups]}
+    )
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/vaults/restore_backup",
+        vol.Required("vault_id"): VAULT_ID,
+        vol.Required("revision"): REVISION,
+        vol.Required("base_revision"): REVISION,
+    }
+)
+@websocket_api.async_response
+async def ws_vaults_restore_backup(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Make a backup the newest revision (owner only)."""
+    if (data := _data_or_error(hass, connection, msg["id"])) is None:
+        return
+    try:
+        check_rate(data, connection.user.id)
+        record = await data.manager.restore_backup(
+            connection.user.id,
+            msg["vault_id"],
+            msg["revision"],
+            msg["base_revision"],
+        )
+    except VaultError as err:
+        _send_vault_error(connection, msg["id"], err)
+        return
+    connection.send_result(msg["id"], record.as_dict())
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/prefs/get"})
+@callback
+def ws_prefs_get(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Per-user preferences (language, auto-lock, clipboard)."""
+    if (data := _data_or_error(hass, connection, msg["id"])) is None:
+        return
+    connection.send_result(
+        msg["id"], {"prefs": data.manager.index.prefs_for_user(connection.user.id)}
+    )
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/prefs/set",
+        vol.Required("prefs"): PREFS_SCHEMA,
+    }
+)
+@websocket_api.async_response
+async def ws_prefs_set(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Store preferences and tell the user's other open clients."""
+    if (data := _data_or_error(hass, connection, msg["id"])) is None:
+        return
+    user_id = connection.user.id
+    try:
+        check_rate(data, user_id)
+    except VaultError as err:
+        _send_vault_error(connection, msg["id"], err)
+        return
+    index = data.manager.index
+    index.prefs[user_id] = {**index.prefs.get(user_id, {}), **msg["prefs"]}
+    await index.async_save()
+    prefs = index.prefs_for_user(user_id)
+    connection.send_result(msg["id"], {"prefs": prefs})
+    data.hub.publish({user_id}, WS_EVENT_PREFS_UPDATED, {"prefs": prefs})
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/lock_all"})
+@callback
+def ws_lock_all(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Ask every open panel and extension of this user to lock."""
+    if (data := _data_or_error(hass, connection, msg["id"])) is None:
+        return
+    connection.send_result(msg["id"], {})
+    data.hub.publish({connection.user.id}, WS_EVENT_LOCK_REQUESTED, {})
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/subscribe"})
+@callback
+def ws_subscribe(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Stream ``vault_updated``, ``vault_deleted``, ``lock_requested`` and
+    ``prefs_updated`` events for the user's vaults."""
+    if (data := _data_or_error(hass, connection, msg["id"])) is None:
+        return
+    msg_id = msg["id"]
+
+    @callback
+    def forward(event: str, payload: dict[str, Any]) -> None:
+        connection.send_message(
+            websocket_api.event_message(msg_id, {"event": event, **payload})
+        )
+
+    connection.subscriptions[msg_id] = data.hub.add(connection.user.id, forward)
+    connection.send_result(msg_id)

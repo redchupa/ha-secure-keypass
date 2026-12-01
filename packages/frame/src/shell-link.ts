@@ -1,0 +1,221 @@
+/**
+ * The frame's side of the shell protocol (packages/core/src/frame-protocol.ts).
+ *
+ * Outgoing messages are checked with the same validator the shell uses, so a
+ * bug that would put plaintext into a message fails loudly here (I2).
+ * Incoming messages are validated before anything acts on them.
+ */
+import {
+  isInitMessage,
+  parseFrameMessage,
+  parseShellMessage,
+  PROTOCOL_VERSION,
+  type FrameToShell,
+  type FrameWsCommand,
+  type InitMessage,
+  type ServerEvent,
+  type ShellToFrame,
+  type ThemeInfo,
+  type VaultMeta,
+} from '@haskp/core/frame-protocol';
+
+/** Minimal MessagePort surface, so tests can use Node's MessageChannel. */
+export interface PortLike {
+  postMessage(message: unknown, transfer?: Transferable[]): void;
+  onmessage: ((event: MessageEvent) => void) | null;
+  close?(): void;
+}
+
+export class ShellError extends Error {
+  readonly code: string;
+  readonly status: number;
+  readonly currentRevision: number | undefined;
+  readonly stashed: boolean;
+
+  constructor(code: string, status = 0, currentRevision?: number, stashed = false) {
+    super(code);
+    this.name = 'ShellError';
+    this.code = code;
+    this.status = status;
+    this.currentRevision = currentRevision;
+    this.stashed = stashed;
+  }
+}
+
+type Pending = {
+  resolve: (message: ShellToFrame) => void;
+  reject: (error: Error) => void;
+  timer: ReturnType<typeof setTimeout>;
+};
+
+type Distribute<T> = T extends unknown ? Omit<T, 'req'> : never;
+type Request = Distribute<Extract<FrameToShell, { req: number }>>;
+
+export interface ShellListeners {
+  event?: (event: ServerEvent) => void;
+  theme?: (theme: ThemeInfo) => void;
+  language?: (language: string) => void;
+}
+
+export const REQUEST_TIMEOUT_MS = 60_000;
+
+export class ShellLink {
+  readonly #port: PortLike;
+  readonly #pending = new Map<number, Pending>();
+  readonly #listeners: ShellListeners = {};
+  #nextReq = 1;
+  /** Messages dropped by validation (for tests and diagnostics). */
+  dropped = 0;
+
+  constructor(port: PortLike) {
+    this.#port = port;
+    port.onmessage = (event) => this.#receive(event.data);
+  }
+
+  listen(listeners: ShellListeners): void {
+    Object.assign(this.#listeners, listeners);
+  }
+
+  /** Sends a message after validating it against the protocol. */
+  send(message: FrameToShell, transfer: Transferable[] = []): void {
+    if (parseFrameMessage(message) === null) {
+      throw new Error(`refusing to send invalid frame message: ${message.type}`);
+    }
+    this.#port.postMessage(message, transfer);
+  }
+
+  #request(message: Request, transfer: Transferable[] = []): Promise<ShellToFrame> {
+    const req = this.#nextReq++;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.#pending.delete(req);
+        reject(new ShellError('timeout'));
+      }, REQUEST_TIMEOUT_MS);
+      this.#pending.set(req, { resolve, reject, timer });
+      try {
+        this.send({ ...message, req } as FrameToShell, transfer);
+      } catch (error) {
+        clearTimeout(timer);
+        this.#pending.delete(req);
+        reject(error as Error);
+      }
+    });
+  }
+
+  async requestBlob(vaultId: string): Promise<{ revision: number; data: ArrayBuffer }> {
+    const reply = await this.#request({ type: 'request_blob', vault_id: vaultId });
+    if (reply.type !== 'blob') throw new ShellError('bad_reply');
+    if (!reply.ok) throw new ShellError(reply.code, reply.status);
+    return { revision: reply.revision, data: reply.data };
+  }
+
+  /** Uploads ciphertext. The buffer is transferred: callers must not reuse it. */
+  async upload(
+    vaultId: string,
+    ifMatch: number,
+    data: ArrayBuffer,
+    lastSyncedAt: number,
+  ): Promise<VaultMeta> {
+    const reply = await this.#request(
+      { type: 'upload', vault_id: vaultId, if_match: ifMatch, last_synced_at: lastSyncedAt, data },
+      [data],
+    );
+    if (reply.type !== 'upload_result') throw new ShellError('bad_reply');
+    if (!reply.ok) {
+      throw new ShellError(
+        reply.code,
+        reply.status,
+        reply.current_revision,
+        reply.stashed ?? false,
+      );
+    }
+    return reply.vault;
+  }
+
+  async createVault(label: string, data: ArrayBuffer): Promise<VaultMeta> {
+    const reply = await this.#request({ type: 'create_vault', label, data }, [data]);
+    if (reply.type !== 'upload_result') throw new ShellError('bad_reply');
+    if (!reply.ok) throw new ShellError(reply.code, reply.status);
+    return reply.vault;
+  }
+
+  async ws(command: FrameWsCommand, payload: Record<string, unknown> = {}): Promise<unknown> {
+    const reply = await this.#request({ type: 'ws_call', command, payload });
+    if (reply.type !== 'ws_result') throw new ShellError('bad_reply');
+    if (!reply.ok) throw new ShellError(reply.code);
+    return reply.result;
+  }
+
+  /** Only on a user click: the one message that carries vault data (I2). */
+  openUrl(url: string): void {
+    this.send({ type: 'open_url', url });
+  }
+
+  clearStash(vaultId: string): void {
+    this.send({ type: 'stash_clear', vault_id: vaultId });
+  }
+
+  close(): void {
+    for (const pending of this.#pending.values()) {
+      clearTimeout(pending.timer);
+      pending.reject(new ShellError('closed'));
+    }
+    this.#pending.clear();
+    this.#port.onmessage = null;
+    this.#port.close?.();
+  }
+
+  #receive(data: unknown): void {
+    const message = parseShellMessage(data);
+    if (message === null) {
+      this.dropped++;
+      return;
+    }
+    switch (message.type) {
+      case 'blob':
+      case 'upload_result':
+      case 'ws_result': {
+        const pending = this.#pending.get(message.req);
+        if (!pending) return;
+        this.#pending.delete(message.req);
+        clearTimeout(pending.timer);
+        pending.resolve(message);
+        return;
+      }
+      case 'event':
+        this.#listeners.event?.(message.data);
+        return;
+      case 'theme_changed':
+        this.#listeners.theme?.(message.theme);
+        return;
+      case 'language_changed':
+        this.#listeners.language?.(message.language);
+        return;
+      case 'ping':
+        this.send({ type: 'pong' });
+        return;
+    }
+  }
+}
+
+/**
+ * Announces the frame to its parent and resolves with the init message and
+ * port. Window messages after the first valid init are ignored for good.
+ */
+export function connectToShell(
+  win: Window = window,
+): Promise<{ init: InitMessage; link: ShellLink }> {
+  return new Promise((resolve) => {
+    let connected = false;
+    const onMessage = (event: MessageEvent): void => {
+      if (connected || event.source !== win.parent) return;
+      const port = event.ports[0];
+      if (!port || !isInitMessage(event.data)) return;
+      connected = true;
+      win.removeEventListener('message', onMessage);
+      resolve({ init: event.data, link: new ShellLink(port) });
+    };
+    win.addEventListener('message', onMessage);
+    win.parent.postMessage({ type: 'haskp:ready', v: PROTOCOL_VERSION }, '*');
+  });
+}

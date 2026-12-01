@@ -1,0 +1,179 @@
+{
+  "common": {
+    "app_name": "HA Secure KeyPass",
+    "cancel": "Cancel",
+    "save": "Save",
+    "close": "Close",
+    "delete": "Delete",
+    "edit": "Edit",
+    "add": "Add",
+    "copy": "Copy",
+    "show": "Show",
+    "hide": "Hide",
+    "retry": "Retry",
+    "lock": "Lock",
+    "settings": "Settings",
+    "search": "Search",
+    "loading": "Loading…",
+    "never": "Never",
+    "minutes": {
+      "one": "{count} minute",
+      "other": "{count} minutes"
+    },
+    "seconds": {
+      "one": "{count} second",
+      "other": "{count} seconds"
+    }
+  },
+  "shell": {
+    "https_title": "HTTPS is required",
+    "https_body": "The vault only opens over HTTPS (or on localhost). Over plain HTTP, other devices on the network could read or change this page. Open Home Assistant through its HTTPS address and try again.",
+    "frame_missing": "The vault frame could not be loaded. Reinstall HA Secure KeyPass from a release, then reload this page.",
+    "connecting": "Connecting…"
+  },
+  "frame": {
+    "insecure_title": "This browser context is not secure",
+    "insecure_body": "Encryption is not available here. Open Home Assistant over HTTPS.",
+    "waiting_for_shell": "Waiting for Home Assistant…"
+  },
+  "create": {
+    "title": "Create your vault",
+    "intro": "Your passwords are encrypted in this browser with your master password. Home Assistant only stores the encrypted file, which KeePassXC and other KeePass apps can open.",
+    "name_label": "Vault name",
+    "name_default": "My vault",
+    "name_hint": "Shown in lists. Stored on Home Assistant without encryption.",
+    "password_label": "Master password",
+    "confirm_label": "Repeat master password",
+    "mismatch": "The passwords do not match.",
+    "strength_label": "Strength: {level}",
+    "strength": {
+      "0": "very weak",
+      "1": "weak",
+      "2": "fair",
+      "3": "good",
+      "4": "strong"
+    },
+    "too_weak": "Choose a stronger master password (at least “good”). A few unrelated words work well.",
+    "forget_warning": "If you forget the master password, nobody can recover this vault — not Home Assistant, not the developers.",
+    "understand": "I understand that a forgotten master password cannot be recovered.",
+    "submit": "Create vault",
+    "measuring": "Measuring this device…",
+    "encrypting": "Encrypting the vault…",
+    "uploading": "Saving to Home Assistant…",
+    "another": "New vault",
+    "back_to_unlock": "Back to unlock",
+    "name_required": "Enter a vault name.",
+    "understand_required": "Confirm that you understand the warning above."
+  },
+  "unlock": {
+    "title": "Unlock vault",
+    "vault_label": "Vault",
+    "password_label": "Master password",
+    "submit": "Unlock",
+    "unlocking": "Unlocking…",
+    "wrong_password": "Wrong master password (or the vault needs a key file).",
+    "corrupt": "The vault file could not be read.",
+    "pending_notice": "Changes that could not be saved last time are kept in this browser. They will be merged after you unlock.",
+    "pending_unreadable": "Changes kept from an earlier session could not be opened with this password. Download them to keep a copy.",
+    "download_pending": "Download kept changes",
+    "discard_pending": "Discard kept changes",
+    "discard_pending_confirm": "Discard the kept changes for this vault? They cannot be recovered."
+  },
+  "vault": {
+    "search_placeholder": "Search site, address, username",
+    "add": "Add login",
+    "empty": "No logins yet. Add your first one.",
+    "no_results": "No logins match “{query}”.",
+    "count": {
+      "one": "{count} login",
+      "other": "{count} logins"
+    },
+    "locked_toast": "Vault locked",
+    "group_by_site": "Group by site"
+  },
+  "table": {
+    "created": "Saved",
+    "modified": "Modified",
+    "title": "Site",
+    "url": "Address",
+    "username": "Username",
+    "password": "Password",
+    "actions": "Actions",
+    "reveal": "Show password",
+    "conceal": "Hide password",
+    "copy_username": "Copy username",
+    "copy_password": "Copy password",
+    "open_url": "Open {url}",
+    "sort_by": "Sort by {column}",
+    "untitled": "(untitled)",
+    "account_number": "Account {number}"
+  },
+  "entry": {
+    "add_title": "Add login",
+    "edit_title": "Edit login",
+    "title_label": "Site name",
+    "url_label": "Site address",
+    "username_label": "Username",
+    "password_label": "Password",
+    "notes_label": "Notes",
+    "generate": "Generate",
+    "show_password": "Show password",
+    "hide_password": "Hide password",
+    "need_title_or_url": "Enter a site name or an address.",
+    "delete_title": "Delete login",
+    "delete_body": "Move “{title}” to the recycle bin? KeePassXC can restore it from there.",
+    "modified_at": "Last modified {date}"
+  },
+  "settings": {
+    "title": "Settings",
+    "language": "Language",
+    "language_auto": "Automatic (Home Assistant)",
+    "auto_lock": "Lock after inactivity",
+    "lock_on_hidden": "Lock when the panel is hidden",
+    "hidden_immediately": "Immediately",
+    "hidden_after": {
+      "one": "After {count} minute",
+      "other": "After {count} minutes"
+    },
+    "clipboard": "Clear copied passwords after",
+    "lock_everywhere": "Lock everywhere",
+    "lock_everywhere_hint": "Locks every open panel and browser extension signed in as you.",
+    "saved": "Settings saved"
+  },
+  "sync": {
+    "saved": "Saved",
+    "saving": "Saving…",
+    "offline": "Not saved yet — will retry",
+    "stashed": "Kept in this browser until Home Assistant is reachable",
+    "merged": {
+      "one": "Merged {count} change from another device",
+      "other": "Merged changes from another device ({count})"
+    },
+    "conflicts": "Some edits clashed with a deletion elsewhere; copies are in the “Sync conflicts” group.",
+    "rolled_back": "Home Assistant now has an older version of this vault than you saw before (revision {server} instead of {seen}). This can happen after restoring a backup.",
+    "keep_mine": "Keep my version",
+    "use_server": "Use the server version",
+    "unsaved_title": "Unsaved changes",
+    "unsaved_body": "Some changes are not saved to Home Assistant yet. If you lock now they are lost.",
+    "download_copy": "Download a copy",
+    "lock_anyway": "Lock anyway",
+    "keep_editing": "Keep editing",
+    "credentials_changed": "The vault was re-encrypted on another device. Unlock again with the current master password."
+  },
+  "clipboard": {
+    "copied": "Copied. The clipboard is cleared in {seconds} s.",
+    "copied_no_clear": "Copied.",
+    "failed": "Could not copy. Select the text and copy it manually."
+  },
+  "errors": {
+    "generic": "Something went wrong. Try again.",
+    "network": "Home Assistant could not be reached.",
+    "too_large": "The vault is larger than the server allows.",
+    "quota_exceeded": "You have reached the maximum number of vaults.",
+    "rate_limited": "Too many changes in a short time. Wait a moment.",
+    "invalid_kdbx": "The server rejected the file as not a KeePass vault.",
+    "not_found": "This vault no longer exists on Home Assistant.",
+    "forbidden": "You do not have access to this vault.",
+    "vault_deleted": "This vault was deleted on another device."
+  }
+}
