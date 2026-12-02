@@ -88,6 +88,15 @@ async function lockEngine(reason: 'idle' | 'screen' | 'manual'): Promise<void> {
   await toEngine({ op: 'lock', reason });
 }
 
+/**
+ * Locks the vault and drops cached copies that hold no unsynced changes, as
+ * at logout. Unsynced changes stay in the encrypted pending copy.
+ */
+async function forgetVault(): Promise<void> {
+  await chrome.alarms.clear(AUTOLOCK_ALARM);
+  await toEngine({ op: 'forget' }).catch(() => undefined);
+}
+
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === AUTOLOCK_ALARM) void lockEngine('idle');
 });
@@ -213,8 +222,7 @@ async function handleUi(request: UiRequest): Promise<unknown> {
     }
     case 'auth.logout':
       await logout();
-      await toEngine({ op: 'forget' }).catch(() => undefined);
-      await chrome.alarms.clear(AUTOLOCK_ALARM);
+      await forgetVault();
       await refreshBadge();
       return { ok: true };
     case 'auth.info': {
@@ -234,7 +242,8 @@ async function handleEngineEvent(event: EngineEvent): Promise<unknown> {
       return freshGrant(event.force);
     case 'engine.unauthorized':
     case 'engine.revoked':
-      // Revoked in the panel, or the token is no longer accepted.
+      // Revoked in the panel, or the token is no longer accepted: sign out.
+      // The storage listener below locks the vault with it.
       await clearAuth();
       await refreshBadge();
       return { ok: true };
@@ -280,5 +289,13 @@ chrome.runtime.onMessage.addListener(
 chrome.runtime.onInstalled.addListener(() => void refreshBadge());
 chrome.runtime.onStartup.addListener(() => void refreshBadge());
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'local' && ('auth' in changes || 'settings' in changes)) void refreshBadge();
+  if (area !== 'local') return;
+  // Whatever ended the sign-in (logout, revoked in the panel, Home Assistant
+  // refusing the token), an open vault must not outlive it.
+  const auth = changes.auth;
+  if (auth && auth.oldValue !== undefined && auth.newValue === undefined) {
+    void forgetVault().then(() => refreshBadge());
+    return;
+  }
+  if ('auth' in changes || 'settings' in changes) void refreshBadge();
 });

@@ -21,7 +21,7 @@ import { MemoryCache } from '../src/offscreen/cache';
 import { VaultEngine, type EventControl } from '../src/offscreen/engine';
 import type { ServerEvent } from '../src/offscreen/events';
 import { ApiError, type VaultApi } from '../src/offscreen/ha-api';
-import type { EngineStatus, VaultSummary } from '../src/shared/messages';
+import { ExtensionError, type EngineStatus, type VaultSummary } from '../src/shared/messages';
 
 const PASSWORD = 'correct horse battery staple 테스트';
 const FAST_KDF = { memoryKiB: 1024, iterations: 1, parallelism: 1 } as const;
@@ -30,6 +30,8 @@ const VAULT_ID = 'a'.repeat(32);
 /** In-memory Home Assistant vault API with an on/off switch. */
 class FakeServer implements VaultApi {
   online = true;
+  /** The service worker lost the sign-in (revoked, token refused). */
+  signedOut = false;
   revisions: ArrayBuffer[] = [];
   uploads = 0;
   downloads = 0;
@@ -39,6 +41,7 @@ class FakeServer implements VaultApi {
   }
 
   #check(): void {
+    if (this.signedOut) throw new ExtensionError('not_logged_in');
     if (!this.online) throw new ApiError('offline', 0);
   }
 
@@ -224,6 +227,17 @@ describe('unlock', () => {
       code: 'offline_no_cache',
     });
   });
+
+  it('does not open the cached copy without a sign-in (revoked browser)', async () => {
+    const h = await harness();
+    await h.engine.unlock(VAULT_ID, PASSWORD);
+    await h.engine.lock('manual');
+    h.server.signedOut = true;
+    await expect(h.engine.unlock(VAULT_ID, PASSWORD)).rejects.toMatchObject({
+      code: 'not_logged_in',
+    });
+    expect(h.engine.status().unlocked).toBe(false);
+  });
 });
 
 describe('editing and sync', () => {
@@ -337,6 +351,32 @@ describe('editing and sync', () => {
     h.events[0]!.handlers.onEvent({ event: 'device_revoked', device_id: 'd'.repeat(32) });
     await until(() => !h.engine.status().unlocked);
     expect(h.revoked).toEqual(['d'.repeat(32)]);
+  });
+
+  it('locks when the sign-in is gone and keeps the unsynced change', async () => {
+    // The revoke event was missed: the next upload finds no sign-in.
+    const h = await harness();
+    await h.engine.unlock(VAULT_ID, PASSWORD);
+    h.server.signedOut = true;
+    await h.engine.add({
+      title: 'Made just before',
+      url: 'https://late.example.com',
+      userName: 'u',
+      password: 'p',
+      notes: '',
+    });
+    await until(() => !h.engine.status().unlocked);
+    expect(h.events[0]!.started).toBe(false);
+    expect(h.engine.status()).toMatchObject({ pending: true, sync: 'pending' });
+    expect(h.cache.pending.has(VAULT_ID)).toBe(true);
+    expect(() => h.engine.search('late')).toThrow();
+
+    // Signed in again: the kept change is merged and uploaded.
+    h.server.signedOut = false;
+    await h.engine.unlock(VAULT_ID, PASSWORD);
+    engines.push(h.engine);
+    await until(() => !h.cache.pending.has(VAULT_ID));
+    expect(await titles(h.server)).toContain('Made just before');
   });
 
   it('keeps changes made with an old master key for export', async () => {

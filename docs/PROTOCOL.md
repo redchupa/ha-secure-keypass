@@ -56,7 +56,7 @@ M1·M2 기준 구현 명세. 설계 배경은 [PLAN.md](../PLAN.md) §4.5–§4.
 | `lock_all` | — | 내 패널·확장 모두에 `lock_requested` |
 | `devices/list` | — | `{devices: [기기 레코드]}`(내 기기만) |
 | `devices/rename` | `device_id`, `name` | 기기 레코드 |
-| `devices/revoke` | `device_id` | `{device_id}`. 기록과 **HA 리프레시 토큰을 지운다**(`hass.auth.async_remove_refresh_token`). HA가 그 토큰의 WebSocket을 닫고 액세스 토큰도 더는 받지 않는다. 자기 기기를 해지하면 먼저 답한 뒤 끊긴다 |
+| `devices/revoke` | `device_id` | `{device_id}`. 기록을 지우고 `device_revoked`를 보낸 뒤 **1초 뒤에 HA 리프레시 토큰을 지운다**(`hass.auth.async_remove_refresh_token`, `REVOKE_EVENT_GRACE_SECONDS`). HA는 토큰을 지우는 순간 그 토큰의 WebSocket을 닫고 아직 못 보낸 메시지를 버리므로, 해지되는 브라우저가 이벤트를 먼저 받게 하려는 순서다. 그 뒤로는 액세스 토큰도 받지 않는다. 답은 토큰을 지운 뒤에 온다. 자기 기기를 해지하면 먼저 답한 뒤 끊긴다 |
 | `subscribe` | — | 이벤트 `vault_updated{vault_id, revision, client}`, `vault_deleted{vault_id}`, `lock_requested`, `prefs_updated{prefs}`, `device_revoked{device_id}`(M2) — 금고 소유자·구성원에게만 |
 
 허용 필드 이름은 `tests/test_invariants.py`가 고정한다(M2에서 `device_id`, `name` 추가). 간편 잠금 해제(`quick_unlock/*`)는 M5, 통계(`stats/report`)는 M6.
@@ -163,8 +163,9 @@ offscreen 문서에는 `chrome.runtime`의 메시지 기능만 있다(`getURL`·
 
 - 잠금 해제: 남겨 둔 변경(pending)이 있으면 그것부터 연다 → 없으면 서버에서(캐시 리비전으로 `If-None-Match`, 304면 캐시) → HA에 닿지 않으면 캐시로 연다(`offline`). 변경은 같은 비밀번호로 열려야 쓰고, 금고는 열리는데 남은 변경이 안 열리면(다른 기기에서 마스터 키 변경) 내려받기·버리기를 고르게 한다
 - 편집마다 KDBX로 저장해 IndexedDB `pending`에 둔다(암호문 + 리비전·편집 id 스냅숏) → 300 ms 뒤 `If-Match` 업로드(같은 바이트를 다시 쓰므로 KDF는 한 번) → 412면 받아서 병합 후 재시도 → 오프라인·5xx는 5 s, 15 s, 30 s, 60 s, 5 min 간격 재시도. 잠가도 pending은 남고 다음 잠금 해제·재연결 때 합쳐 올린다
-- 잠금 해제 중에는 WebSocket `subscribe`: `vault_updated`(리비전이 다르면 pull), `lock_requested`(잠금), `vault_deleted`(잠금, 캐시 삭제), `device_revoked`(이 기기면 로그아웃). 다시 연결되면 놓친 변경을 받는다
-- 액세스 토큰은 서비스워커가 만료 1분 전에 갱신한다. 갱신이 HTTP 4xx로 거부되면(해지·만료) 로그인 정보를 지운다. HA에 닿지 않으면 지우지 않는다
+- 잠금 해제 중에는 WebSocket `subscribe`: `vault_updated`(리비전이 다르면 pull), `lock_requested`(잠금), `vault_deleted`(잠금, 캐시 삭제), `device_revoked`(이 기기면 로그아웃). 다시 연결되면 놓친 변경을 받는다. WebSocket이 토큰을 거부하면(`auth_invalid`) 다음 연결 전에 토큰을 갱신한다
+- 액세스 토큰은 서비스워커가 만료 1분 전에 갱신한다. HA가 갱신을 거부하면(400 `invalid_grant`·`invalid_request`, 403 `access_denied`: 해지·로그아웃·만료·비활성 사용자) 로그인 정보를 지운다. HA에 닿지 않거나 그 밖의 응답(시작 중인 HA 앞 프록시의 404, 429, 5xx)이면 지우지 않는다
+- **금고는 로그인보다 오래 열려 있지 않는다**: 로그인이 어떤 이유로 끝나든(로그아웃, 패널에서 해지, 토큰 거부) 서비스워커가 엔진을 잠그고 로그아웃처럼 캐시를 정리한다. 엔진도 로그인이 없으면 저장된 사본을 열지 않고, 동기화 중 로그인이 사라지면 스스로 잠근다. 아직 올리지 못한 변경은 pending에 남아 다시 로그인한 뒤 합쳐진다
 - 로그아웃: OAuth는 `/auth/revoke`, 붙여넣은 장기 토큰은 `devices/revoke`로 자기 기기를 지운다. 캐시 중 아직 올리지 못한 변경이 없는 금고의 암호문은 지운다
 
 **툴바 상태**: 연결 안 됨(서버 없음, 회색 + 회색 `!`) · 로그인 필요(회색 + 주황 `!`) · 잠김(회색) · 준비됨(파랑). 설명은 툴팁(번역).

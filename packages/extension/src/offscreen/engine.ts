@@ -89,8 +89,14 @@ export function countChanges(before: Map<string, number>, after: Map<string, num
   return changes;
 }
 
+/** Home Assistant is unreachable or failing: keep working from the cache. */
 function isOfflineError(error: unknown): boolean {
-  return isTransient(error) || (error instanceof ExtensionError && error.code === 'not_logged_in');
+  return isTransient(error);
+}
+
+/** The service worker has no sign-in anymore (revoked, token refused, logged out). */
+function isSignedOut(error: unknown): boolean {
+  return error instanceof ExtensionError && error.code === 'not_logged_in';
 }
 
 function toBase64(buffer: ArrayBuffer): string {
@@ -509,6 +515,12 @@ export class VaultEngine {
     if (error instanceof ApiError && error.code === 'not_found') {
       await this.#deps.cache.deleteVault(session.vaultId);
       await this.#teardown('deleted');
+      return;
+    }
+    if (isSignedOut(error)) {
+      // An open vault must not outlive the sign-in. Unsynced changes stay in
+      // the encrypted pending copy and are merged after the next sign-in.
+      await this.#teardown('logout');
       return;
     }
     session.offline = session.offline || isOfflineError(error);

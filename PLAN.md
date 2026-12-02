@@ -469,6 +469,8 @@ Referrer-Policy: no-referrer
 **서버 주소**: 내부 주소와 외부 주소를 여러 개 등록하고 순서대로 시도한다. 주소마다 선택 호스트 권한을 요청한다.
 
 > M2 구현 메모: 기기 레지스트리는 `custom_components/ha_secure_keypass/devices.py`(인덱스 Store의 `devices`). 기기는 `POST /devices` 요청의 리프레시 토큰 **id**에 묶이고(토큰 값·id는 응답에 없음), 해지는 `async_remove_refresh_token`이다. 확장은 로그인 직후 `/info`로 통합 설치·API 버전·`min_client_version`을 확인하고, 실패하면 방금 받은 리프레시 토큰을 바로 해지한다. 붙여넣은 장기 토큰의 로그아웃은 자기 기기 `devices/revoke`(그 토큰이 지워진다). 실제 HA 2026.11.3 확인: `scripts/verify-dev-ha-extension.mjs` 13/13.
+>
+> 실제 크롬 확인(2026-12-02) 뒤 수정: 해지는 `device_revoked`를 먼저 보내고 1초 뒤 토큰을 지운다(HA는 토큰을 지우는 순간 그 WebSocket을 닫고 못 보낸 메시지를 버린다). 확장은 로그인이 어떤 이유로 끝나든 금고를 잠근다 — 금고가 로그인보다 오래 열려 있지 않는다. 실제 HA 확인 19/19(해지 0.12초, HA 프로필에서 토큰 삭제 4.5초 만에 잠김). 상세는 `docs/PROTOCOL.md`·`docs/MANUAL_CHECKS.md` "발견한 문제".
 
 > 참고 코드 주석에 따르면 코어 2026.10부터 로그인 흐름에 PKCE가, 2026.11부터 `verify_client_id`에 요청 출처 인자가 추가됐다. M0 스파이크 S4에서 실제 동작을 확인하고 필요하면 대체 수단을 기본으로 올린다.
 

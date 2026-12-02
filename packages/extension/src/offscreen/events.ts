@@ -58,6 +58,7 @@ export class EventStream {
   #socket: WebSocket | undefined;
   #running = false;
   #attempt = 0;
+  #forceGrant = false;
   #reconnectTimer: ReturnType<typeof setTimeout> | undefined;
   #pingTimer: ReturnType<typeof setInterval> | undefined;
   #pongTimer: ReturnType<typeof setTimeout> | undefined;
@@ -72,6 +73,7 @@ export class EventStream {
     if (this.#running) return;
     this.#running = true;
     this.#attempt = 0;
+    this.#forceGrant = false;
     void this.#connect();
   }
 
@@ -108,9 +110,12 @@ export class EventStream {
 
   async #connect(): Promise<void> {
     if (!this.#running) return;
+    // A fresh token after a refused one, and every third attempt.
+    const force = this.#forceGrant || (this.#attempt > 0 && this.#attempt % 3 === 0);
+    this.#forceGrant = false;
     let grant;
     try {
-      grant = await this.#auth.grant(this.#attempt > 0 && this.#attempt % 3 === 0);
+      grant = await this.#auth.grant(force);
     } catch {
       this.#scheduleReconnect();
       return;
@@ -156,7 +161,11 @@ export class EventStream {
           socket.send(JSON.stringify({ id: subscribeId, type: 'ha_secure_keypass/subscribe' }));
           return;
         case 'auth_invalid':
-          this.#attempt = Math.max(this.#attempt, 3);
+          // Refresh before the next try. If Home Assistant refuses the
+          // refresh too (revoked), the service worker signs out and the
+          // vault locks, so a dead token is not tried again and again
+          // (each try counts as a failed login in Home Assistant).
+          this.#forceGrant = true;
           this.#scheduleReconnect();
           return;
         case 'result':

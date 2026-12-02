@@ -372,6 +372,40 @@ async def test_revoke_deletes_the_refresh_token(
 # The server-side socket closed by the revocation leaves aiohttp's heartbeat
 # timer behind in the test harness.
 @pytest.mark.parametrize("expected_lingering_timers", [True])
+async def test_revoked_browser_hears_the_event_before_its_socket_closes(
+    hass: HomeAssistant,
+    hass_ws_client: WsFactory,
+    make_browser: Callable[..., Awaitable[Browser]],
+    ws: Ws,
+) -> None:
+    """The browser's own subscription gets ``device_revoked``, then the close.
+
+    Home Assistant closes the sockets of a deleted refresh token and drops
+    the messages still queued for them. Deleting the token first left the
+    browser unaware, with its vault still open (real Chrome check 15).
+    """
+    browser = await make_browser()
+    device = await (await browser.register("Lost laptop")).json()
+    own = Ws(await hass_ws_client(hass, browser.access))
+    assert (await own.call("subscribe"))["success"]
+
+    response = await ws.call("devices/revoke", device_id=device["device_id"])
+    assert response["success"]
+    assert hass.auth.async_get_refresh_token(browser.refresh.id) is None
+
+    message = await own.socket.receive()
+    assert message.type == WSMsgType.TEXT
+    assert message.json()["event"] == {
+        "event": "device_revoked",
+        "device_id": device["device_id"],
+    }
+    closing = await own.socket.receive()
+    assert closing.type in (WSMsgType.CLOSE, WSMsgType.CLOSING, WSMsgType.CLOSED)
+
+
+# The server-side socket closed by the revocation leaves aiohttp's heartbeat
+# timer behind in the test harness.
+@pytest.mark.parametrize("expected_lingering_timers", [True])
 async def test_revoking_own_device(
     hass: HomeAssistant,
     hass_ws_client: WsFactory,
@@ -392,7 +426,8 @@ async def test_revoking_own_device(
     if message.type == WSMsgType.TEXT:
         assert message.json()["success"]
     await socket.close()
-    await hass.async_block_till_done()
+    # The token goes after the `device_revoked` grace, in the command's task.
+    await hass.async_block_till_done(wait_background_tasks=True)
     assert hass.auth.async_get_refresh_token(browser.refresh.id) is None
 
 

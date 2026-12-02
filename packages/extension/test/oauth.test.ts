@@ -4,9 +4,11 @@ import {
   buildAuthorizeUrl,
   clientIdFor,
   createPkcePair,
+  isRefreshRefused,
   normaliseServerUrl,
   parseRedirect,
   redirectUriFor,
+  TokenError,
 } from '../src/shared/oauth';
 
 describe('extension OAuth helpers', () => {
@@ -59,5 +61,18 @@ describe('extension OAuth helpers', () => {
       'http://homeassistant.local:8123',
     );
     expect(() => normaliseServerUrl('javascript:alert(1)')).toThrow();
+  });
+
+  it('signs out only when Home Assistant refuses the refresh token', () => {
+    // Revoked or logged out, another client's token, deactivated user.
+    expect(isRefreshRefused(new TokenError(400, 'invalid_grant'))).toBe(true);
+    expect(isRefreshRefused(new TokenError(400, 'invalid_request'))).toBe(true);
+    expect(isRefreshRefused(new TokenError(403, 'access_denied'))).toBe(true);
+    // A proxy while Home Assistant starts, rate limits, server errors, no answer.
+    expect(isRefreshRefused(new TokenError(404, 'unknown'))).toBe(false);
+    expect(isRefreshRefused(new TokenError(403, 'unknown'))).toBe(false);
+    expect(isRefreshRefused(new TokenError(429, 'unknown'))).toBe(false);
+    expect(isRefreshRefused(new TokenError(502, 'unknown'))).toBe(false);
+    expect(isRefreshRefused(new TypeError('Failed to fetch'))).toBe(false);
   });
 });

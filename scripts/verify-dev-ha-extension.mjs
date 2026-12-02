@@ -8,9 +8,14 @@
  *    device is listed by ha_secure_keypass/devices/list
  * 3. popup: unlock → the page's login → filled; a login typed on the page is
  *    saved → uploaded as ciphertext, `updated_by` names the device
- * 4. ha_secure_keypass/devices/revoke deletes the extension's refresh token:
- *    the extension ends up signed out
- * 5. clean-up: the test vault goes to the trash, the script's own token is
+ * 4. ha_secure_keypass/devices/revoke (as the panel does) locks the open
+ *    vault at once through the live `device_revoked` event, before the
+ *    server deletes the refresh token; the extension ends up signed out and
+ *    never retries the dead token (no "Login attempt failed")
+ * 5. signed in again, the token deleted in the Home Assistant profile (no
+ *    event): the closed socket, the refused token and the refused refresh
+ *    still lock the open vault within seconds
+ * 6. clean-up: the test vault goes to the trash, the script's own token is
  *    revoked
  *
  *   $env:HASKP_DEV_CREDS = '\\wsl.localhost\<distro>\home\<user>\haskp-dev\dev-credentials.json'
@@ -347,28 +352,106 @@ try {
     !bytes.includes(Buffer.from(typed.password)) && !bytes.includes(Buffer.from(typed.userName)),
   );
 
-  // 4. Revoking the device signs the extension out.
+  // 4. Revoking the device locks the open vault at once and signs the
+  // extension out. Nobody locks it by hand here.
+  const engineUnlocked = () =>
+    options.evaluate(async () => {
+      const state = await chrome.runtime.sendMessage({ to: 'background', kind: 'state' });
+      return state?.engine?.unlocked ?? false;
+    });
+  // Home Assistant re-creates this notification on every failed login (and
+  // counts it for IP bans); only its time is compared, never printed text.
+  const failedLoginAt = async () =>
+    (await socket.call('persistent_notification/get')).result?.find(
+      (item) => item.notification_id === 'http-login',
+    )?.created_at ?? null;
+  check('unlocked_before_revoke', await engineUnlocked());
+  const failedBefore = await failedLoginAt();
+  const revokeStarted = Date.now();
+  const lockedAfterMs = (async () => {
+    for (let waited = 0; waited < 10_000; waited += 100) {
+      if (!(await engineUnlocked())) return Date.now() - revokeStarted;
+      await new Promise((done) => setTimeout(done, 100));
+    }
+    return null;
+  })();
   const revoked = await socket.call('ha_secure_keypass/devices/revoke', {
     device_id: device.device_id,
   });
-  check('revoke_answered', revoked.success === true);
+  check('revoke_answered', revoked.success === true, `${Date.now() - revokeStarted} ms`);
+  const lockMs = await lockedAfterMs;
+  check(
+    'vault_locked_by_revoke',
+    lockMs !== null,
+    lockMs === null ? 'still unlocked 10 s later' : `${lockMs} ms`,
+  );
+  // The server deletes the token 1 s after the event (REVOKE_EVENT_GRACE_SECONDS).
+  check('locked_by_the_live_event', lockMs !== null && lockMs < 1_000);
   await popup.reload();
-  await popup
-    .locator('#lock')
-    .click()
-    .catch(() => undefined);
-  let signedOut = false;
-  for (let attempt = 0; attempt < 30 && !signedOut; attempt++) {
-    await popup.reload();
-    signedOut = await popup
-      .getByText('Sign-in needed')
-      .isVisible()
-      .catch(() => false);
-    if (!signedOut) await new Promise((done) => setTimeout(done, 1000));
-  }
+  const signedOut = await popup
+    .getByText('Sign-in needed')
+    .waitFor({ timeout: 10_000 })
+    .then(
+      () => true,
+      () => false,
+    );
   check('signed_out_after_revoke', signedOut);
   const after = await socket.call('ha_secure_keypass/devices/list');
   check('device_gone', !after.result.devices.some((item) => item.device_id === device.device_id));
+  // Give a stale client time to reconnect with its dead token, then compare.
+  await new Promise((done) => setTimeout(done, 5_000));
+  const failedAfter = await failedLoginAt();
+  check(
+    'no_failed_login_after_revoke',
+    failedAfter === failedBefore,
+    failedAfter === failedBefore ? 'none' : `failed login at ${failedAfter}`,
+  );
+
+  // 5. Signed in again, the token is deleted in the Home Assistant profile
+  // instead (auth/delete_refresh_token): no event, only the closed socket.
+  await options.reload();
+  const loginAgainWindow = context.waitForEvent('page');
+  await options.locator('#login').click();
+  const loginAgain = await loginAgainWindow;
+  await loginAgain.waitForURL(/\/auth\/authorize/, { timeout: 30_000 });
+  await loginAgain.locator('input[name="username"]').fill(creds.username);
+  await loginAgain.locator('input[name="password"]').fill(creds.password);
+  await loginAgain.locator('input[name="password"]').press('Enter');
+  await options.locator('#signed-in').waitFor({ timeout: 30_000 });
+  await popup.reload();
+  await popup.locator('#master').fill(MASTER);
+  await popup.locator('#unlock').click();
+  await popup.locator('#site-logins li').first().waitFor({ timeout: 30_000 });
+  // Let the live event stream connect with the new token.
+  await new Promise((done) => setTimeout(done, 3_000));
+  const extensionToken = ((await socket.call('auth/refresh_tokens')).result ?? [])
+    .filter((item) => item.client_id === CLIENT_ID && !item.is_current)
+    .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0];
+  const deleteStarted = Date.now();
+  const deleted = await socket.call('auth/delete_refresh_token', {
+    refresh_token_id: extensionToken?.id,
+  });
+  let lockedAfterDeleteMs = null;
+  for (let waited = 0; waited < 20_000 && lockedAfterDeleteMs === null; waited += 250) {
+    if (!(await engineUnlocked())) lockedAfterDeleteMs = Date.now() - deleteStarted;
+    else await new Promise((done) => setTimeout(done, 250));
+  }
+  check(
+    'locked_after_profile_token_delete',
+    deleted.success === true && lockedAfterDeleteMs !== null,
+    lockedAfterDeleteMs === null ? 'still unlocked 20 s later' : `${lockedAfterDeleteMs} ms`,
+  );
+  await popup.reload();
+  check(
+    'signed_out_after_profile_token_delete',
+    await popup
+      .getByText('Sign-in needed')
+      .waitFor({ timeout: 10_000 })
+      .then(
+        () => true,
+        () => false,
+      ),
+  );
 } catch (error) {
   report.error = String(error?.message ?? error).slice(0, 300);
 } finally {

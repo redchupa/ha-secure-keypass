@@ -8,7 +8,9 @@
  *   reaches the extension
  * - both sides edit at the same time: both changes survive
  * - Home Assistant off: unlock and look up from the encrypted cache
- * - language switch, revoking the browser from the panel
+ * - language switch
+ * - revoking the browser in the panel locks its open vault at once, also
+ *   when the browser missed the live event
  *
  * Runs a TEST build (packages/extension/dist-e2e) that pre-grants the fake
  * hosts and lets the popup target a tab with ?tab=<id>, because Playwright
@@ -124,6 +126,38 @@ async function unlockPopup(): Promise<void> {
 async function panelRow(userName: string) {
   const f = frame(panel);
   return f.locator('tbody tr').filter({ has: f.getByText(userName, { exact: true }) });
+}
+
+/** Whether the offscreen engine holds an unlocked vault (asked through the service worker). */
+function engineUnlocked(): Promise<boolean> {
+  return inExtension(async () => {
+    const state = (await chrome.runtime.sendMessage({ to: 'background', kind: 'state' })) as {
+      engine: { unlocked: boolean } | null;
+    };
+    return state.engine?.unlocked ?? false;
+  });
+}
+
+/** The extension's live event subscription is up on the fake Home Assistant. */
+function extensionSubscribed(): boolean {
+  return [...fake.sessions].some(
+    (session) =>
+      session.subscriptions.size > 0 &&
+      Boolean(fake.refreshById(session.refreshId)?.clientId?.endsWith('.chromiumapp.org/')),
+  );
+}
+
+/** Signs the extension in again from the options page. */
+async function signInAgain(): Promise<void> {
+  await options.reload();
+  const authWindow = context.waitForEvent('page');
+  await options.locator('#login').click();
+  const login = await authWindow;
+  await login.waitForURL(/\/auth\/authorize\?/);
+  await login.locator('input[name="username"]').fill(TEST_USER.username);
+  await login.locator('input[name="password"]').fill(TEST_USER.password);
+  await login.locator('input[name="password"]').press('Enter');
+  await expect(options.locator('#signed-in')).toHaveText(`Signed in as ${TEST_USER.name}.`);
 }
 
 test.beforeAll(async () => {
@@ -337,8 +371,14 @@ test('both clients edit at the same time and both changes survive', async () => 
     .toBe('panel-change');
 
   fake.setClientOffline('extension', false);
-  // "Retry" in the popup footer (the engine would also retry on its own).
-  await popup.locator('footer').getByRole('button', { name: 'Retry' }).click();
+  // "Retry" in the popup footer, unless the engine already reconnected and
+  // saves on its own (a refused token is refreshed at once, and the fake
+  // refuses tokens while "offline").
+  await popup
+    .locator('footer')
+    .getByRole('button', { name: 'Retry' })
+    .click({ timeout: 5_000 })
+    .catch(() => undefined);
   await expect
     .poll(async () => text(entryByUser(await serverVault(), SIGNUP.userName), 'Password'), {
       timeout: 30_000,
@@ -382,7 +422,13 @@ test('switches the extension language at once', async () => {
   await expect(options.getByRole('heading', { name: 'HA Secure KeyPass settings' })).toBeVisible();
 });
 
-test('revoking the browser in the panel signs the extension out', async () => {
+test('revoking the browser in the panel locks its open vault at once', async () => {
+  // A fresh unlock so the live event stream is connected (the server restarted).
+  await openPopup();
+  await popup.locator('#lock').click();
+  await unlockPopup();
+  await expect.poll(extensionSubscribed).toBe(true);
+
   // The panel's connection died with the server restart: reload and unlock.
   await panel.reload();
   const f = frame(panel);
@@ -394,18 +440,29 @@ test('revoking the browser in the panel signs the extension out', async () => {
   await expect(f.locator('#devices-empty')).toBeVisible();
   expect(fake.devicesOf(TEST_USER.id)).toHaveLength(0);
 
-  // The extension notices through the live event or its next request
-  // (locking makes the popup ask for the vault list again).
-  await openPopup();
-  if (await popup.locator('#lock').isVisible()) await popup.locator('#lock').click();
-  await expect
-    .poll(
-      async () => {
-        await popup.reload();
-        return popup.getByText('Sign-in needed').isVisible();
-      },
-      { timeout: 30_000 },
-    )
-    .toBe(true);
+  // Nobody locks it by hand: the device_revoked event does.
+  await expect.poll(engineUnlocked, { timeout: 5_000 }).toBe(false);
   await expect.poll(() => inExtension(() => chrome.action.getBadgeText({}))).toBe('!');
+  await openPopup();
+  await expect(popup.getByText('Sign-in needed')).toBeVisible();
+
+  // Signing in again does not bring the vault back without the master password.
+  await signInAgain();
+  await openPopup();
+  await expect(popup.locator('#master')).toBeVisible();
+  expect(await engineUnlocked()).toBe(false);
+});
+
+test('a revoked browser that missed the event still locks', async () => {
+  await unlockPopup();
+  await expect.poll(extensionSubscribed).toBe(true);
+  const [device] = fake.devicesOf(TEST_USER.id);
+  // Asleep or offline during the revoke: only the closed socket remains.
+  fake.revokeDevice(device!.device_id, { notify: false });
+
+  // The old token is refused, so is the refresh: signed out and locked.
+  await expect.poll(engineUnlocked, { timeout: 15_000 }).toBe(false);
+  await expect.poll(() => inExtension(() => chrome.action.getBadgeText({}))).toBe('!');
+  await openPopup();
+  await expect(popup.getByText('Sign-in needed')).toBeVisible();
 });

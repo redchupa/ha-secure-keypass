@@ -97,6 +97,19 @@ export class TokenError extends Error {
   }
 }
 
+/**
+ * Home Assistant refusing a refresh token: it is gone (revoked in the panel
+ * or the profile, logged out, expired), belongs to another client, or the
+ * user was deactivated. Other answers (a proxy's 404 while Home Assistant
+ * starts, 429, 5xx, no answer) do not end the sign-in.
+ */
+export function isRefreshRefused(error: unknown): boolean {
+  if (!(error instanceof TokenError)) return false;
+  if (error.status === 400)
+    return error.error === 'invalid_grant' || error.error === 'invalid_request';
+  return error.status === 403 && error.error === 'access_denied';
+}
+
 async function postToken(server: string, form: Record<string, string>): Promise<TokenSet> {
   const response = await fetch(new URL('/auth/token', server), {
     method: 'POST',

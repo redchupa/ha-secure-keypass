@@ -83,6 +83,13 @@ WS_EVENT_LOCK_REQUESTED: Final = "lock_requested"
 WS_EVENT_PREFS_UPDATED: Final = "prefs_updated"
 WS_EVENT_DEVICE_REVOKED: Final = "device_revoked"
 
+# Deleting a refresh token makes Home Assistant close that token's WebSockets
+# at once and drop the messages still queued for them, so `device_revoked`
+# goes out first and the token is deleted this long afterwards. (Home
+# Assistant waits 2 s for the same reason before closing a socket whose
+# command revoked its own token.)
+REVOKE_EVENT_GRACE_SECONDS: Final = 1.0
+
 # Error codes shared by HTTP and WebSocket responses (PLAN.md §4.5).
 ERR_NOT_FOUND: Final = "not_found"
 ERR_FORBIDDEN: Final = "forbidden"

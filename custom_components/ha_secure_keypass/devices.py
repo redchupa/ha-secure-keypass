@@ -33,6 +33,7 @@ from .const import (
     EVENT_DEVICE_REGISTERED,
     EVENT_DEVICE_REVOKED,
     MAX_DEVICES_PER_USER,
+    REVOKE_EVENT_GRACE_SECONDS,
     WS_EVENT_DEVICE_REVOKED,
 )
 from .index_store import DeviceRecord, IndexStore
@@ -220,16 +221,25 @@ class DeviceRegistry:
         return record
 
     async def revoke(self, user_id: str, device_id: str) -> None:
-        """Delete the device and its refresh token (signs the browser out)."""
+        """Delete the device and its refresh token (signs the browser out).
+
+        The browser hears ``device_revoked`` on its own event subscription
+        before the token goes, so it locks an open vault at once. Deleting the
+        token first would close that subscription and drop the event.
+        """
         async with self._lock:
             record = self.get_owned(user_id, device_id)
             self.index.devices.pop(device_id, None)
             await self.index.async_save()
-        token = self.hass.auth.async_get_refresh_token(record.refresh_token_id)
-        if token is not None and token.user.id == user_id:
-            # Home Assistant closes WebSocket connections that use this token.
-            self.hass.auth.async_remove_refresh_token(token)
         self._publish({user_id}, WS_EVENT_DEVICE_REVOKED, {"device_id": device_id})
+        try:
+            await asyncio.sleep(REVOKE_EVENT_GRACE_SECONDS)
+        finally:
+            # Even when cancelled (Home Assistant stopping): the token must go.
+            token = self.hass.auth.async_get_refresh_token(record.refresh_token_id)
+            if token is not None and token.user.id == user_id:
+                # Home Assistant closes WebSocket connections that use this token.
+                self.hass.auth.async_remove_refresh_token(token)
         self.hass.bus.async_fire(
             EVENT_DEVICE_REVOKED, {"device_id": device_id, "user_id": user_id}
         )

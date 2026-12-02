@@ -12,11 +12,11 @@ import {
   clientIdFor,
   createPkcePair,
   exchangeCode,
+  isRefreshRefused,
   parseRedirect,
   randomState,
   refreshAccessToken,
   revokeRefreshToken,
-  TokenError,
   websocketProbe,
 } from '../shared/oauth';
 import { ExtensionError, type AuthGrant } from '../shared/messages';
@@ -215,12 +215,13 @@ async function refresh(auth: StoredAuth): Promise<StoredAuth> {
       await saveAuth(updated);
       return updated;
     } catch (error) {
-      if (error instanceof TokenError && error.status >= 400 && error.status < 500) {
-        // The refresh token is gone (logged out elsewhere, revoked in the panel, expired).
+      if (isRefreshRefused(error)) {
+        // The refresh token is gone (logged out elsewhere, revoked in the
+        // panel, expired). Signing out locks the vault too (background/index.ts).
         await clearAuth();
         throw new ExtensionError('not_logged_in');
       }
-      // Unreachable address or server error: try the next address.
+      // Unreachable address, server error or a proxy's answer: try the next address.
     }
   }
   // Home Assistant is unreachable; the engine falls back to its cache.

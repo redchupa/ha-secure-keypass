@@ -300,6 +300,21 @@ export class FakeHomeAssistant {
     }
   }
 
+  /**
+   * Revokes a browser like the integration: `device_revoked` first, then the
+   * refresh token goes and its sockets close. `notify: false` loses the
+   * event, as for a browser that was asleep or offline at the time.
+   */
+  revokeDevice(deviceId, { notify = true } = {}) {
+    const device = this.devices.get(deviceId);
+    if (!device) return false;
+    this.devices.delete(deviceId);
+    if (notify) this.publish(device.userId, { event: 'device_revoked', device_id: deviceId });
+    const refresh = this.refreshById(device.refreshId);
+    if (refresh) this.removeRefreshToken(refresh);
+    return true;
+  }
+
   // --------------------------------------------------------------- events
 
   publish(userId, event) {
@@ -772,11 +787,8 @@ export class FakeHomeAssistant {
       case 'ha_secure_keypass/devices/revoke': {
         const device = this.devices.get(message.device_id);
         if (!device || device.userId !== user.id) return fail('not_found');
-        this.devices.delete(device.device_id);
         ok({ device_id: device.device_id });
-        this.publish(user.id, { event: 'device_revoked', device_id: device.device_id });
-        const refresh = this.refreshById(device.refreshId);
-        if (refresh) this.removeRefreshToken(refresh);
+        this.revokeDevice(device.device_id);
         return;
       }
       default:
