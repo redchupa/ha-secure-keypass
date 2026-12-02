@@ -3,6 +3,11 @@
  * ciphertext of each vault, the vault list, and "pending" ciphertext with
  * local changes that Home Assistant has not received yet. Everything stored
  * here is KDBX ciphertext or metadata; nothing is ever decrypted at rest.
+ *
+ * The one exception is chosen by the user: "remember the key file in this
+ * browser" keeps the key file's 32-byte part of the composite key (PARITY A,
+ * key file). It never leaves this browser and is useless without the master
+ * password; signing out forgets it.
  */
 import type { SyncSnapshot } from '@haskp/core/sync';
 import type { VaultSummary } from '../shared/messages';
@@ -32,13 +37,27 @@ export interface VaultCache {
   /** Drops cached ciphertext of vaults without pending changes (logout). */
   clearSynced(): Promise<void>;
   deleteVault(vaultId: string): Promise<void>;
+  /** Remembered key-file key of a vault (`keyFileKey` in core). */
+  getKeyFile(vaultId: string): Promise<ArrayBuffer | undefined>;
+  putKeyFile(vaultId: string, key: ArrayBuffer): Promise<void>;
+  deleteKeyFile(vaultId: string): Promise<void>;
+  /** Vaults with a remembered key file. */
+  keyFileVaults(): Promise<string[]>;
+  clearKeyFiles(): Promise<void>;
+}
+
+interface RememberedKeyFile {
+  vaultId: string;
+  key: ArrayBuffer;
 }
 
 const DB_NAME = 'haskp-extension';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const VAULTS = 'vaults';
 const PENDING = 'pending';
 const META = 'meta';
+/** Added in version 2. */
+const KEY_FILES = 'keyfiles';
 
 function request<T>(req: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -60,6 +79,8 @@ export class IndexedDbCache implements VaultCache {
         if (!db.objectStoreNames.contains(PENDING))
           db.createObjectStore(PENDING, { keyPath: 'vaultId' });
         if (!db.objectStoreNames.contains(META)) db.createObjectStore(META);
+        if (!db.objectStoreNames.contains(KEY_FILES))
+          db.createObjectStore(KEY_FILES, { keyPath: 'vaultId' });
       };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error ?? new Error('indexeddb'));
@@ -118,12 +139,40 @@ export class IndexedDbCache implements VaultCache {
     if (pendingIds.size === 0)
       await request((await this.#store(META, 'readwrite')).delete('vaults'));
   }
+
+  async getKeyFile(vaultId: string): Promise<ArrayBuffer | undefined> {
+    const entry = await request<RememberedKeyFile | undefined>(
+      (await this.#store(KEY_FILES, 'readonly')).get(vaultId),
+    );
+    return entry?.key;
+  }
+
+  async putKeyFile(vaultId: string, key: ArrayBuffer): Promise<void> {
+    const entry: RememberedKeyFile = { vaultId, key };
+    await request((await this.#store(KEY_FILES, 'readwrite')).put(entry));
+  }
+
+  async deleteKeyFile(vaultId: string): Promise<void> {
+    await request((await this.#store(KEY_FILES, 'readwrite')).delete(vaultId));
+  }
+
+  async keyFileVaults(): Promise<string[]> {
+    const keys = await request<IDBValidKey[]>(
+      (await this.#store(KEY_FILES, 'readonly')).getAllKeys(),
+    );
+    return keys.map(String);
+  }
+
+  async clearKeyFiles(): Promise<void> {
+    await request((await this.#store(KEY_FILES, 'readwrite')).clear());
+  }
 }
 
 /** Same contract in memory, for tests. */
 export class MemoryCache implements VaultCache {
   readonly vaults = new Map<string, CachedVault>();
   readonly pending = new Map<string, PendingVault>();
+  readonly keyFiles = new Map<string, ArrayBuffer>();
   list: VaultSummary[] = [];
 
   async getVault(vaultId: string) {
@@ -155,5 +204,20 @@ export class MemoryCache implements VaultCache {
   async clearSynced() {
     for (const id of [...this.vaults.keys()]) if (!this.pending.has(id)) this.vaults.delete(id);
     if (this.pending.size === 0) this.list = [];
+  }
+  async getKeyFile(vaultId: string) {
+    return this.keyFiles.get(vaultId)?.slice(0);
+  }
+  async putKeyFile(vaultId: string, key: ArrayBuffer) {
+    this.keyFiles.set(vaultId, key.slice(0));
+  }
+  async deleteKeyFile(vaultId: string) {
+    this.keyFiles.delete(vaultId);
+  }
+  async keyFileVaults() {
+    return [...this.keyFiles.keys()];
+  }
+  async clearKeyFiles() {
+    this.keyFiles.clear();
   }
 }

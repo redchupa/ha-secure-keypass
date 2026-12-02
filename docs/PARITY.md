@@ -18,24 +18,24 @@
 | 기능 | 원본 위치 | 처리 | M | 비고 |
 |---|---|---|---|---|
 | KDBX 4 / 4.1 생성·열기·저장 | `src/format/Kdbx4*` | ✅ | M1 | `kdbxweb` · `packages/core/test/s1-kdbx.test.ts`, `e2e/panel.spec.ts`(KeePassXC 양방향) |
-| KDBX 3.1 열기 | `src/format/Kdbx3*` | ✅ | M3 | 저장할 때 KDBX 4로 올린다(확인 후) |
+| KDBX 3.1 열기 | `src/format/Kdbx3*` | ✅ | M3 | 열고 저장하면 3.1 그대로. 금고 설정에서 KDBX 4로 올린다(확인 후, Argon2를 고르면 함께) · `packages/core/test/vault-model.test.ts`, `packages/core/test/s1-kdbx.test.ts` |
 | KeePass 1 (`.kdb`) 가져오기 | `src/format/KeePass1Reader` | ⏳ | M10 | 드물다. KeePassXC에서 변환하도록 안내 |
 | 암호 AES-256, ChaCha20 | `src/crypto/SymmetricCipher` | ✅ | M1 | 새 금고 기본 ChaCha20 · `tests/test_kdbx_header.py` |
 | 암호 Twofish | 같음 | ❌ | — | `kdbxweb` 미지원. 변환 안내 |
 | KDF Argon2d / Argon2id | `src/crypto/kdf/Argon2Kdf` | ✅ | M1 | `hash-wasm` · `packages/core/test/s1-kdbx.test.ts` |
-| KDF AES-KDF | `src/crypto/kdf/AesKdf` | ✅ | M3 | 열기 지원. 새 금고는 Argon2id |
+| KDF AES-KDF | `src/crypto/kdf/AesKdf` | ✅ | M3 | 열기·고르기 지원(반복 횟수는 `R`). 새 금고는 Argon2id · `packages/core/test/vault-model.test.ts` |
 | 복호화 시간 조절(벤치마크) | `src/gui/wizard/NewDatabaseWizardPageEncryption` | ✅ | M1 | "이 기기에서 약 1초"(최소 3회) · `packages/core/src/vault/benchmark.ts` |
 | 마스터 비밀번호 | `src/keys/PasswordKey` | ✅ | M1 | 최소 강도 강제(zxcvbn 3 이상) · `packages/core/test/generator-strength.test.ts` |
-| 키 파일(생성 포함) | `src/keys/FileKey` | ✅ | M3 | 확장프로그램은 "이 기기에 기억" 선택 가능 |
+| 키 파일(생성 포함) | `src/keys/FileKey` | ✅ | M3 | 패널: 잠금 해제·금고 만들기·마스터 키 변경에서 고르거나 만든다(v2 `.keyx`). 확장: 팝업·옵션에서 고르고 "이 브라우저에 기억"(키 파일이 아니라 복합 키의 32바이트, 로그아웃하면 잊음) · `packages/core/test/s1-kdbx.test.ts`, `packages/core/test/vault-model.test.ts`, `packages/extension/test/engine.test.ts`, `e2e/extension.spec.ts` |
 | YubiKey 챌린지-응답 | `src/keys/ChallengeResponseKey`, `drivers/` | 🔁 | M5 | 브라우저가 해당 USB 접근을 막는다. WebAuthn PRF 간편 잠금 해제로 대신한다 |
 | 새 데이터베이스 마법사 | `src/gui/wizard/NewDatabaseWizard*` | ✅ | M1 | 이름 → 마스터 비밀번호·강도 → 경고 확인 → 벤치마크 후 생성. 비상 키트 인쇄는 M5 · `packages/frame/test/controller.test.ts` |
-| 이름·설명·기본 사용자명 | `src/gui/dbsettings/DatabaseSettingsWidgetGeneral` | ✅ | M3 | |
+| 이름·설명·기본 사용자명 | `src/gui/dbsettings/DatabaseSettingsWidgetGeneral` | ✅ | M3 | `packages/core/test/vault-model.test.ts`, `packages/frame/test/controller-m3.test.ts` |
 | 공개 메타데이터(이름·아이콘·색) | 같음 | 🔁 | M1 | 서버 인덱스의 `label`·`color`·`icon`(WS `vaults/update`). 변경 화면은 M3 · `tests/test_websocket_api.py` |
-| 휴지통 사용, 히스토리 최대 개수·크기 | 같음 | ✅ | M3 | |
-| 압축 | 같음 | ✅ | M3 | |
+| 휴지통 사용, 히스토리 최대 개수·크기 | 같음 | ✅ | M3 | `packages/core/test/vault-model.test.ts` |
+| 압축 | 같음 | ✅ | M3 | `packages/core/test/vault-model.test.ts` |
 | 자동 저장 지연 | 같음 | 🔁 | M2 | 변경 300 ms 뒤 업로드(패널·확장) · `packages/extension/test/engine.test.ts` |
-| 마스터 키 변경 | `DatabaseSettingsWidgetDatabaseKey` | ✅ | M3 | `credentials_epoch` 증가, 간편 잠금 묶음 폐기 |
-| 암호화 설정 변경 | `DatabaseSettingsWidgetEncryption` | ✅ | M3 | |
+| 마스터 키 변경 | `DatabaseSettingsWidgetDatabaseKey` | ✅ | M3 | 지금 키를 다시 확인한 뒤 바꾼다. 업로드에 `X-HASKP-Credentials-Changed`를 달아 `credentials_epoch` 증가(간편 잠금 묶음 폐기는 M5) · `packages/frame/test/controller-m3.test.ts`, `e2e/panel-m3.spec.ts`, `tests/test_http_api.py` |
+| 암호화 설정 변경 | `DatabaseSettingsWidgetEncryption` | ✅ | M3 | 벤치마크로 "약 1초" 다시 맞추기 · `packages/core/test/vault-model.test.ts`, `packages/frame/test/controller-m3.test.ts` |
 | 유지보수(쓰지 않는 아이콘 정리) | `DatabaseSettingsWidgetMaintenance` | ✅ | M6 | |
 | 원격 데이터베이스 동기화(명령 실행) | `src/gui/remote/` | 🔁 | M1 | Home Assistant가 동기화 서버 역할 · `docs/PROTOCOL.md` §4 |
 | 안전 저장(원자적 쓰기) | `Config::UseAtomicSaves` | 🔁 | M1 | 서버의 임시 파일 + `fsync` + 교체 · `tests/test_blob_store.py` |
@@ -49,26 +49,26 @@
 | 기능 | 원본 위치 | 처리 | M | 비고 |
 |---|---|---|---|---|
 | 제목·사용자명·비밀번호·URL·메모 | `src/core/Entry` | ✅ | M1 | `packages/core/test/entries.test.ts` |
-| 태그 | `src/gui/tag/` | ✅ | M3 | |
-| 만료와 프리셋 | `src/gui/entry/EditEntryWidget` | ✅ | M3 | |
-| 기본 아이콘·사용자 아이콘 | `src/gui/EditWidgetIcons`, `DatabaseIcons` | 🔁 | M3 | KDBX 아이콘 번호는 보존하고 화면은 Material Design Icons로 대응 |
-| 파비콘 다운로드 | `src/gui/IconDownloader` | 🔁 | M3, M4 | 확장프로그램이 저장 시 탭의 파비콘을 금고에 넣는다. 프레임은 네트워크를 쓰지 않는다 |
-| 추가 속성(보호·표시) | `src/core/EntryAttributes` | ✅ | M3 | |
-| 첨부파일(추가·저장·미리보기) | `src/core/EntryAttachments`, `src/gui/entry/` | ✅ | M3 | 미리보기는 이미지·텍스트만 |
-| 전경색·배경색 | `EditEntryWidget` | ✅ | M3 | |
-| 속성 정보(UUID, 생성·수정·접근 시각) | `src/core/TimeInfo` | ✅ | M3 | |
-| 히스토리(보기·복원·삭제·전체 삭제) | `src/gui/entry/EntryHistoryModel` | ✅ | M3 | |
-| 복제(제목 접미사, 참조로 대체, 히스토리 복사) | `src/gui/CloneDialog` | ✅ | M3 | |
-| 휴지통·복원·비우기 | `src/core/Database`, `Group` | ✅ | M3 | |
-| 자리표시자(`{TITLE}`, `{URL:HOST}`, `{DT_*}` …) | `src/core/Entry`, `EntryPlaceholders` | ✅ | M3 | `{DB_DIR}`은 해당 없음 |
-| 항목 참조 `{REF:…}` | 같음 | ✅ | M3 | |
-| 텍스트 변환 `{T-CONV}`, `{T-REPLACE-RX}` | 같음 | ✅ | M3 | |
+| 태그 | `src/gui/tag/` | ✅ | M3 | 사이드바 태그 목록, 이름 바꾸기 · `packages/core/test/vault-model.test.ts`, `packages/core/test/search-placeholders.test.ts` |
+| 만료와 프리셋 | `src/gui/entry/EditEntryWidget` | ✅ | M3 | `packages/core/test/vault-model.test.ts`, `packages/frame/test/controller-m3.test.ts` |
+| 기본 아이콘·사용자 아이콘 | `src/gui/EditWidgetIcons`, `DatabaseIcons` | 🔁 | M3 | KDBX 아이콘 번호는 보존하고 화면은 Material Design Icons로 대응. 사용자 아이콘은 그림 파일을 PNG로 줄여 넣는다(같은 그림은 하나로) · `packages/core/test/vault-model.test.ts`, `packages/core/test/m3-preservation.test.ts` |
+| 파비콘 다운로드 | `src/gui/IconDownloader` | 🔁 | M3, M4 | 확장프로그램이 저장 시 탭의 파비콘을 금고에 넣는다(M4). 프레임은 네트워크를 쓰지 않으므로 패널에서는 받아 둔 그림 파일을 사용자 아이콘으로 넣는다(M3) |
+| 추가 속성(보호·표시) | `src/core/EntryAttributes` | ✅ | M3 | `packages/core/test/vault-model.test.ts`, `e2e/panel-m3.spec.ts` |
+| 첨부파일(추가·저장·미리보기) | `src/core/EntryAttachments`, `src/gui/entry/` | ✅ | M3 | 미리보기는 이미지·텍스트만 · `packages/core/test/vault-model.test.ts`, `e2e/panel-m3.spec.ts` |
+| 전경색·배경색 | `EditEntryWidget` | ✅ | M3 | `packages/core/test/vault-model.test.ts` |
+| 속성 정보(UUID, 생성·수정·접근 시각) | `src/core/TimeInfo` | ✅ | M3 | 항목 편집 › 속성 탭 · `packages/core/test/vault-model.test.ts` |
+| 히스토리(보기·복원·삭제·전체 삭제) | `src/gui/entry/EntryHistoryModel` | ✅ | M3 | `packages/core/test/vault-model.test.ts`, `e2e/panel-m3.spec.ts` |
+| 복제(제목 접미사, 참조로 대체, 히스토리 복사) | `src/gui/CloneDialog` | ✅ | M3 | `packages/core/test/vault-model.test.ts`, `packages/frame/test/controller-m3.test.ts` |
+| 휴지통·복원·비우기 | `src/core/Database`, `Group` | ✅ | M3 | 이전 그룹 기억은 KDBX 4.1 파일에서만 저장된다(새 금고는 4.0) · `packages/core/test/vault-model.test.ts`, `e2e/panel-m3.spec.ts` |
+| 자리표시자(`{TITLE}`, `{URL:HOST}`, `{DT_*}` …) | `src/core/Entry`, `EntryPlaceholders` | ✅ | M3 | `{DB_DIR}`은 해당 없음. 확장의 입력 값에도 적용 · `packages/core/test/search-placeholders.test.ts` |
+| 항목 참조 `{REF:…}` | 같음 | ✅ | M3 | `packages/core/test/search-placeholders.test.ts` |
+| 텍스트 변환 `{T-CONV}`, `{T-REPLACE-RX}` | 같음 | ✅ | M3 | `packages/core/test/search-placeholders.test.ts` |
 | URL 스킴 `cmd://` | `docs/topics/DatabaseOperations.adoc` | ❌ | — | 브라우저에서 명령 실행 불가 |
 | URL 스킴 `kdbx://` | 같음 | 🔁 | M9 | `haskp://vault/<vault_id>` |
 | Auto-Type 설정(항목·그룹) | `src/core/AutoTypeAssociations` | ❌ | — | 데이터는 그대로 보존 |
-| 자주 쓰는 사용자명 자동완성 | `Config::AutocompleteSuggestions` | ✅ | M3 | |
-| 새 항목에 비밀번호 자동 생성 | `Config::AutoGeneratePasswordForNewEntries` | ✅ | M3 | |
-| 그룹 중첩, 이름·메모·아이콘·만료, 검색 포함 상속 | `src/core/Group`, `src/gui/group/` | ✅ | M3 | |
+| 자주 쓰는 사용자명 자동완성 | `Config::AutocompleteSuggestions` | ✅ | M3 | `packages/core/test/vault-model.test.ts` |
+| 새 항목에 비밀번호 자동 생성 | `Config::AutoGeneratePasswordForNewEntries` | ✅ | M3 | 기본 켬(KeePassXC는 끔) |
+| 그룹 중첩, 이름·메모·아이콘·만료, 검색 포함 상속 | `src/core/Group`, `src/gui/group/` | ✅ | M3 | 그룹을 고르면 하위 그룹 항목까지 보인다 · `packages/core/test/vault-model.test.ts`, `e2e/panel-m3.spec.ts` |
 | 그룹 브라우저 옵션(숨김, 자동 제출 건너뛰기, HTTP 인증 전용·제외, `www.` 무시, 키 제한) | `src/browser/BrowserService` | ✅ | M4 | 키 제한은 "특정 기기만"으로 대응 |
 | 리포트에서 제외 | `Entry::setExcludeFromReports` | ✅ | M6 | `KnownBad`, `QualityCheck` |
 
@@ -77,17 +77,17 @@
 | 기능 | 원본 위치 | 처리 | M | 비고 |
 |---|---|---|---|---|
 | 기본 검색(제목·사용자명·URL·태그·메모) | `src/core/EntrySearcher` | ✅ | M1 | 태그는 M3 · `packages/frame/test/table-model.test.ts` |
-| 수식어 `-` `!` `+` `*` | 같음 | ✅ | M3 | |
-| 필드 지정 `t` `u` `p`/`pw` `url` `n` `attr` `attach` `g` `tag` | 같음 | ✅ | M3 | |
-| `is:expired`, `is:weak`, `has:totp`, `uuid:` | 같음 | ✅ | M3 | |
-| 와일드카드 `*` `?`, 논리합 `\|`, 따옴표 | 같음 | ✅ | M3 | |
-| 대소문자 구분, 현재 그룹 한정 | `src/gui/SearchWidget` | ✅ | M3 | |
-| 저장된 검색, 태그 패널 | `src/gui/tag/` | ✅ | M3 | |
+| 수식어 `-` `!` `+` `*` | 같음 | ✅ | M3 | `packages/core/test/search-placeholders.test.ts` |
+| 필드 지정 `t` `u` `p`/`pw` `url` `n` `attr` `attach` `g` `tag` | 같음 | ✅ | M3 | `packages/core/test/search-placeholders.test.ts` |
+| `is:expired`, `is:weak`, `has:totp`, `uuid:` | 같음 | ✅ | M3 | `packages/core/test/search-placeholders.test.ts` |
+| 와일드카드 `*` `?`, 논리합 `\|`, 따옴표 | 같음 | ✅ | M3 | `packages/core/test/search-placeholders.test.ts` |
+| 대소문자 구분, 현재 그룹 한정 | `src/gui/SearchWidget` | ✅ | M3 | `packages/core/test/search-placeholders.test.ts` |
+| 저장된 검색, 태그 패널 | `src/gui/tag/` | ✅ | M3 | 저장된 검색은 KeePassXC와 같은 `KPXC_SavedSearch` · `packages/core/test/vault-model.test.ts`, `e2e/panel-m3.spec.ts` |
 | 항목 표의 열(그룹, 제목, 사용자명, 비밀번호, URL, 메모, 만료, 생성, 수정, 접근, 첨부, 크기, TOTP, 강도, 색) | `src/gui/entry/EntryModel` | ✅ | M1, M3 | 요청 열(저장일·사이트명·주소·아이디·비밀번호)은 M1 |
-| 열 정렬·표시 선택 | `src/gui/entry/EntryView` | ✅ | M3 | |
-| 미리보기 창 | `src/gui/EntryPreviewWidget` | ✅ | M3 | |
-| 사용자명·비밀번호·메모 숨김 | `Config::GUI_Hide*`, `Security_HideNotes` | ✅ | M3 | 비밀번호 숨김은 M1부터 기본 |
-| 잠금 해제 시 만료(임박) 항목 표시 | `Config::GUI_ShowExpiredEntriesOnDatabaseUnlock` | ✅ | M3 | 기본 3일 전 |
+| 열 정렬·표시 선택 | `src/gui/entry/EntryView` | ✅ | M3 | 고른 열은 HA 사용자 설정(`table_columns`) · `e2e/panel-m3.spec.ts` |
+| 미리보기 창 | `src/gui/EntryPreviewWidget` | ✅ | M3 | `e2e/panel-m3.spec.ts` |
+| 사용자명·비밀번호·메모 숨김 | `Config::GUI_Hide*`, `Security_HideNotes` | ✅ | M3 | 비밀번호 숨김은 M1부터 기본 · `tests/test_websocket_api.py` |
+| 잠금 해제 시 만료(임박) 항목 표시 | `Config::GUI_ShowExpiredEntriesOnDatabaseUnlock` | ✅ | M3 | 기본 3일 전 · `packages/frame/test/controller-m3.test.ts` |
 | 테마 | `src/gui/styles/` | 🔁 | M1 | Home Assistant 테마 색을 따른다 |
 | 컴팩트 모드 | `Config::GUI_CompactMode` | ✅ | M7 | |
 | 키보드 단축키 | `docs/topics/KeyboardShortcuts.adoc` | ✅ | M3, M7 | 프레임 안에서 동작 |
@@ -100,15 +100,15 @@
 | 기능 | 원본 위치 | 처리 | M | 비고 |
 |---|---|---|---|---|
 | 길이, 대문자·소문자·숫자 | `src/core/PasswordGenerator` | ✅ | M2 | 기본 길이 20 |
-| 특수문자 세부 묶음(괄호, 구두점, 따옴표, 대시, 수학, 로고그램), 확장 ASCII | 같음 | ✅ | M3 | |
-| 추가 문자, 제외 문자, 비슷한 문자 제외, 모든 묶음에서 한 글자 이상 | 같음 | ✅ | M3 | |
-| 엔트로피·품질 표시 | `src/gui/PasswordGeneratorWidget` | ✅ | M3 | |
-| 패스프레이즈(단어 수, 구분자, 대소문자 4종, 단어 목록) | `src/core/PassphraseGenerator` | ✅ | M3 | EFF 목록 + 사용자 목록 |
-| 생성기 설정 기억 | `Config::PasswordGenerator_*` | ✅ | M3 | |
-| TOTP 설정(RFC 6238, Steam, 사용자 지정) | `src/core/Totp`, `src/gui/TotpSetupDialog` | ✅ | M3 | |
-| TOTP 표시·복사·남은 시간 | `src/gui/TotpDialog` | ✅ | M3 | |
-| TOTP QR 내보내기 | `src/gui/TotpExportSettingsDialog`, `src/qrcode/` | ✅ | M3 | |
-| 구형 TOTP 형식 읽기(`TOTP Seed`, `TimeOtp-*`) | `src/core/Totp` | ✅ | M3 | |
+| 특수문자 세부 묶음(괄호, 구두점, 따옴표, 대시, 수학, 로고그램), 확장 ASCII | 같음 | ✅ | M3 | `packages/core/test/generator-full.test.ts` |
+| 추가 문자, 제외 문자, 비슷한 문자 제외, 모든 묶음에서 한 글자 이상 | 같음 | ✅ | M3 | `packages/core/test/generator-full.test.ts` |
+| 엔트로피·품질 표시 | `src/gui/PasswordGeneratorWidget` | ✅ | M3 | zxcvbn에 무작위 구간은 글자 집합 크기로 계산(zxcvbn-c 방식) · `packages/core/test/generator-full.test.ts` |
+| 패스프레이즈(단어 수, 구분자, 대소문자 4종, 단어 목록) | `src/core/PassphraseGenerator` | ✅ | M3 | EFF 목록 + 사용자 목록 · `packages/core/test/generator-full.test.ts` |
+| 생성기 설정 기억 | `Config::PasswordGenerator_*` | ✅ | M3 | HA 사용자 설정(`generator`) · `packages/frame/test/controller-m3.test.ts`, `e2e/panel-m3.spec.ts` |
+| TOTP 설정(RFC 6238, Steam, 사용자 지정) | `src/core/Totp`, `src/gui/TotpSetupDialog` | ✅ | M3 | RFC 6238 SHA-1·256·512 시험 벡터 · `packages/core/test/totp.test.ts` |
+| TOTP 표시·복사·남은 시간 | `src/gui/TotpDialog` | ✅ | M3 | `packages/core/test/totp.test.ts`, `packages/frame/test/controller-m3.test.ts` |
+| TOTP QR 내보내기 | `src/gui/TotpExportSettingsDialog`, `src/qrcode/` | ✅ | M3 | `packages/core/test/totp.test.ts` |
+| 구형 TOTP 형식 읽기(`TOTP Seed`, `TimeOtp-*`) | `src/core/Totp` | ✅ | M3 | `packages/core/test/totp.test.ts` |
 | 브라우저에서 TOTP 입력 | `BrowserService::getCurrentTotp` | ✅ | M4 | |
 
 ## E. 리포트
@@ -127,17 +127,17 @@
 
 | 기능 | 원본 위치 | 처리 | M | 비고 |
 |---|---|---|---|---|
-| CSV 가져오기(열 매핑, 미리보기, 구분자·인코딩) | `src/format/CsvParser`, `src/gui/csvImport/` | ✅ | M3 | 크롬·엣지·파이어폭스 프리셋 추가 |
-| 1Password 1PUX | `src/format/OPUXReader` | ✅ | M3 | |
+| CSV 가져오기(열 매핑, 미리보기, 구분자·인코딩) | `src/format/CsvParser`, `src/gui/csvImport/` | ✅ | M3 | 크롬·엣지·파이어폭스 프리셋 추가 · `packages/core/test/io.test.ts`, `e2e/panel-m3.spec.ts` |
+| 1Password 1PUX | `src/format/OPUXReader` | ✅ | M3 | `packages/core/test/io.test.ts` |
 | 1Password OPVault | `src/format/OpVaultReader*` | ⏳ | M10 | 구형 형식 |
-| Bitwarden JSON(암호화 내보내기 포함) | `src/format/BitwardenReader` | ✅ | M3 | |
-| Proton Pass JSON | `src/format/ProtonPassReader` | ✅ | M3 | |
-| KDBX 가져오기 | `src/gui/wizard/ImportWizard` | ✅ | M3 | 금고로 그대로 올리기 또는 하위 그룹으로 합치기 |
+| Bitwarden JSON(암호화 내보내기 포함) | `src/format/BitwardenReader` | ✅ | M3 | PBKDF2·Argon2id 암호화 내보내기는 KeePassXC 시험 자료로 확인 · `packages/core/test/io.test.ts` |
+| Proton Pass JSON | `src/format/ProtonPassReader` | ✅ | M3 | 암호화하지 않은 JSON·zip · `packages/core/test/io.test.ts` |
+| KDBX 가져오기 | `src/gui/wizard/ImportWizard` | ✅ | M3 | 금고로 그대로 올리기 또는 하위 그룹으로 합치기(새 UUID, 참조 고침) · `packages/core/test/io.test.ts`, `packages/frame/test/controller-m3.test.ts` |
 | 원격 데이터베이스 가져오기 | `src/gui/remote/` | ❌ | — | 명령 실행이 필요 |
-| CSV 내보내기 | `src/format/CsvExporter` | ✅ | M3 | 열 구성 동일 |
-| XML 내보내기 | `src/format/KdbxXmlWriter` | ✅ | M3 | |
-| HTML 내보내기(인쇄용) | `src/format/HtmlExporter` | ✅ | M3 | |
-| 데이터베이스 백업 저장 | `DatabaseWidget` | ✅ | M3 | KDBX 내려받기 |
+| CSV 내보내기 | `src/format/CsvExporter` | ✅ | M3 | 열 구성 동일(휴지통 제외) · `packages/core/test/io.test.ts`, `packages/core/test/m3-preservation.test.ts`(KeePassXC CSV와 값 비교) |
+| XML 내보내기 | `src/format/KdbxXmlWriter` | ✅ | M3 | `packages/core/test/io.test.ts`, `packages/core/test/m3-preservation.test.ts`(KeePassXC가 가져옴) |
+| HTML 내보내기(인쇄용) | `src/format/HtmlExporter` | ✅ | M3 | 금고 문자열은 모두 이스케이프, 스크립트 금지 CSP · `packages/core/test/io.test.ts` |
+| 데이터베이스 백업 저장 | `DatabaseWidget` | ✅ | M3 | KDBX 내려받기, 서버 백업 목록에서 내려받기·되돌리기 · `packages/frame/test/controller-m3.test.ts`, `e2e/panel-m3.spec.ts` |
 | 설정 가져오기·내보내기 | `Config::importSettings` | ✅ | M7 | |
 
 ## G. 브라우저 연동
@@ -231,9 +231,9 @@
 | 유휴 시 잠금(900초) | `Config::Security_LockDatabaseIdle*` | ✅ | M1 | 기본 15분 · `packages/frame/test/controller.test.ts` |
 | 화면 잠금·사용자 전환 시 잠금 | `Config::Security_LockDatabaseScreenLock` | 🔁 | M2 | `chrome.idle`의 `locked`(기본 켬) · 사람 확인 [MANUAL_CHECKS.md](MANUAL_CHECKS.md) 11번 |
 | 최소화 시 잠금 | `Config::Security_LockDatabaseMinimize` | 🔁 | M1 | 패널이 숨겨진 뒤 일정 시간(기본 5분, 바로·안 함 선택) |
-| 검색어 자동 지우기 | `Config::Security_ClearSearch*` | ✅ | M3 | |
-| 미리보기에서 비밀번호·TOTP 숨김 | `Config::Security_Hide*PreviewPanel` | ✅ | M3 | |
-| 휴지통 이동 확인 | `Config::Security_NoConfirmMoveEntryToRecycleBin` | ✅ | M3 | |
+| 검색어 자동 지우기 | `Config::Security_ClearSearch*` | ✅ | M3 | `clear_search_minutes` |
+| 미리보기에서 비밀번호·TOTP 숨김 | `Config::Security_Hide*PreviewPanel` | ✅ | M3 | `hide_password_preview`(기본 켬)·`hide_totp_preview` |
+| 휴지통 이동 확인 | `Config::Security_NoConfirmMoveEntryToRecycleBin` | ✅ | M3 | 기본 켬(KeePassXC는 끔) |
 | 빠른 잠금 해제(Windows Hello, Touch ID) | `src/quickunlock/` | 🔁 | M5 | WebAuthn PRF, PIN |
 | 데이터베이스 비밀번호 최소 품질 | `Config::Security_DatabasePasswordMinimumQuality` | ✅ | M1 | zxcvbn "양호"(3) 이상 |
 | 화면 캡처 방지 | `docs/topics/UserInterface.adoc` | ❌ | — | 웹에서 불가. 창이 비활성일 때 가리는 옵션(M7) |

@@ -160,6 +160,9 @@ async function handleUi(request: UiRequest): Promise<unknown> {
         op: 'unlock',
         vaultId: request.vaultId,
         password: request.password,
+        ...(request.keyFile === undefined
+          ? {}
+          : { keyFile: request.keyFile, rememberKeyFile: request.rememberKeyFile === true }),
       });
       if (settings.vaultId !== request.vaultId)
         await saveSettings({ ...settings, vaultId: request.vaultId });
@@ -167,6 +170,16 @@ async function handleUi(request: UiRequest): Promise<unknown> {
       await refreshBadge(status);
       return status;
     }
+    case 'vault.key_files':
+      return toEngine<string[]>({ op: 'key_files' });
+    case 'vault.key_file_set':
+      return toEngine<string[]>({
+        op: 'key_file_set',
+        vaultId: request.vaultId,
+        keyFile: request.keyFile,
+      });
+    case 'vault.key_file_forget':
+      return toEngine<string[]>({ op: 'key_file_forget', vaultId: request.vaultId });
     case 'vault.lock': {
       const status = await toEngine<EngineStatus>({ op: 'lock', reason: 'manual' });
       await chrome.alarms.clear(AUTOLOCK_ALARM);

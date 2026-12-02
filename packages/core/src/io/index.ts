@@ -6,7 +6,7 @@
  */
 import * as kdbxweb from 'kdbxweb';
 import { installArgon2 } from '../vault/argon2';
-import type { Kdbx } from '../vault/kdbx';
+import { makeCredentials, type Kdbx } from '../vault/kdbx';
 import { BOM } from './csv';
 import { ImportError } from './errors';
 
@@ -60,11 +60,7 @@ export async function importKdbx(
   keyFile?: ArrayBuffer,
 ): Promise<Kdbx> {
   installArgon2();
-  const credentials = new kdbxweb.KdbxCredentials(
-    kdbxweb.ProtectedValue.fromString(password),
-    keyFile,
-  );
-  return kdbxweb.Kdbx.load(data, credentials);
+  return kdbxweb.Kdbx.load(data, makeCredentials(password, keyFile));
 }
 
 /** KeePass 2 XML (unencrypted export) as a temporary database. */

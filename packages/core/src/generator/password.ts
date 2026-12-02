@@ -8,7 +8,7 @@
  * Defaults follow KeePassXC Config.cpp: length 20, lower + upper + digits +
  * special characters, exclude look-alikes, one from every group.
  */
-import { passwordStrength } from '../strength/index';
+import { entropyBits } from '../strength/index';
 import { randomBelow, type RandomSource } from './index';
 
 export interface PasswordSettings {
@@ -148,6 +148,5 @@ export function qualityOf(bits: number): Quality {
 
 /** Estimated entropy of a password in bits (zxcvbn, like KeePassXC). */
 export function passwordEntropy(password: string): number {
-  if (!password) return 0;
-  return passwordStrength(password).guessesLog10 * Math.log2(10);
+  return entropyBits(password);
 }

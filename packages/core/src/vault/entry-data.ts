@@ -21,7 +21,7 @@ import {
   clampIcon,
   ICON_KEY,
 } from './groups';
-import type { Kdbx, KdbxEntry, KdbxGroup } from './kdbx';
+import { pushHistory, type Kdbx, type KdbxEntry, type KdbxGroup } from './kdbx';
 
 export const STANDARD_FIELDS = ['Title', 'UserName', 'Password', 'URL', 'Notes'] as const;
 export type StandardField = (typeof STANDARD_FIELDS)[number];
@@ -345,7 +345,7 @@ export async function saveEntry(
 ): Promise<boolean> {
   const entry = findAnyEntry(db, id);
   if (!entry) return false;
-  entry.pushHistory();
+  pushHistory(entry);
   applyEdit(db, entry, edit);
   await applyAttachments(db, entry, attachments);
   entry.times.update();
@@ -408,7 +408,7 @@ export function restoreHistoryItem(db: Kdbx, id: string, index: number): boolean
   const entry = findAnyEntry(db, id);
   const item = entry?.history[index];
   if (!entry || !item) return false;
-  entry.pushHistory();
+  pushHistory(entry);
   entry.icon = item.icon;
   entry.customIcon = item.customIcon;
   entry.fgColor = item.fgColor;
@@ -581,7 +581,7 @@ export function renameTag(db: Kdbx, from: string, to: string): number {
   let changed = 0;
   for (const entry of rootGroup(db).allEntries()) {
     if (!entry.tags.includes(from)) continue;
-    entry.pushHistory();
+    pushHistory(entry);
     entry.tags = normaliseTags(entry.tags.map((tag) => (tag === from ? target : tag)));
     entry.times.update();
     truncateHistory(db, entry);

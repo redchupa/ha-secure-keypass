@@ -119,6 +119,16 @@ describe('generateFromSettings', () => {
     expect(passwordEntropy('')).toBe(0);
     expect(passwordEntropy('password')).toBeLessThan(40);
     expect(passwordEntropy(generateFromSettings(settings({ length: 32 })))).toBeGreaterThan(100);
+    // Random characters count by their character set (zxcvbn-c), not 10 per
+    // character: the default 20-character password is not "weak".
+    for (let i = 0; i < 20; i++) {
+      expect(qualityOf(passwordEntropy(generateFromSettings(settings({}))))).not.toMatch(
+        /bad|poor|weak/,
+      );
+    }
+    // Dictionary words and keyboard walks still score low.
+    expect(passwordEntropy('Password123!')).toBeLessThan(40);
+    expect(passwordEntropy('qwertyuiop')).toBeLessThan(40);
   });
 });
 

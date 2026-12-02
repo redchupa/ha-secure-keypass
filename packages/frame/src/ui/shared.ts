@@ -31,11 +31,20 @@ export function icon(path: string): TemplateResult {
   </svg>`;
 }
 
-/** A square SVG drawing of one path (QR codes); `d` holds numbers only. */
-export function svgPath(d: string, size: number, className: string, label: string): TemplateResult {
+/**
+ * A square SVG drawing of one path (QR codes); `d` holds numbers only.
+ * `margin` adds empty modules around it (QR codes need a 4-module quiet zone).
+ */
+export function svgPath(
+  d: string,
+  size: number,
+  className: string,
+  label: string,
+  margin = 4,
+): TemplateResult {
   return html`<svg
     class=${className}
-    viewBox=${`0 0 ${size} ${size}`}
+    viewBox=${`${-margin} ${-margin} ${size + 2 * margin} ${size + 2 * margin}`}
     role="img"
     aria-label=${label}
     shape-rendering="crispEdges"

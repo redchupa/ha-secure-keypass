@@ -11,6 +11,8 @@
  * - language switch
  * - revoking the browser in the panel locks its open vault at once, also
  *   when the browser missed the live event
+ * - a key file added in the panel: chosen in the popup or the options page,
+ *   remembered in this browser, forgotten again (M3, PARITY A)
  *
  * Runs a TEST build (packages/extension/dist-e2e) that pre-grants the fake
  * hosts and lets the popup target a tab with ?tab=<id>, because Playwright
@@ -465,4 +467,63 @@ test('a revoked browser that missed the event still locks', async () => {
   await expect.poll(() => inExtension(() => chrome.action.getBadgeText({}))).toBe('!');
   await openPopup();
   await expect(popup.getByText('Sign-in needed')).toBeVisible();
+});
+
+test('a key file added in the panel: the popup asks for it and can remember it', async () => {
+  const KEY_FILE = {
+    name: 'family.key',
+    mimeType: 'application/octet-stream',
+    buffer: Buffer.from('synthetic e2e key file, any bytes work'),
+  };
+  await signInAgain();
+
+  // The panel adds a key file to the master key (current password re-checked).
+  await panel.reload();
+  const f = frame(panel);
+  await f.locator('#password').fill(MASTER);
+  await f.getByRole('button', { name: 'Unlock' }).click();
+  await f.locator('#menu-tools').click();
+  await f.locator('#open-vault-settings').click();
+  await f.locator('#vs-master').click();
+  await f.locator('input[name="current-password"]').fill(MASTER);
+  await f.locator('input[name="new-password"]').fill(MASTER);
+  await f.locator('input[name="confirm-password"]').fill(MASTER);
+  await f.locator('#new-key-file').setInputFiles(KEY_FILE);
+  await f.locator('#change-master-key').click();
+  await expect(f.locator('#vault-settings')).toContainText('Master key changed.');
+  const [vaultId] = fake.vaults.keys();
+  expect(fake.vaults.get(vaultId!)?.meta.credentials_epoch).toBe(1);
+
+  // The master password alone no longer opens it.
+  await openPopup();
+  await popup.locator('#master').fill(MASTER);
+  await popup.locator('#unlock').click();
+  await expect(popup.getByRole('alert')).toContainText('Wrong master password');
+
+  // Chosen in the popup and remembered (the default) once it opened the vault.
+  await popup.locator('#key-file').setInputFiles(KEY_FILE);
+  await expect(popup.locator('#key-file-name')).toHaveText('family.key');
+  await expect(popup.locator('#remember-key-file')).toBeChecked();
+  await popup.locator('#master').fill(MASTER);
+  await popup.locator('#unlock').click();
+  await expect(popup.locator('#search')).toBeVisible();
+  await popup.locator('#lock').click();
+  await expect(popup.locator('#key-file-remembered')).toBeVisible();
+  await unlockPopup();
+
+  // Forgotten in the options page: the password alone fails again …
+  await options.reload();
+  await expect(options.locator('#key-file-state')).toBeVisible();
+  await options.locator('#key-file-forget').click();
+  await expect(options.locator('#key-file')).toBeAttached();
+  await openPopup();
+  await popup.locator('#lock').click();
+  await popup.locator('#master').fill(MASTER);
+  await popup.locator('#unlock').click();
+  await expect(popup.getByRole('alert')).toContainText('Wrong master password');
+
+  // … and chosen there instead (no popup to close while a file dialog is open).
+  await options.locator('#key-file').setInputFiles(KEY_FILE);
+  await expect(options.locator('#key-file-state')).toBeVisible();
+  await unlockPopup();
 });

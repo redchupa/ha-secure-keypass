@@ -41,10 +41,10 @@ npm run build
 ```
 
 ```powershell
-wsl -d Ubuntu-24.04 -- bash -c "cd /mnt/c/<checkout> && bash scripts/dev-ha-wsl.sh"
+wsl -d Ubuntu-24.04 -- bash -lc "cd /mnt/c/<checkout> && bash scripts/dev-ha-wsl.sh"
 ```
 
-- `~/haskp-dev/`에 HA 2026.11.3 가상환경과 설정 폴더를 만들고, 통합을 이 체크아웃에서 심볼릭 링크로 연결한다(`HASKP_HA_VERSION`으로 버전 변경). 프레임 HTML은 설정 항목을 불러올 때 읽으므로, 다시 빌드한 뒤에는 HA를 재시작한다.
+- `bash -lc`(로그인 셸)라야 `~/.local/bin`의 `uv`가 PATH에 들어온다. `~/haskp-dev/`에 HA 2026.11.3 가상환경과 설정 폴더를 만들고, 통합을 이 체크아웃에서 심볼릭 링크로 연결한다(`HASKP_HA_VERSION`으로 버전 변경). 프레임 HTML은 설정 항목을 불러올 때 읽으므로, 다시 빌드한 뒤에는 HA를 재시작한다.
 - Windows 브라우저에서 `http://localhost:8123`(WSL2가 localhost를 전달). localhost는 보안 컨텍스트라 패널 프레임이 동작한다.
 - 처음 한 번 온보딩(개발용 계정을 무작위 비밀번호로 만들고 `~/haskp-dev/dev-credentials.json`(권한 600)에 저장, 통합 추가까지):
 
@@ -69,9 +69,9 @@ Import-Certificate -FilePath certs\root.crt -CertStoreLocation Cert:\CurrentUser
 4. **HA 2026.11부터 HTTP 설정은 UI에서 한다.** 설정 › 시스템 › 네트워크에서 X-Forwarded-For 사용을 켜고 신뢰 프록시에 Docker 네트워크(`172.16.0.0/12`)를 넣은 뒤 **5분 안에 확인**한다. 확인하지 않으면 HA가 이전 설정으로 되돌리고 재시작한다. `configuration.yaml`의 `http:` 블록은 폐기 예정이라 예시 설정에서 뺐다.
 5. `https://ha.test` 접속.
 
-## 실제 HA에서 패널 확인 (M1)
+## 실제 HA에서 패널 확인 (M1, M3)
 
-개발용 HA를 띄운 뒤(위 A) Windows에서 실행한다. 패널 로드 → 금고 만들기 또는 잠금 해제 → 계정 추가 → 표(가림·보기 버튼) → 디스크의 KDBX를 마스터 비밀번호로 열어 확인(평문 없음) → 잠금·해제 → HTTP 주소에서 HTTPS 안내까지 확인하고 결과를 JSON으로 낸다.
+개발용 HA를 띄운 뒤(위 A) Windows에서 실행한다. 패널 로드 → 금고 만들기 또는 잠금 해제 → 계정 추가 → 표(가림·보기 버튼) → 디스크의 KDBX를 마스터 비밀번호로 열어 확인(평문 없음) → 잠금·해제 → (M3) 열 선택이 HA 사용자 설정에 저장 → 같은 비밀번호로 마스터 키 변경(다시 암호화, `credentials_epoch` +1) → 가장 최근 백업 되돌리기(새 리비전, 계정 그대로) → 콘솔에 CSP 위반 없음 → HTTP 주소에서 HTTPS 안내까지 확인하고 결과를 JSON으로 낸다. 다시 돌려도 된다(마스터 비밀번호는 그대로다).
 
 ```powershell
 $env:HASKP_DEV_CREDS = '\\wsl.localhost\Ubuntu-24.04\home\<user>\haskp-dev\dev-credentials.json'; $env:HASKP_DEV_CONFIG = '\\wsl.localhost\Ubuntu-24.04\home\<user>\haskp-dev\config'; node scripts/verify-dev-ha.mjs

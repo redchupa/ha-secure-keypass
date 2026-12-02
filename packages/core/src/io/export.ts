@@ -8,6 +8,7 @@
  * carries a CSP that forbids scripts, so a hostile entry cannot turn the
  * printout into a page that runs code (invariant I9 applies to files too).
  */
+import { resolvedField } from '../placeholders/index';
 import { readTotp, writeTotpSettings } from '../totp/index';
 import { fieldValue, isStandardField } from '../vault/entry-data';
 import { recycleBin, rootGroup } from '../vault/groups';
@@ -26,13 +27,22 @@ function isoSeconds(date: Date | undefined): string {
   return date ? date.toISOString().replace(/\.\d{3}Z$/, 'Z') : '';
 }
 
-/** Entry::totpSettingsString: an otpauth URI whatever the stored format. */
-export function totpUri(entry: KdbxEntry): string {
+/**
+ * Entry::totpSettingsString: an otpauth URI whatever the stored format, with
+ * title and username placeholders resolved (a clone's `{REF:U@I:…}` becomes
+ * the original's username, as in KeePassXC).
+ */
+export function totpUri(db: Kdbx, entry: KdbxEntry): string {
   const settings = readTotp((name) =>
     entry.fields.has(name) ? fieldValue(entry, name) : undefined,
   );
   return settings
-    ? writeTotpSettings(settings, fieldValue(entry, 'Title'), fieldValue(entry, 'UserName'), true)
+    ? writeTotpSettings(
+        settings,
+        resolvedField(db, entry, 'Title'),
+        resolvedField(db, entry, 'UserName'),
+        true,
+      )
     : '';
 }
 
@@ -62,7 +72,7 @@ export function exportCsv(db: Kdbx): string {
           fieldValue(entry, 'Password'),
           fieldValue(entry, 'URL'),
           fieldValue(entry, 'Notes'),
-          totpUri(entry),
+          totpUri(db, entry),
           String(entry.icon ?? 0),
           isoSeconds(entry.times.lastModTime),
           isoSeconds(entry.times.creationTime),

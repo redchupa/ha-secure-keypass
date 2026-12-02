@@ -19,6 +19,7 @@ import {
   findEntryByTitle,
   hashWasmArgon2,
   isKdbxError,
+  keyFileKey,
   makeCredentials,
   openVault,
   saveVault,
@@ -149,6 +150,22 @@ describe('S1 create, save and open KDBX 4', () => {
     await expect(openVault(bytes, makeCredentials(TEST_PASSWORD))).rejects.toSatisfy((e: unknown) =>
       isKdbxError(e, ErrorCodes.InvalidKey),
     );
+  });
+
+  it('a key file is reduced to 32 bytes that open the vault the same way', async () => {
+    const keyFile = new TextEncoder().encode('synthetic key file content for tests').buffer;
+    const db = createVault({ name: 'S1', password: TEST_PASSWORD, keyFile, kdf: FAST_KDF });
+    const bytes = await saveVault(db);
+    const key = await keyFileKey(keyFile);
+    expect(key.byteLength).toBe(32);
+    const copy = new Uint8Array(key.slice(0));
+    // kdbxweb XORs a 32-byte key file in place; makeCredentials must hand it a copy.
+    expect(await openVault(bytes.slice(0), makeCredentials(TEST_PASSWORD, key))).toBeDefined();
+    expect(new Uint8Array(key)).toEqual(copy);
+    expect(await openVault(bytes.slice(0), makeCredentials(TEST_PASSWORD, key))).toBeDefined();
+    await expect(
+      keyFileKey(new TextEncoder().encode('<KeyFile></KeyFile>').buffer),
+    ).rejects.toSatisfy((e: unknown) => isKdbxError(e));
   });
 
   it('reads KDBX 3.1 (AES-KDF), the format keepassxc-cli db-create still writes', async () => {

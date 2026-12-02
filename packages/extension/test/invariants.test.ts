@@ -213,6 +213,47 @@ describe('I4: the target page comes from chrome.tabs', () => {
     expect(result).toMatchObject({ origin: null, logins: [] });
   });
 
+  it('key files travel as bounded base64 with the unlock or for one vault', () => {
+    const unlock = {
+      to: 'background',
+      kind: 'vault.unlock',
+      vaultId: 'a'.repeat(32),
+      password: 'p',
+    };
+    expect(parseUiRequest(unlock)).not.toBeNull();
+    expect(parseUiRequest({ ...unlock, keyFile: 'AAEC', rememberKeyFile: true })).toEqual({
+      kind: 'vault.unlock',
+      vaultId: 'a'.repeat(32),
+      password: 'p',
+      keyFile: 'AAEC',
+      rememberKeyFile: true,
+    });
+    expect(parseUiRequest({ ...unlock, keyFile: 'not base64!' })).toBeNull();
+    expect(parseUiRequest({ ...unlock, keyFile: '' })).toBeNull();
+    expect(parseUiRequest({ ...unlock, keyFile: 'A'.repeat(14 * 1024 * 1024) })).toBeNull();
+    expect(parseUiRequest({ ...unlock, rememberKeyFile: 'yes' })).toBeNull();
+    expect(
+      parseUiRequest({
+        to: 'background',
+        kind: 'vault.key_file_set',
+        vaultId: 'x',
+        keyFile: 'AAEC',
+      }),
+    ).toBeNull();
+    expect(
+      parseEngineRequest({
+        to: 'offscreen',
+        request: { op: 'unlock', vaultId: 'b'.repeat(32), password: 'p', keyFile: 'AAEC' },
+      }),
+    ).not.toBeNull();
+    expect(
+      parseEngineRequest({
+        to: 'offscreen',
+        request: { op: 'key_file_forget', vaultId: 'b'.repeat(32), extra: 1 },
+      }),
+    ).toBeNull();
+  });
+
   it('drops malformed and unknown messages', () => {
     expect(parseUiRequest({ to: 'background', kind: 'eval', code: 'x' })).toBeNull();
     expect(parseUiRequest({ to: 'offscreen', kind: 'state' })).toBeNull();

@@ -5,6 +5,7 @@
  */
 import { installArgon2 } from '@haskp/core/vault';
 import {
+  base64ToBytes,
   errorCode,
   ExtensionError,
   isErrorReply,
@@ -76,7 +77,18 @@ async function handle(request: EngineRequest): Promise<unknown> {
     case 'vaults':
       return engine.vaults(request.refresh);
     case 'unlock':
-      return engine.unlock(request.vaultId, request.password);
+      return engine.unlock(
+        request.vaultId,
+        request.password,
+        request.keyFile === undefined ? undefined : base64ToBytes(request.keyFile),
+        request.rememberKeyFile === true,
+      );
+    case 'key_files':
+      return engine.keyFiles();
+    case 'key_file_set':
+      return engine.setKeyFile(request.vaultId, base64ToBytes(request.keyFile));
+    case 'key_file_forget':
+      return engine.forgetKeyFile(request.vaultId);
     case 'lock':
       return engine.lock(request.reason);
     case 'sync':

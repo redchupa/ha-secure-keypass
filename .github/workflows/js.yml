@@ -31,7 +31,7 @@ jobs:
           ! grep -E '<script[^>]+src=' packages/frame/dist/frame.html
 
   keepassxc-interop:
-    name: KeePassXC interop (S1)
+    name: KeePassXC interop (S1, M3)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -44,7 +44,9 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends keepassxc
       - run: keepassxc-cli --version
       - run: npm ci
-      - run: npx vitest run packages/core/test/s1-keepassxc-cli.test.ts
+      # S1: both directions with keepassxc-cli. M3: every field of a vault
+      # KeePassXC made survives our edits, CSV parity, our XML export imports.
+      - run: npx vitest run packages/core/test/s1-keepassxc-cli.test.ts packages/core/test/m3-preservation.test.ts
         env:
           HASKP_REQUIRE_KEEPASSXC: '1'
 

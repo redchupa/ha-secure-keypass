@@ -1,6 +1,6 @@
 # 프로토콜 — HTTP API, WebSocket, 셸 ↔ 프레임
 
-M1·M2 기준 구현 명세. 설계 배경은 [PLAN.md](../PLAN.md) §4.5–§4.9, 불변식은 §4.3.
+M1–M3 기준 구현 명세. 설계 배경은 [PLAN.md](../PLAN.md) §4.5–§4.9, 불변식은 §4.3.
 서버 코드는 `custom_components/ha_secure_keypass/`, 메시지 스키마는 `packages/core/src/frame-protocol.ts`가 기준이다.
 
 원칙: 서버 API 어디에도 평문·마스터 비밀번호·파생 키를 담는 필드가 없다(I1). 금고 본문은 KDBX 바이트 그대로 오간다.
@@ -15,13 +15,14 @@ M1·M2 기준 구현 명세. 설계 배경은 [PLAN.md](../PLAN.md) §4.5–§4.
 | GET | `/api/ha_secure_keypass/vaults` | — | `{vaults: [레코드]}` (내가 소유하거나 구성원인 금고) |
 | POST | `/api/ha_secure_keypass/vaults` | 본문 = KDBX, `X-HASKP-Label`(퍼센트 인코딩 UTF-8), 선택 `X-HASKP-SHA256`·`X-HASKP-Client` | 201 + 레코드, `ETag: "1"` |
 | GET | `/api/ha_secure_keypass/vaults/{id}/blob` | 선택 `If-None-Match: "N"` | 200 KDBX, `ETag`, `X-HASKP-Revision`, `X-HASKP-SHA256`, `Cache-Control: no-store` · 304 |
-| PUT | `/api/ha_secure_keypass/vaults/{id}/blob` | 본문 = KDBX, **`If-Match: "N"` 필수**, 선택 `X-HASKP-SHA256`·`X-HASKP-Client` | 200 + 레코드 · 412 `{code, current_revision}` · 428 |
+| PUT | `/api/ha_secure_keypass/vaults/{id}/blob` | 본문 = KDBX, **`If-Match: "N"` 필수**, 선택 `X-HASKP-SHA256`·`X-HASKP-Client`·`X-HASKP-Credentials-Changed: 1`(M3, 마스터 키를 바꾼 업로드) | 200 + 레코드 · 412 `{code, current_revision}` · 428 |
 | GET | `/api/ha_secure_keypass/vaults/{id}/backups/{rev}/blob` | — | 200 KDBX |
 | POST | `/api/ha_secure_keypass/devices` | 본문 없음. `X-HASKP-Device-Name`(퍼센트 인코딩 UTF-8, 64자 이하), `X-HASKP-Client`, 선택 `X-HASKP-Client-Version` | 201 새 기기 · 200 같은 토큰의 기기 갱신(이름·버전). 기기 레코드(아래) |
 | GET | `/ha_secure_keypass/frame.html` | 인증 없음 | 단일 HTML, 응답마다 새 nonce와 CSP(§3), 압축 |
 | GET | `/ha_secure_keypass/static/shell.js` | 인증 없음 | 패널 셸 모듈(허용 목록 파일만) |
 
 **레코드**: `vault_id`(32자 hex, 서버가 만든다), `owner_user_id`, `label`, `color`, `icon`, `revision`, `sha256`, `size`, `created_at`, `updated_at`, `updated_by{client, device_id}`, `kdbx{version, cipher, kdf, kdf_memory, kdf_iterations, kdf_parallelism}`, `credentials_epoch`, `members`.
+`credentials_epoch`는 마스터 키가 바뀐 횟수다. `X-HASKP-Credentials-Changed: 1`을 단 업로드가 성공할 때 금고별 잠금 안에서 1 올린다(M3). 서버는 키를 모르므로 클라이언트의 말만 기록한다. M5 간편 잠금 묶음은 이 값이 바뀌면 버린다.
 `kdbx{}`는 서버가 KDBX **바깥 헤더**에서 읽는다(시그니처, 버전 3/4, 암호, KDF, KDBX 4는 헤더 SHA-256까지 검사). 백업 목록은 인덱스가 아니라 디스크의 `backups/` 폴더가 기준이다.
 
 **기기 레코드**(M2): `device_id`(32자 hex), `name`, `client`, `client_version`, `created_at`, `last_used_at`(HA 리프레시 토큰의 마지막 사용 시각), `current`(이 요청·연결의 토큰으로 등록한 기기인지). 서버는 기기를 **요청의 리프레시 토큰 ID**에 묶어 저장하지만, 토큰 ID와 토큰 값은 어떤 응답에도 넣지 않는다. 클라이언트는 자기 자신만 등록할 수 있다. 같은 토큰으로 다시 등록하면 갱신이다. 리프레시 토큰이 사라진 기기(로그아웃, 만료, HA 프로필에서 삭제, 사용자 삭제)는 목록을 읽을 때·설정 항목을 불러올 때 지운다. 사용자당 50개. 등록된 기기가 금고를 올리면 레코드의 `updated_by.device_id`에 그 기기가 남는다.
@@ -52,7 +53,7 @@ M1·M2 기준 구현 명세. 설계 배경은 [PLAN.md](../PLAN.md) §4.5–§4.
 | `vaults/delete` | `vault_id` | 휴지통으로 이동(소유자만) |
 | `vaults/backups` | `vault_id` | `{backups: [{revision, size, created_at}]}` |
 | `vaults/restore_backup` | `vault_id`, `revision`, `base_revision` | 백업을 새 리비전으로(현재 파일은 먼저 백업) |
-| `prefs/get` · `prefs/set` | `prefs{language, auto_lock_minutes, lock_on_hidden_minutes, clipboard_clear_seconds}` | 사용자별 설정 |
+| `prefs/get` · `prefs/set` | `prefs{language, auto_lock_minutes, lock_on_hidden_minutes, clipboard_clear_seconds}` + M3 `table_columns`, `show_preview`, `hide_usernames`, `hide_notes`, `hide_password_preview`, `hide_totp_preview`, `copy_on_double_click`, `confirm_recycle`, `clear_search_minutes`, `expiring_days`, `autogenerate_password`, `autocomplete_usernames`, `generator{type, length, 글자 묶음 9개, additional, excluded, exclude_look_alike, every_group, word_count, separator, word_case}` | 사용자별 패널 설정(KeePassXC 응용 프로그램 설정에 해당). `set`은 일부만 보내도 되고 `generator`는 합친다. 비밀이 아니며, 이름에 비밀처럼 보이는 단어가 든 키(`hide_password_preview` 등)는 참·거짓만 받는다(`tests/test_invariants.py`) |
 | `lock_all` | — | 내 패널·확장 모두에 `lock_requested` |
 | `devices/list` | — | `{devices: [기기 레코드]}`(내 기기만) |
 | `devices/rename` | `device_id`, `name` | 기기 레코드 |
@@ -90,9 +91,10 @@ Content-Security-Policy: default-src 'none'; script-src 'nonce-N' 'wasm-unsafe-e
 | type | 필드 |
 |---|---|
 | `request_blob` | `req`, `vault_id` |
-| `upload` | `req`, `vault_id`, `if_match`, `last_synced_at`, `data`(KDBX `ArrayBuffer`, 전송) |
+| `upload` | `req`, `vault_id`, `if_match`, `last_synced_at`, `data`(KDBX `ArrayBuffer`, 전송), 선택 `credentials_changed`(M3: 셸이 `X-HASKP-Credentials-Changed: 1`을 단다) |
 | `create_vault` | `req`, `label`, `data` |
-| `ws_call` | `req`, `command` ∈ {`vaults/list`, `vaults/update`, `prefs/get`, `prefs/set`, `lock_all`, `devices/list`, `devices/rename`, `devices/revoke`}, 명령별로 검사한 `payload` |
+| `ws_call` | `req`, `command` ∈ {`vaults/list`, `vaults/update`, `vaults/backups`, `vaults/restore_backup`, `prefs/get`, `prefs/set`, `lock_all`, `devices/list`, `devices/rename`, `devices/revoke`}, 명령별로 검사한 `payload` |
+| `request_backup` | `req`, `vault_id`, `revision` (M3). 셸이 백업 블롭을 받아 `blob`으로 답한다. 프레임이 백업을 열어 지금 키로 열리는지 확인하고 미리 본다 |
 | `open_url` | `url`(http/https만, 2048자 이하). **사용자가 주소를 누를 때만** 보내는 유일한 금고 데이터 |
 | `stash_clear` | `vault_id` |
 | `pong` | — |
@@ -119,6 +121,8 @@ Content-Security-Policy: default-src 'none'; script-src 'nonce-N' 'wasm-unsafe-e
 - 오프라인·5xx → 보관본 + 5 s, 15 s, 30 s, 60 s, 5 min 간격 재시도
 - `vault_updated` 이벤트의 리비전이 본 것과 다르면 `pull`. 더 작으면 "서버가 이전 버전" 경고 후 사용자가 "내 버전 유지 / 서버 버전 사용"을 고른다
 - 다른 기기에서 마스터 키가 바뀌어 최신본이 열리지 않으면 현재 상태를 보관본으로 남기고 잠근다
+- 마스터 키 변경(M3): 프레임이 지금 키를 다시 확인(복합 키 해시 비교)한 뒤 `SyncClient.changeCredentials`. 새 키로 올린 업로드가 성공할 때까지 받는 쪽(pull)은 옛 키로 열고, 업로드에는 `credentials_changed`가 붙는다. 성공하면 새 키로 바꾼다
+- 백업 되돌리기(M3): `vaults/backups` 목록 → `request_backup`으로 받아 지금 키로 열리는지 본다 → `vaults/restore_backup{base_revision}`. 서버는 현재 파일을 먼저 백업하고 새 리비전으로 올린다. 다른 키로 만든 백업이면 경고 후 진행한다
 - 잠금: 수동 잠금에 저장 못 한 변경이 있으면 묻는다(계속 편집 / 사본 내려받기 / 그래도 잠금). 자동 잠금(유휴·숨김·`lock_requested`)은 암호문을 보관본으로 남기고 잠근다
 
 - 동시 편집 판정(M2): `SyncClient`는 마지막 동기화 뒤 이 기기에서 고친 항목의 **id**를 기억한다(`markDirty([id])`, 보관본에는 id만 저장). KDBX 시각은 초 단위라 같은 초에 양쪽이 바뀌면 kdbxweb이 판단하지 못하는데, 이때 실제로 이 기기에서 고친 항목만 로컬 쪽이 이기고, 다른 기기만 고친 항목은 원격 쪽이 이긴다(진 쪽은 항목 히스토리에 남는다). id를 모르는 예전 보관본은 시각으로 짐작한다.
@@ -133,7 +137,7 @@ Content-Security-Policy: default-src 'none'; script-src 'nonce-N' 'wasm-unsafe-e
 | 서비스워커 `background/` | 메시지 라우팅, HA 로그인(OAuth + PKCE, 장기 토큰), 토큰 갱신, 기기 등록, 탭 URL 읽기·입력 주입, 툴바 상태, 자동 잠금(`alarms`), 화면 잠금(`idle`) | 없음(액세스 토큰을 엔진에 넘겨 줄 뿐) |
 | offscreen 엔진 `offscreen/` | `VaultEngine`: 잠금 해제한 금고, 동기화(`SyncClient`), 암호문 캐시(IndexedDB), 실시간 이벤트(WebSocket), 클립보드 | 잠금 해제한 금고 |
 | 팝업 `popup/` | 현재 탭 계정 → 입력, 검색, 상세·복사, 추가·수정("현재 페이지에서 가져오기"), 생성기, 잠금 | 화면에 보이는 값만 |
-| 옵션 `options/` | 서버 주소(여러 개, 주소마다 선택 호스트 권한), 로그인, 기기 이름, 금고 선택, 보안·맞추기·언어 | 없음 |
+| 옵션 `options/` | 서버 주소(여러 개, 주소마다 선택 호스트 권한), 로그인, 기기 이름, 금고 선택과 키 파일, 보안·맞추기·언어 | 고른 키 파일을 엔진에 넘길 뿐 |
 
 권한: `storage`, `activeTab`, `scripting`, `alarms`, `idle`, `offscreen`, `identity`, `clipboardWrite` + HA 주소마다 선택 호스트 권한. 콘텐츠 스크립트, `externally_connectable`, `web_accessible_resources`가 없어서 웹 페이지는 확장에 메시지를 보낼 수 없다. CSP `script-src 'self' 'wasm-unsafe-eval'; object-src 'self'`(I5), 빌드는 결과물에 `eval`·`new Function`·원격 스크립트 주소가 있으면 실패한다.
 
@@ -166,7 +170,8 @@ offscreen 문서에는 `chrome.runtime`의 메시지 기능만 있다(`getURL`·
 - 잠금 해제 중에는 WebSocket `subscribe`: `vault_updated`(리비전이 다르면 pull), `lock_requested`(잠금), `vault_deleted`(잠금, 캐시 삭제), `device_revoked`(이 기기면 로그아웃). 다시 연결되면 놓친 변경을 받는다. WebSocket이 토큰을 거부하면(`auth_invalid`) 다음 연결 전에 토큰을 갱신한다
 - 액세스 토큰은 서비스워커가 만료 1분 전에 갱신한다. HA가 갱신을 거부하면(400 `invalid_grant`·`invalid_request`, 403 `access_denied`: 해지·로그아웃·만료·비활성 사용자) 로그인 정보를 지운다. HA에 닿지 않거나 그 밖의 응답(시작 중인 HA 앞 프록시의 404, 429, 5xx)이면 지우지 않는다
 - **금고는 로그인보다 오래 열려 있지 않는다**: 로그인이 어떤 이유로 끝나든(로그아웃, 패널에서 해지, 토큰 거부) 서비스워커가 엔진을 잠그고 로그아웃처럼 캐시를 정리한다. 엔진도 로그인이 없으면 저장된 사본을 열지 않고, 동기화 중 로그인이 사라지면 스스로 잠근다. 아직 올리지 못한 변경은 pending에 남아 다시 로그인한 뒤 합쳐진다
-- 로그아웃: OAuth는 `/auth/revoke`, 붙여넣은 장기 토큰은 `devices/revoke`로 자기 기기를 지운다. 캐시 중 아직 올리지 못한 변경이 없는 금고의 암호문은 지운다
+- 로그아웃: OAuth는 `/auth/revoke`, 붙여넣은 장기 토큰은 `devices/revoke`로 자기 기기를 지운다. 캐시 중 아직 올리지 못한 변경이 없는 금고의 암호문은 지운다. 기억한 키 파일도 모두 잊는다
+- **키 파일**(M3, PARITY A): 팝업 잠금 해제 화면이나 옵션에서 고른다. 메시지에는 base64로 실린다(`vault.unlock`의 선택 `keyFile`·`rememberKeyFile`, `vault.key_file_set{vaultId, keyFile}`, `vault.key_file_forget{vaultId}`, `vault.key_files` → 금고 id 목록. 10 MiB 이하, 모양 검사). "이 브라우저에 기억"(기본 켬)을 고르면 그 키 파일로 금고가 **열린 뒤에만** 엔진이 키 파일 자체가 아니라 복합 키에 들어가는 32바이트(`keyFileKey`)를 IndexedDB `keyfiles`에 둔다. 옵션에서 고른 것은 다음 잠금 해제 때 확인된다. HA로는 보내지 않으며 마스터 비밀번호 없이는 쓸모가 없다. 서버에서 지운 금고의 키 파일은 함께 지운다. 팝업에서 파일 창을 열면 일부 OS에서 팝업이 닫히므로 옵션 페이지에서도 고를 수 있다
 
 **툴바 상태**: 연결 안 됨(서버 없음, 회색 + 회색 `!`) · 로그인 필요(회색 + 주황 `!`) · 잠김(회색) · 준비됨(파랑). 설명은 툴팁(번역).
 

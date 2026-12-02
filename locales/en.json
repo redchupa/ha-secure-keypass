@@ -331,7 +331,12 @@
       "use_password": "Use this password",
       "copied_username": "Username copied.",
       "group": "Group {name}",
-      "password_hidden": "Password hidden"
+      "password_hidden": "Password hidden",
+      "key_file_remembered": "Key file remembered in this browser",
+      "key_file_forget": "Forget",
+      "key_file_forgotten": "Key file forgotten.",
+      "key_file_remember": "Remember in this browser",
+      "wrong_password_key_file": "Wrong master password or key file."
     },
     "options": {
       "title": "HA Secure KeyPass settings",
@@ -373,7 +378,11 @@
       "matching": "Matching",
       "match_scheme": "Only offer logins saved for the same scheme (https or http)",
       "language_auto": "Automatic (browser language)",
-      "version": "Version {version}"
+      "version": "Version {version}",
+      "key_file": "Key file",
+      "key_file_hint": "Only for a vault that uses a key file. It stays in this browser, is never sent to Home Assistant and is forgotten when you sign out. The master password is still needed.",
+      "key_file_choose": "Choose key file…",
+      "key_file_saved": "Key file remembered. It is checked at the next unlock."
     },
     "errors": {
       "not_logged_in": "Sign in to Home Assistant on the settings page.",
@@ -396,7 +405,9 @@
       "device_registration_failed": "Signed in, but this browser could not be registered. Try again.",
       "unknown_server": "Add this address first.",
       "not_found": "The vault no longer exists on Home Assistant.",
-      "extension_outdated": "This extension is older than the HA Secure KeyPass integration needs. Update the extension."
+      "extension_outdated": "This extension is older than the HA Secure KeyPass integration needs. Update the extension.",
+      "key_file_invalid": "This key file could not be read.",
+      "key_file_too_large": "The key file is larger than 10 MB."
     }
   },
   "groups": {

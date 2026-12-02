@@ -165,6 +165,34 @@ export const baseStyles = css`
     gap: 8px;
     color: var(--text);
   }
+  /* A button-looking label over a transparent file input (keyboard and click both work). */
+  label.file-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    justify-self: start;
+    cursor: pointer;
+    border: 1px solid var(--divider);
+    border-radius: 8px;
+    padding: 0 12px;
+    min-height: 32px;
+    color: var(--primary);
+    position: relative;
+  }
+  label.file-button:focus-within {
+    outline: 2px solid var(--primary);
+    outline-offset: 1px;
+  }
+  label.file-button input[type='file'] {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    padding: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
   input,
   select,
   textarea {

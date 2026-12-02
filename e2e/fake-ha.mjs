@@ -334,7 +334,7 @@ export class FakeHomeAssistant {
       owner_user_id: TEST_USER.id,
       color: null,
       icon: null,
-      credentials_epoch: 0,
+      credentials_epoch: meta.credentials_epoch ?? 0,
       members: [],
     };
   }
@@ -648,6 +648,10 @@ export class FakeHomeAssistant {
         vault.meta = {
           ...vault.meta,
           revision: vault.meta.revision + 1,
+          // Like the integration: a master key change bumps the epoch.
+          credentials_epoch:
+            (vault.meta.credentials_epoch ?? 0) +
+            (request.headers['x-haskp-credentials-changed'] === '1' ? 1 : 0),
           sha256: createHash('sha256').update(body).digest('hex'),
           size: body.length,
           updated_at: now(),

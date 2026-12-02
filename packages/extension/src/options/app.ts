@@ -1,12 +1,27 @@
 /**
  * Options page (PLAN.md §4.8, §4.9): Home Assistant addresses with their
  * optional host permissions, sign-in (OAuth or a pasted long-lived token),
- * this browser's device name, the vault to use, locking, matching, language.
+ * this browser's device name, the vault to use and its key file, locking,
+ * matching, language.
  */
 import { css, html, LitElement, nothing, type TemplateResult } from 'lit';
-import { mdiAlertOutline, mdiArrowUp, mdiCheck, mdiDelete, mdiSync } from '@mdi/js';
+import {
+  mdiAlertOutline,
+  mdiArrowUp,
+  mdiCheck,
+  mdiDelete,
+  mdiFileKeyOutline,
+  mdiSync,
+} from '@mdi/js';
 import { applyLanguage, t, translator } from '../shared/i18n';
-import { askBackground, errorCode, type UiState, type VaultSummary } from '../shared/messages';
+import {
+  askBackground,
+  bytesToBase64,
+  errorCode,
+  KEY_FILE_MAX_BYTES,
+  type UiState,
+  type VaultSummary,
+} from '../shared/messages';
 import {
   AUTO_LOCK_CHOICES,
   CLIPBOARD_CHOICES,
@@ -35,6 +50,7 @@ export class OptionsApp extends LitElement {
     auth: { state: true },
     permissions: { state: true },
     vaults: { state: true },
+    keyFiles: { state: true },
     showToken: { state: true },
     message: { state: true },
     error: { state: true },
@@ -45,6 +61,8 @@ export class OptionsApp extends LitElement {
   declare auth: AuthInfo | null;
   declare permissions: Record<string, boolean>;
   declare vaults: VaultSummary[];
+  /** Vaults whose key file this browser remembers. */
+  declare keyFiles: string[];
   declare showToken: boolean;
   declare message: string | null;
   declare error: string | null;
@@ -61,6 +79,7 @@ export class OptionsApp extends LitElement {
     this.auth = null;
     this.permissions = {};
     this.vaults = [];
+    this.keyFiles = [];
     this.showToken = false;
     this.message = null;
     this.error = null;
@@ -179,6 +198,36 @@ export class OptionsApp extends LitElement {
     } catch {
       // Offline: keep the cached list.
     }
+    try {
+      this.keyFiles = await askBackground<string[]>({ kind: 'vault.key_files' });
+    } catch {
+      this.keyFiles = [];
+    }
+  }
+
+  async #setKeyFile(event: Event, vaultId: string): Promise<void> {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    if (file.size > KEY_FILE_MAX_BYTES) {
+      this.error = 'ext.errors.key_file_too_large';
+      return;
+    }
+    const keyFile = bytesToBase64(await file.arrayBuffer());
+    await this.#run(async () => {
+      this.keyFiles = await askBackground<string[]>({
+        kind: 'vault.key_file_set',
+        vaultId,
+        keyFile,
+      });
+    }, 'ext.options.key_file_saved');
+  }
+
+  async #forgetKeyFile(vaultId: string): Promise<void> {
+    await this.#run(async () => {
+      this.keyFiles = await askBackground<string[]>({ kind: 'vault.key_file_forget', vaultId });
+    }, 'ext.popup.key_file_forgotten');
   }
 
   #say(key: string, params?: Record<string, string | number>): void {
@@ -301,6 +350,7 @@ export class OptionsApp extends LitElement {
     if (this.state?.engine?.pending && !confirm(t('ext.options.logout_pending'))) return;
     await this.#run(() => askBackground({ kind: 'auth.logout' }));
     this.vaults = [];
+    this.keyFiles = [];
   }
 
   // ----------------------------------------------------------- render
@@ -513,7 +563,40 @@ export class OptionsApp extends LitElement {
             </div>`
           : nothing
       }
+      ${this.auth && settings.vaultId && vaults.length > 0 ? this.#keyFile(settings.vaultId) : nothing}
     </section>`;
+  }
+
+  /** The vault's key file, remembered in this browser (PARITY A). */
+  #keyFile(vaultId: string): TemplateResult {
+    const remembered = this.keyFiles.includes(vaultId);
+    return html`<div class="stack" id="key-file-section">
+      <h3>${t('ext.options.key_file')}</h3>
+      <p class="small muted">${t('ext.options.key_file_hint')}</p>
+      ${
+        remembered
+          ? html`<div class="row">
+              ${icon(mdiFileKeyOutline)}
+              <span class="grow" id="key-file-state">${t('ext.popup.key_file_remembered')}</span>
+              <button
+                class="outlined"
+                id="key-file-forget"
+                ?disabled=${this.busy}
+                @click=${() => void this.#forgetKeyFile(vaultId)}
+              >
+                ${t('ext.popup.key_file_forget')}
+              </button>
+            </div>`
+          : html`<label class="file-button">
+              ${icon(mdiFileKeyOutline)} ${t('ext.options.key_file_choose')}
+              <input
+                type="file"
+                id="key-file"
+                @change=${(event: Event) => void this.#setKeyFile(event, vaultId)}
+              />
+            </label>`
+      }
+    </div>`;
   }
 
   #security(settings: ExtensionSettings): TemplateResult {

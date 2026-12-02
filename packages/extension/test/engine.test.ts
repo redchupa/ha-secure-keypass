@@ -13,6 +13,7 @@ import {
   editEntry,
   fieldText,
   findEntryByTitle,
+  generateKeyFile,
   makeCredentials,
   openVault,
   saveVault,
@@ -411,6 +412,98 @@ describe('editing and sync', () => {
     );
     expect(findEntryByTitle(reopened, 'Old key edit')).toBeDefined();
     expect(cache.pending.has(VAULT_ID)).toBe(true);
+  });
+});
+
+describe('key files (PARITY A: "remember in this browser")', () => {
+  const keyFileBytes = async (): Promise<ArrayBuffer> => {
+    const bytes = await generateKeyFile();
+    return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+  };
+
+  async function keyFileServer(keyFile: ArrayBuffer): Promise<FakeServer> {
+    const db = createVault({ name: 'Family', password: PASSWORD, keyFile, kdf: FAST_KDF });
+    addEntry(db, { title: 'Example Shop', url: 'https://shop.example.com', userName: 'u' });
+    const server = new FakeServer();
+    server.revisions.push(await saveVault(db));
+    return server;
+  }
+
+  it('needs the key file and remembers it only when asked, after it opened the vault', async () => {
+    const keyFile = await keyFileBytes();
+    const h = await harness(await keyFileServer(keyFile));
+    engines.push(h.engine);
+    await expect(h.engine.unlock(VAULT_ID, PASSWORD)).rejects.toMatchObject({
+      code: 'wrong_password',
+    });
+
+    // Chosen for one unlock only.
+    expect((await h.engine.unlock(VAULT_ID, PASSWORD, keyFile)).unlocked).toBe(true);
+    expect(await h.engine.keyFiles()).toEqual([]);
+    await h.engine.lock('manual');
+
+    // A wrong password does not get the key file remembered.
+    await expect(h.engine.unlock(VAULT_ID, 'wrong', keyFile, true)).rejects.toMatchObject({
+      code: 'wrong_password',
+    });
+    expect(await h.engine.keyFiles()).toEqual([]);
+
+    expect((await h.engine.unlock(VAULT_ID, PASSWORD, keyFile, true)).unlocked).toBe(true);
+    expect(await h.engine.keyFiles()).toEqual([VAULT_ID]);
+    // Kept: the 32-byte key-file part of the composite key, not the file.
+    expect(h.cache.keyFiles.get(VAULT_ID)?.byteLength).toBe(32);
+    expect(keyFile.byteLength).toBeGreaterThan(32);
+    await h.engine.lock('manual');
+
+    // The remembered key file opens it online and from the offline cache.
+    expect((await h.engine.unlock(VAULT_ID, PASSWORD)).unlocked).toBe(true);
+    await h.engine.lock('manual');
+    h.server.online = false;
+    expect(await h.engine.unlock(VAULT_ID, PASSWORD)).toMatchObject({
+      unlocked: true,
+      offline: true,
+    });
+    await h.engine.lock('manual');
+    h.server.online = true;
+
+    expect(await h.engine.forgetKeyFile(VAULT_ID)).toEqual([]);
+    await expect(h.engine.unlock(VAULT_ID, PASSWORD)).rejects.toMatchObject({
+      code: 'wrong_password',
+    });
+  });
+
+  it('remembers a key file chosen in the options page and forgets all at sign-out', async () => {
+    const keyFile = await keyFileBytes();
+    const h = await harness(await keyFileServer(keyFile));
+    engines.push(h.engine);
+    expect(await h.engine.setKeyFile(VAULT_ID, keyFile)).toEqual([VAULT_ID]);
+    expect((await h.engine.unlock(VAULT_ID, PASSWORD)).unlocked).toBe(true);
+    await h.engine.forget();
+    expect(await h.engine.keyFiles()).toEqual([]);
+    expect(h.cache.keyFiles.size).toBe(0);
+  });
+
+  it('reports a malformed key file instead of a wrong password', async () => {
+    const h = await harness();
+    const malformed = new TextEncoder().encode(
+      '<?xml version="1.0"?><KeyFile><Key><Data>AAAA</Data></Key></KeyFile>',
+    );
+    await expect(
+      h.engine.unlock(VAULT_ID, PASSWORD, malformed.buffer as ArrayBuffer, true),
+    ).rejects.toMatchObject({ code: 'key_file_invalid' });
+    await expect(
+      h.engine.setKeyFile(VAULT_ID, malformed.buffer as ArrayBuffer),
+    ).rejects.toMatchObject({ code: 'key_file_invalid' });
+    expect(await h.engine.keyFiles()).toEqual([]);
+  });
+
+  it('any file works as a key file, as in KeePassXC (SHA-256 of its bytes)', async () => {
+    const photo = new Uint8Array(5000).map((_, i) => (i * 7) % 256).buffer as ArrayBuffer;
+    const h = await harness(await keyFileServer(photo));
+    engines.push(h.engine);
+    expect((await h.engine.unlock(VAULT_ID, PASSWORD, photo, true)).unlocked).toBe(true);
+    await h.engine.lock('manual');
+    expect((await h.engine.unlock(VAULT_ID, PASSWORD)).unlocked).toBe(true);
   });
 });
 

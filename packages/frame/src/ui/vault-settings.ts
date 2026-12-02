@@ -508,7 +508,11 @@ export class VaultSettingsDialog extends LitElement {
       </label>
       <label class="file-button">
         ${t('master_key.current_key_file')}
-        <input type="file" @change=${(e: Event) => void this.#pickFile(e, 'current')} />
+        <input
+          type="file"
+          id="current-key-file"
+          @change=${(e: Event) => void this.#pickFile(e, 'current')}
+        />
       </label>
       ${this.currentKeyFile ? html`<span class="hint">${this.currentKeyFile.name}</span>` : nothing}
       <h3>${t('master_key.new')}</h3>
@@ -523,7 +527,11 @@ export class VaultSettingsDialog extends LitElement {
       <div class="actions">
         <label class="file-button">
           ${t('master_key.choose_key_file')}
-          <input type="file" @change=${(e: Event) => void this.#pickFile(e, 'new')} />
+          <input
+            type="file"
+            id="new-key-file"
+            @change=${(e: Event) => void this.#pickFile(e, 'new')}
+          />
         </label>
         <button type="button" class="outlined" @click=${() => void this.#generateKeyFile()}>
           ${t('master_key.generate_key_file')}

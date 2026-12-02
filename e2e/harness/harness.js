@@ -9,6 +9,8 @@ const API = '/api/ha_secure_keypass';
 const SIGNATURE = 0x9aa2d903;
 
 const vaults = new Map();
+/** Backup ring per vault (earlier revisions), like the integration keeps. */
+const backups = new Map();
 const listeners = new Set();
 const uploads = [];
 const wsCalls = [];
@@ -25,15 +27,25 @@ let offline = false;
 
 function record(meta) {
   return {
+    color: null,
+    icon: null,
+    credentials_epoch: 0,
     ...meta,
     owner_user_id: 'test-user',
     sha256: '',
-    color: null,
-    icon: null,
     updated_by: { client: 'panel', device_id: null },
-    credentials_epoch: 0,
     members: [],
   };
+}
+
+function backup(stored) {
+  const list = backups.get(stored.meta.vault_id) ?? [];
+  list.push({
+    revision: stored.meta.revision,
+    data: stored.data.slice(0),
+    created_at: new Date().toISOString(),
+  });
+  backups.set(stored.meta.vault_id, list);
 }
 
 function json(body, status = 200) {
@@ -84,6 +96,16 @@ async function fetchWithAuth(path, init = {}) {
   if (offline) throw new TypeError('Failed to fetch');
   const method = (init.method ?? 'GET').toUpperCase();
   const blob = path.match(/^\/api\/ha_secure_keypass\/vaults\/([0-9a-f]{32})\/blob$/);
+  const backupBlob = path.match(
+    /^\/api\/ha_secure_keypass\/vaults\/([0-9a-f]{32})\/backups\/(\d+)\/blob$/,
+  );
+  if (backupBlob && method === 'GET') {
+    const item = (backups.get(backupBlob[1]) ?? []).find(
+      (entry) => entry.revision === Number(backupBlob[2]),
+    );
+    if (!item) return json({ code: 'not_found' }, 404);
+    return new Response(item.data.slice(0), { status: 200 });
+  }
   if (method === 'POST' && path === `${API}/vaults`) {
     const body = init.body;
     uploads.push(body.slice(0));
@@ -111,12 +133,15 @@ async function fetchWithAuth(path, init = {}) {
         return json({ code: 'revision_conflict', current_revision: stored.meta.revision }, 412);
       }
       if (!isKdbx(body)) return json({ code: 'invalid_kdbx' }, 400);
+      backup(stored);
+      const epoch = stored.meta.credentials_epoch ?? 0;
       stored.data = body.slice(0);
       stored.meta = {
         ...stored.meta,
         revision: stored.meta.revision + 1,
         size: body.byteLength,
         updated_at: new Date().toISOString(),
+        credentials_epoch: epoch + (header(init, 'X-HASKP-Credentials-Changed') === '1' ? 1 : 0),
       };
       emit({
         event: 'vault_updated',
@@ -141,6 +166,42 @@ async function callWS(message) {
       prefs = { ...prefs, ...message.prefs };
       emit({ event: 'prefs_updated', prefs });
       return { prefs };
+    case 'ha_secure_keypass/vaults/update': {
+      const stored = vaults.get(message.vault_id);
+      if (!stored) throw { code: 'not_found', message: 'not_found' };
+      for (const key of ['label', 'color', 'icon']) {
+        if (key in message) stored.meta[key] = message[key];
+      }
+      return record(stored.meta);
+    }
+    case 'ha_secure_keypass/vaults/backups':
+      return {
+        backups: (backups.get(message.vault_id) ?? []).map((item) => ({
+          revision: item.revision,
+          size: item.data.byteLength,
+          created_at: item.created_at,
+        })),
+      };
+    case 'ha_secure_keypass/vaults/restore_backup': {
+      const stored = vaults.get(message.vault_id);
+      if (!stored) throw { code: 'not_found', message: 'not_found' };
+      if (stored.meta.revision !== message.base_revision) {
+        throw { code: 'revision_conflict', message: 'revision_conflict' };
+      }
+      const item = (backups.get(message.vault_id) ?? []).find(
+        (entry) => entry.revision === message.revision,
+      );
+      if (!item) throw { code: 'not_found', message: 'not_found' };
+      backup(stored);
+      stored.data = item.data.slice(0);
+      stored.meta = { ...stored.meta, revision: stored.meta.revision + 1 };
+      emit({
+        event: 'vault_updated',
+        vault_id: stored.meta.vault_id,
+        revision: stored.meta.revision,
+      });
+      return record(stored.meta);
+    }
     case 'ha_secure_keypass/lock_all':
       emit({ event: 'lock_requested' });
       return {};
@@ -204,6 +265,8 @@ window.__fake = {
   startPanel,
   vaultIds: () => [...vaults.keys()],
   revisions: () => [...vaults.values()].map((vault) => vault.meta.revision),
+  epochs: () => [...vaults.values()].map((vault) => vault.meta.credentials_epoch ?? 0),
+  prefs: () => ({ ...prefs }),
   exportVault: (id) => toBase64(vaults.get(id).data),
   importVault: (label, base64) => addVault(label, fromBase64(base64)).vault_id,
   uploads: () => uploads.map(toBase64),

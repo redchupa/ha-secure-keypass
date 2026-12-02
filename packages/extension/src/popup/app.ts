@@ -17,6 +17,7 @@ import {
   mdiDiceMultipleOutline,
   mdiEyeOffOutline,
   mdiEyeOutline,
+  mdiFileKeyOutline,
   mdiFormTextboxPassword,
   mdiKeyOutline,
   mdiLockOutline,
@@ -35,8 +36,10 @@ import {
 import { applyLanguage, t, translator } from '../shared/i18n';
 import {
   askBackground,
+  bytesToBase64,
   errorCode,
   ENTRY_LIMITS,
+  KEY_FILE_MAX_BYTES,
   type EngineStatus,
   type EntryInput,
   type LoginDetail,
@@ -97,6 +100,9 @@ export class PopupApp extends LitElement {
     busy: { state: true },
     vaults: { state: true },
     selectedVault: { state: true },
+    keyFiles: { state: true },
+    keyFile: { state: true },
+    rememberKeyFile: { state: true },
   };
 
   declare state: UiState | null;
@@ -115,6 +121,11 @@ export class PopupApp extends LitElement {
   declare busy: boolean;
   declare vaults: VaultSummary[];
   declare selectedVault: string | null;
+  /** Vaults whose key file this browser remembers. */
+  declare keyFiles: string[];
+  /** Key file chosen for the next unlock (base64). */
+  declare keyFile: { name: string; data: string } | null;
+  declare rememberKeyFile: boolean;
   #toastTimer: ReturnType<typeof setTimeout> | undefined;
   #searchTimer: ReturnType<typeof setTimeout> | undefined;
   #returnTo: View = 'main';
@@ -146,6 +157,9 @@ export class PopupApp extends LitElement {
     this.busy = false;
     this.vaults = [];
     this.selectedVault = null;
+    this.keyFiles = [];
+    this.keyFile = null;
+    this.rememberKeyFile = true;
   }
 
   static override styles = [
@@ -324,6 +338,38 @@ export class PopupApp extends LitElement {
     } catch {
       // Offline: the cached list (from `state`) stays.
     }
+    await this.#loadKeyFiles();
+  }
+
+  async #loadKeyFiles(): Promise<void> {
+    try {
+      this.keyFiles = await askBackground<string[]>({ kind: 'vault.key_files' });
+    } catch {
+      this.keyFiles = [];
+    }
+  }
+
+  async #pickKeyFile(event: Event): Promise<void> {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    if (file.size > KEY_FILE_MAX_BYTES) {
+      this.error = 'ext.errors.key_file_too_large';
+      return;
+    }
+    this.error = null;
+    this.keyFile = { name: file.name, data: bytesToBase64(await file.arrayBuffer()) };
+  }
+
+  async #forgetKeyFile(vaultId: string): Promise<void> {
+    const left = await this.#run(() =>
+      askBackground<string[]>({ kind: 'vault.key_file_forget', vaultId }),
+    );
+    if (left) {
+      this.keyFiles = left;
+      this.#showToast('ext.popup.key_file_forgotten');
+    }
   }
 
   async #loadTab(): Promise<void> {
@@ -364,11 +410,32 @@ export class PopupApp extends LitElement {
     const password = input?.value ?? '';
     const vaultId = this.selectedVault;
     if (!vaultId || !password) return;
+    const keyFile = this.keyFile;
+    const remember = keyFile !== null && this.rememberKeyFile;
     const status = await this.#run(() =>
-      askBackground<EngineStatus>({ kind: 'vault.unlock', vaultId, password }),
+      askBackground<EngineStatus>(
+        keyFile
+          ? {
+              kind: 'vault.unlock',
+              vaultId,
+              password,
+              keyFile: keyFile.data,
+              rememberKeyFile: remember,
+            }
+          : { kind: 'vault.unlock', vaultId, password },
+      ),
     );
     if (input) input.value = '';
-    if (status) await this.#refresh();
+    if (status) {
+      this.keyFile = null;
+      if (remember) await this.#loadKeyFiles();
+      await this.#refresh();
+    } else if (
+      this.error === 'unlock.wrong_password' &&
+      (keyFile !== null || this.keyFiles.includes(vaultId))
+    ) {
+      this.error = 'ext.popup.wrong_password_key_file';
+    }
   }
 
   async #lock(): Promise<void> {
@@ -759,7 +826,10 @@ export class PopupApp extends LitElement {
               >${t('unlock.vault_label')}
               <select
                 id="vault"
-                @change=${(event: Event) => (this.selectedVault = (event.target as HTMLSelectElement).value)}
+                @change=${(event: Event) => {
+                  this.selectedVault = (event.target as HTMLSelectElement).value;
+                  this.keyFile = null;
+                }}
               >
                 ${this.vaults.map(
                   (vault) =>
@@ -783,6 +853,7 @@ export class PopupApp extends LitElement {
           @keydown=${onEnter(() => void this.#unlock())}
         />
       </label>
+      ${this.#keyFileField()}
       <div>
         <button
           class="primary"
@@ -794,6 +865,53 @@ export class PopupApp extends LitElement {
         </button>
       </div>
     </section>`;
+  }
+
+  /**
+   * Key file for the unlock (PARITY A): the one this browser remembers, or a
+   * file chosen now, kept in this browser only when asked to.
+   */
+  #keyFileField(): TemplateResult {
+    const vaultId = this.selectedVault;
+    if (vaultId && this.keyFiles.includes(vaultId)) {
+      return html`<div class="row small" id="key-file-remembered">
+        ${icon(mdiFileKeyOutline)}
+        <span class="grow">${t('ext.popup.key_file_remembered')}</span>
+        <button id="key-file-forget" @click=${() => void this.#forgetKeyFile(vaultId)}>
+          ${t('ext.popup.key_file_forget')}
+        </button>
+      </div>`;
+    }
+    if (this.keyFile) {
+      return html`<div class="stack">
+        <div class="row small">
+          ${icon(mdiFileKeyOutline)}
+          <span class="grow ellipsis" id="key-file-name">${this.keyFile.name}</span>
+          <button
+            class="icon-button"
+            aria-label=${t('unlock.key_file_clear')}
+            title=${t('unlock.key_file_clear')}
+            @click=${() => (this.keyFile = null)}
+          >
+            ${icon(mdiClose)}
+          </button>
+        </div>
+        <label class="check small">
+          <input
+            type="checkbox"
+            id="remember-key-file"
+            .checked=${this.rememberKeyFile}
+            @change=${(event: Event) =>
+              (this.rememberKeyFile = (event.target as HTMLInputElement).checked)}
+          />
+          ${t('ext.popup.key_file_remember')}
+        </label>
+      </div>`;
+    }
+    return html`<label class="file-button small">
+      ${icon(mdiFileKeyOutline)} ${t('unlock.key_file')}
+      <input type="file" id="key-file" @change=${(event: Event) => void this.#pickKeyFile(event)} />
+    </label>`;
   }
 
   #notices(notices: Notice[]): TemplateResult | typeof nothing {

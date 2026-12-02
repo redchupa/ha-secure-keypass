@@ -98,7 +98,18 @@ export type UiRequest =
   | { kind: 'tab.fill'; tabId: number; entryId: string }
   | { kind: 'tab.read'; tabId: number }
   | { kind: 'vault.list' }
-  | { kind: 'vault.unlock'; vaultId: string; password: string }
+  | {
+      kind: 'vault.unlock';
+      vaultId: string;
+      password: string;
+      /** Base64 key file chosen for this unlock (else a remembered one is used). */
+      keyFile?: string;
+      /** Remember the key file in this browser once it has opened the vault. */
+      rememberKeyFile?: boolean;
+    }
+  | { kind: 'vault.key_files' }
+  | { kind: 'vault.key_file_set'; vaultId: string; keyFile: string }
+  | { kind: 'vault.key_file_forget'; vaultId: string }
   | { kind: 'vault.lock' }
   | { kind: 'vault.sync' }
   | { kind: 'vault.rollback'; choice: 'keep_mine' | 'use_server' }
@@ -122,7 +133,10 @@ export type UiRequest =
 export type EngineRequest =
   | { op: 'status' }
   | { op: 'vaults'; refresh: boolean }
-  | { op: 'unlock'; vaultId: string; password: string }
+  | { op: 'unlock'; vaultId: string; password: string; keyFile?: string; rememberKeyFile?: boolean }
+  | { op: 'key_files' }
+  | { op: 'key_file_set'; vaultId: string; keyFile: string }
+  | { op: 'key_file_forget'; vaultId: string }
   | { op: 'lock'; reason: LockReason }
   | { op: 'sync' }
   | { op: 'rollback'; choice: 'keep_mine' | 'use_server' }
@@ -167,6 +181,22 @@ const isVaultId: Check = (value) => typeof value === 'string' && /^[0-9a-f]{32}$
 const isEntryId: Check = nonEmpty(64);
 const isField: Check = (value) => value === 'UserName' || value === 'Password';
 const isChoice: Check = (value) => value === 'keep_mine' || value === 'use_server';
+const isBoolean: Check = (value) => typeof value === 'boolean';
+
+/**
+ * Largest key file accepted. KeePassXC takes any file as a key file; real
+ * ones are a few hundred bytes, an old-style photo a few megabytes.
+ */
+export const KEY_FILE_MAX_BYTES = 10 * 1024 * 1024;
+const isBase64 =
+  (maxBytes: number): Check =>
+  (value) =>
+    typeof value === 'string' &&
+    value.length > 0 &&
+    value.length <= Math.ceil(maxBytes / 3) * 4 &&
+    value.length % 4 === 0 &&
+    /^[A-Za-z0-9+/]+={0,2}$/.test(value);
+const isKeyFile: Check = isBase64(KEY_FILE_MAX_BYTES);
 
 /** Exactly these keys (optional ones may be missing), each value valid. */
 export function matches(
@@ -214,7 +244,13 @@ const UI_SHAPES: Record<UiRequest['kind'], [Record<string, Check>, Record<string
   'tab.fill': [{ tabId: isTabId, entryId: isEntryId }],
   'tab.read': [{ tabId: isTabId }],
   'vault.list': [{}],
-  'vault.unlock': [{ vaultId: isVaultId, password: text(4096) }],
+  'vault.unlock': [
+    { vaultId: isVaultId, password: text(4096) },
+    { keyFile: isKeyFile, rememberKeyFile: isBoolean },
+  ],
+  'vault.key_files': [{}],
+  'vault.key_file_set': [{ vaultId: isVaultId, keyFile: isKeyFile }],
+  'vault.key_file_forget': [{ vaultId: isVaultId }],
   'vault.lock': [{}],
   'vault.sync': [{}],
   'vault.rollback': [{ choice: isChoice }],
@@ -248,36 +284,45 @@ export function parseUiRequest(message: unknown): UiRequest | null {
     : null;
 }
 
-const ENGINE_SHAPES: Record<EngineRequest['op'], Record<string, Check>> = {
-  status: {},
-  vaults: { refresh: (v) => typeof v === 'boolean' },
-  unlock: { vaultId: isVaultId, password: text(4096) },
-  lock: { reason: text(20) },
-  sync: {},
-  rollback: { choice: isChoice },
-  export_pending: {},
-  discard_pending: {},
-  logins: { url: text(8192) },
-  fill_values: { entryId: isEntryId, url: text(8192) },
-  search: { query: text(200) },
-  detail: { entryId: isEntryId },
-  reveal: { entryId: isEntryId },
-  copy: { entryId: isEntryId, field: isField, clearAfterSeconds: (v) => Number.isSafeInteger(v) },
-  add: { fields: isEntryInput },
-  update: { entryId: isEntryId, fields: isEntryPatch },
-  same: { url: text(ENTRY_LIMITS.url), userName: text(ENTRY_LIMITS.userName) },
-  dismiss: { key: nonEmpty(80) },
-  configure: { matchScheme: (v) => typeof v === 'boolean' },
-  forget: {},
-};
+const ENGINE_SHAPES: Record<EngineRequest['op'], [Record<string, Check>, Record<string, Check>?]> =
+  {
+    status: [{}],
+    vaults: [{ refresh: isBoolean }],
+    unlock: [
+      { vaultId: isVaultId, password: text(4096) },
+      { keyFile: isKeyFile, rememberKeyFile: isBoolean },
+    ],
+    key_files: [{}],
+    key_file_set: [{ vaultId: isVaultId, keyFile: isKeyFile }],
+    key_file_forget: [{ vaultId: isVaultId }],
+    lock: [{ reason: text(20) }],
+    sync: [{}],
+    rollback: [{ choice: isChoice }],
+    export_pending: [{}],
+    discard_pending: [{}],
+    logins: [{ url: text(8192) }],
+    fill_values: [{ entryId: isEntryId, url: text(8192) }],
+    search: [{ query: text(200) }],
+    detail: [{ entryId: isEntryId }],
+    reveal: [{ entryId: isEntryId }],
+    copy: [
+      { entryId: isEntryId, field: isField, clearAfterSeconds: (v) => Number.isSafeInteger(v) },
+    ],
+    add: [{ fields: isEntryInput }],
+    update: [{ entryId: isEntryId, fields: isEntryPatch }],
+    same: [{ url: text(ENTRY_LIMITS.url), userName: text(ENTRY_LIMITS.userName) }],
+    dismiss: [{ key: nonEmpty(80) }],
+    configure: [{ matchScheme: isBoolean }],
+    forget: [{}],
+  };
 
 /** Offscreen side: a well-formed engine request, else null. */
 export function parseEngineRequest(message: unknown): EngineRequest | null {
   if (!isObject(message) || message.to !== 'offscreen' || !isObject(message.request)) return null;
   const request = message.request;
   const shape = ENGINE_SHAPES[request.op as EngineRequest['op']] as
-    Record<string, Check> | undefined;
-  return shape && matches(request, { op: () => true, ...shape })
+    [Record<string, Check>, Record<string, Check>?] | undefined;
+  return shape && matches(request, { op: () => true, ...shape[0] }, shape[1])
     ? (request as unknown as EngineRequest)
     : null;
 }
@@ -309,6 +354,25 @@ export function parseEngineEvent(message: unknown): EngineEvent | null {
     default:
       return null;
   }
+}
+
+// ------------------------------------------------------------------ bytes
+
+/** Runtime messages are JSON: binary data (key files, kept changes) travels as base64. */
+export function bytesToBase64(buffer: ArrayBuffer): string {
+  let binary = '';
+  const bytes = new Uint8Array(buffer);
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(binary);
+}
+
+export function base64ToBytes(base64: string): ArrayBuffer {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes.buffer;
 }
 
 // ------------------------------------------------------------------ errors

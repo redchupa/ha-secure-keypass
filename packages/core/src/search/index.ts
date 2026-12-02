@@ -18,7 +18,7 @@
  * references are resolved, like KeePassXC.
  */
 import { compileRegex, resolvePlaceholders } from '../placeholders/index';
-import { passwordStrength } from '../strength/index';
+import { entropyBits } from '../strength/index';
 import { hasTotpFields } from '../totp/index';
 import { fieldValue, isEntryExpired, isStandardField, uuidHex } from '../vault/entry-data';
 import { findGroup, groupPath, isInRecycleBin, rootGroup, searchingEnabled } from '../vault/groups';
@@ -129,7 +129,6 @@ export function parseSearch(query: string, caseSensitive = false): SearchTerm[] 
 
 /** KeePassXC PasswordHealth quality: entropy below 75 bits is weak or worse. */
 const WEAK_ENTROPY_BITS = 75;
-const LOG2_10 = Math.log2(10);
 
 function test(regex: RegExp | null, text: string): boolean {
   return regex !== null && regex.test(text);
@@ -162,7 +161,7 @@ class Matcher {
     if (!password || isEntryExpired(entry, now)) return false;
     let weak = this.#weak.get(password);
     if (weak === undefined) {
-      weak = passwordStrength(password).guessesLog10 * LOG2_10 < WEAK_ENTROPY_BITS;
+      weak = entropyBits(password) < WEAK_ENTROPY_BITS;
       this.#weak.set(password, weak);
     }
     return weak;

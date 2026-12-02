@@ -5,7 +5,6 @@
  * clone, move, TOTP, generator, vault settings, import, export and settings.
  */
 import { css, html, LitElement, nothing, type PropertyValues } from 'lit';
-import { styleMap } from 'lit/directives/style-map.js';
 import {
   mdiBookmarkPlusOutline,
   mdiClockOutline,
@@ -58,6 +57,7 @@ import { formatSize } from './entry-editor';
 import './generator';
 import { iconGrid, itemIcon } from './icons';
 import './import-export';
+import { cssProps } from './css-props';
 import { baseStyles, formatDate, formatDateTime, icon, onEnter, svgPath, type T } from './shared';
 import type { SidebarSelection } from './sidebar';
 import './sidebar';
@@ -474,12 +474,25 @@ export class VaultView extends LitElement {
       .preview dt {
         color: var(--muted);
       }
+      .preview dt,
+      .preview dd {
+        min-height: 36px;
+        display: flex;
+        align-items: center;
+      }
       .preview dd {
         margin: 0;
         overflow-wrap: anywhere;
+        gap: 4px;
+        flex-wrap: wrap;
       }
       .preview dd.notes {
         white-space: pre-wrap;
+        display: block;
+        padding-top: 8px;
+      }
+      .bin-actions {
+        margin: 0 0 8px;
       }
       .custom-icon {
         width: 20px;
@@ -1179,12 +1192,11 @@ export class VaultView extends LitElement {
       case 'group':
         return html`<td class="col-optional">${entry.groupPath}</td>`;
       case 'title': {
-        const style = styleMap({
-          color: entry.fgColor || undefined,
-          backgroundColor: entry.bgColor || undefined,
-        });
         return html`<td class=${`title ${entry.expired ? 'expired' : ''}`}>
-          <span class="title-line" style=${style}>
+          <span
+            class="title-line"
+            ${cssProps({ color: entry.fgColor || undefined, 'background-color': entry.bgColor || undefined })}
+          >
             ${itemIcon(entry.icon, entry.customIconId, this.state.iconUrls)}
             ${
               accountNumber !== undefined
@@ -2064,10 +2076,7 @@ export class VaultView extends LitElement {
           ${this.#toolbar()} ${this.#banners()}
           ${
             binSelected && rows.length > 0
-              ? html`<div
-                  class="actions"
-                  style=${styleMap({ marginTop: '0', marginBottom: '8px' })}
-                >
+              ? html`<div class="actions bin-actions">
                   <button
                     type="button"
                     class="danger"
@@ -2083,12 +2092,12 @@ export class VaultView extends LitElement {
           <div class="table-wrap">${this.#table(rows)}</div>
           <p class="count">
             ${
-              this.searchIds || binSelected
+              this.searchIds || binSelected || !this.#selectedGroup(nodes)?.isRoot
                 ? t('vault.count_of', { shown: rows.length, total: live })
                 : t('vault.count', { count: live })
             }
           </p>
-          ${this.#preview()}
+          ${rows.some((entry) => entry.id === this.selectedId) ? this.#preview() : nothing}
         </main>
       </div>
       ${

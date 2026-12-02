@@ -46,7 +46,27 @@ export interface CreateVaultOptions {
 }
 
 export function makeCredentials(password: string, keyFile?: ArrayBuffer): kdbxweb.KdbxCredentials {
-  return new kdbxweb.KdbxCredentials(kdbxweb.ProtectedValue.fromString(password), keyFile);
+  // kdbxweb protects a 32-byte key file in place (XOR with a random salt):
+  // hand it a copy so the caller's bytes stay usable.
+  return new kdbxweb.KdbxCredentials(
+    kdbxweb.ProtectedValue.fromString(password),
+    keyFile?.slice(0),
+  );
+}
+
+/**
+ * The 32 bytes a key file contributes to the composite key (KeePass FileKey:
+ * XML v1/v2, 32 raw bytes, 64 hex characters, or SHA-256 of any other file).
+ * Passing them back as the "key file" gives the same composite key, so a
+ * client can remember this instead of the whole file. Rejects malformed XML
+ * key files.
+ */
+export async function keyFileKey(keyFile: ArrayBuffer): Promise<ArrayBuffer> {
+  const credentials = new kdbxweb.KdbxCredentials(null, keyFile.slice(0));
+  await credentials.ready;
+  const bytes = credentials.keyFileHash?.getBinary();
+  if (!bytes) throw new kdbxweb.KdbxError(kdbxweb.Consts.ErrorCodes.InvalidArg, 'keyFile');
+  return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
 }
 
 export function applyKdf(db: Kdbx, settings: KdfSettings): void {
@@ -160,8 +180,22 @@ export function addEntry(db: Kdbx, fields: EntryFields, group?: KdbxGroup): Kdbx
  * what KeePass clients do and what makes later merges keep both versions.
  */
 export function editEntry(entry: KdbxEntry, fields: Partial<EntryFields>): void {
-  entry.pushHistory();
+  pushHistory(entry);
   setEntryFields(entry, fields);
+}
+
+/**
+ * `entry.pushHistory()` plus what kdbxweb's copy leaves out: the entry's
+ * custom data and quality flag (KeePassXC keeps both in history items).
+ */
+export function pushHistory(entry: KdbxEntry): void {
+  entry.pushHistory();
+  const item = entry.history[entry.history.length - 1];
+  if (!item) return;
+  item.customData = entry.customData
+    ? new Map([...entry.customData].map(([key, value]) => [key, { ...value }]))
+    : undefined;
+  item.qualityCheck = entry.qualityCheck;
 }
 
 function setEntryFields(entry: KdbxEntry, fields: Partial<EntryFields>): void {

@@ -6,7 +6,6 @@
  * which are not secrets; the generated value stays in the frame.
  */
 import { css, html, LitElement, nothing, type PropertyValues } from 'lit';
-import { styleMap } from 'lit/directives/style-map.js';
 import { mdiCheck, mdiContentCopy, mdiDice5, mdiEye, mdiEyeOff } from '@mdi/js';
 import { DEFAULT_GENERATOR_PREFS, type GeneratorPrefs } from '@haskp/core/frame-protocol';
 import {
@@ -24,6 +23,7 @@ import {
   validatePasswordSettings,
   type PasswordSettings,
 } from '@haskp/core/generator/password';
+import { cssProps } from './css-props';
 import { baseStyles, icon, type T } from './shared';
 
 export function toPasswordSettings(prefs: GeneratorPrefs): PasswordSettings {
@@ -450,7 +450,7 @@ export class GeneratorPanel extends LitElement {
         </button>
       </div>
       <div class="meter" data-quality=${quality} aria-hidden="true">
-        <span style=${styleMap({ width: `${Math.min(100, Math.round(bits))}%` })}></span>
+        <span ${cssProps({ width: `${Math.min(100, Math.round(bits))}%` })}></span>
       </div>
       <p class="hint" id="entropy">
         ${t('generator.entropy', { bits: Math.round(bits * 10) / 10 })} ·

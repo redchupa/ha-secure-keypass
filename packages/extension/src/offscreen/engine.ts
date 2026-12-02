@@ -17,6 +17,7 @@ import {
   fillValues,
   findSameLogin,
   isKdbxError,
+  keyFileKey,
   loginDetail,
   loginsForPage,
   makeCredentials,
@@ -31,6 +32,7 @@ import {
 import { DEFAULT_MATCH_SETTINGS, type MatchSettings } from '@haskp/core/urlmatch';
 import type * as kdbxweb from 'kdbxweb';
 import {
+  bytesToBase64,
   ExtensionError,
   type CopyField,
   type EngineStatus,
@@ -99,13 +101,13 @@ function isSignedOut(error: unknown): boolean {
   return error instanceof ExtensionError && error.code === 'not_logged_in';
 }
 
-function toBase64(buffer: ArrayBuffer): string {
-  let binary = '';
-  const bytes = new Uint8Array(buffer);
-  for (let i = 0; i < bytes.length; i += 0x8000) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+/** The key-file part of the composite key; a malformed key file is the user's to fix. */
+async function keyOf(keyFile: ArrayBuffer): Promise<ArrayBuffer> {
+  try {
+    return await keyFileKey(keyFile);
+  } catch {
+    throw new ExtensionError('key_file_invalid');
   }
-  return btoa(binary);
 }
 
 export class VaultEngine {
@@ -206,10 +208,22 @@ export class VaultEngine {
 
   // ------------------------------------------------------------- unlock
 
-  unlock(vaultId: string, password: string): Promise<EngineStatus> {
+  /**
+   * Opens a vault. `keyFile` is a key file chosen for this unlock; without
+   * one, the key file remembered for this vault (if any) is used.
+   * `rememberKeyFile` keeps the chosen one in this browser once it has
+   * opened the vault.
+   */
+  unlock(
+    vaultId: string,
+    password: string,
+    keyFile?: ArrayBuffer,
+    rememberKeyFile = false,
+  ): Promise<EngineStatus> {
     return this.#enqueue(async () => {
       if (this.#session) await this.#teardown('manual');
-      const credentials = makeCredentials(password);
+      const key = keyFile ? await keyOf(keyFile) : await this.#deps.cache.getKeyFile(vaultId);
+      const credentials = makeCredentials(password, key);
       const transport = this.#transport(vaultId);
       const pending = await this.#deps.cache.getPending(vaultId);
       this.#pending = pending !== undefined;
@@ -238,6 +252,7 @@ export class VaultEngine {
           if (isKdbxError(error)) throw new ExtensionError('corrupt');
           if (error instanceof ApiError && error.code === 'not_found') {
             await this.#deps.cache.deleteVault(vaultId);
+            await this.#deps.cache.deleteKeyFile(vaultId);
             throw new ExtensionError('not_found');
           }
           if (!isOfflineError(error)) throw error;
@@ -262,6 +277,8 @@ export class VaultEngine {
         if (pending) this.#pendingUnreadable = true;
       }
 
+      // The chosen key file opened the vault: only now is it worth keeping.
+      if (keyFile && key && rememberKeyFile) await this.#deps.cache.putKeyFile(vaultId, key);
       if (!offline) await this.vaults().catch(() => undefined);
       this.#session = { vaultId, client, credentials, offline, events: undefined };
       this.#lastVaultId = vaultId;
@@ -316,10 +333,29 @@ export class VaultEngine {
     this.#changed();
   }
 
-  /** Logout: lock and drop cached ciphertext that has no unsynced changes. */
+  // ---------------------------------------------------------- key files
+
+  /** Vaults whose key file this browser remembers. */
+  keyFiles(): Promise<string[]> {
+    return this.#deps.cache.keyFileVaults();
+  }
+
+  /** Remembers a key file for a vault (options page); checked at the next unlock. */
+  async setKeyFile(vaultId: string, keyFile: ArrayBuffer): Promise<string[]> {
+    await this.#deps.cache.putKeyFile(vaultId, await keyOf(keyFile));
+    return this.keyFiles();
+  }
+
+  async forgetKeyFile(vaultId: string): Promise<string[]> {
+    await this.#deps.cache.deleteKeyFile(vaultId);
+    return this.keyFiles();
+  }
+
+  /** Logout: lock, drop cached ciphertext without unsynced changes, forget key files. */
   async forget(): Promise<void> {
     await this.lock('logout');
     await this.#deps.cache.clearSynced();
+    await this.#deps.cache.clearKeyFiles();
     this.#lastVaultId = null;
     this.#notices = [];
     this.#changed();
@@ -569,7 +605,10 @@ export class VaultEngine {
     const pending = await this.#deps.cache.getPending(vaultId);
     if (!pending) return null;
     const date = new Date(pending.savedAt).toISOString().slice(0, 10);
-    return { name: `HA Secure KeyPass (unsaved ${date}).kdbx`, base64: toBase64(pending.data) };
+    return {
+      name: `HA Secure KeyPass (unsaved ${date}).kdbx`,
+      base64: bytesToBase64(pending.data),
+    };
   }
 
   /** Only after the user confirmed: drop kept changes that cannot be merged. */
