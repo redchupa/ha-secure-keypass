@@ -1,12 +1,19 @@
 /**
- * MV3 build: one ES module service worker (background.js), three extension
- * pages (popup, options, offscreen), icons, the manifest and `_locales`
- * (generated from locales/ for the manifest name and description only).
- * Everything is bundled; nothing is fetched at run time (invariant I5).
+ * MV3 build: one ES module service worker (background.js), the extension
+ * pages (popup, options, offscreen; M4: the login menu and save banner shown
+ * in web pages, the HTTP authentication window), icons, the manifest and
+ * `_locales` (generated from locales/ for the manifest name, description and
+ * shortcut names only). The content script is a separate classic-script build
+ * (vite.content.config.ts). Everything is bundled; nothing is fetched at run
+ * time (invariant I5).
  *
  * HASKP_EXT_TEST_HOSTS=origin/*,... makes a TEST build for Playwright: the
  * listed host permissions are granted up front (no permission prompt) and the
- * popup accepts `?tab=<id>`. Release builds never contain either.
+ * popup accepts `?tab=<id>`. HASKP_EXT_PAGE_HOSTS=origin/*,... makes those
+ * origins count as "every site" for page integration (tier 2), so a test
+ * build can run the content script without the all-sites prompt, and
+ * HASKP_EXT_TEST_PERMISSIONS=a,b grants optional permissions up front (HTTP
+ * authentication). Release builds never contain any of this.
  */
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -19,6 +26,18 @@ const repo = resolve(import.meta.dirname, '../..');
 const outDir = resolve(import.meta.dirname, process.env.HASKP_EXT_OUT_DIR ?? 'dist');
 const testHosts = process.env.HASKP_EXT_TEST_HOSTS?.split(',').filter(Boolean) ?? [];
 const isTestBuild = testHosts.length > 0;
+const pageHosts = process.env.HASKP_EXT_PAGE_HOSTS?.split(',').filter(Boolean) ?? [];
+/** Commands with a name in `_locales` (manifest `commands`). */
+const COMMANDS = [
+  'fill-username-password',
+  'fill-password',
+  'fill-totp',
+  'show-password-generator',
+  'save-credentials',
+  'redetect-fields',
+  'choose-credential-fields',
+  'lock-database',
+];
 
 /** Dynamic code must never reach the bundle (I5); checked on the built files. */
 const FORBIDDEN_CODE: [RegExp, string][] = [
@@ -48,6 +67,8 @@ function manifest(): Plugin {
       );
       if (isTestBuild) {
         source.host_permissions = testHosts;
+        const extra = process.env.HASKP_EXT_TEST_PERMISSIONS?.split(',').filter(Boolean) ?? [];
+        source.permissions = [...source.permissions, ...extra];
         source.name = 'HA Secure KeyPass [test build]';
       }
       writeFileSync(resolve(outDir, 'manifest.json'), JSON.stringify(source, null, 2));
@@ -57,6 +78,7 @@ function manifest(): Plugin {
           readFileSync(resolve(repo, 'locales', `${language}.json`), 'utf8'),
         );
         const texts = catalog.ext.manifest as { name: string; description: string };
+        const commands = catalog.ext.commands as Record<string, string>;
         const folder = resolve(outDir, '_locales', language);
         mkdirSync(folder, { recursive: true });
         writeFileSync(
@@ -65,6 +87,12 @@ function manifest(): Plugin {
             {
               extName: { message: texts.name },
               extDescription: { message: texts.description },
+              ...Object.fromEntries(
+                COMMANDS.map((command) => [
+                  `cmd_${command.replaceAll('-', '_')}`,
+                  { message: commands[command] ?? command },
+                ]),
+              ),
             },
             null,
             2,
@@ -85,6 +113,8 @@ function manifest(): Plugin {
   };
 }
 
+export { FORBIDDEN_CODE, outDir, isTestBuild, pageHosts };
+
 export default defineConfig({
   root,
   base: './',
@@ -92,6 +122,9 @@ export default defineConfig({
   resolve: { alias: browserAliases },
   define: {
     __HASKP_TEST_BUILD__: JSON.stringify(isTestBuild),
+    __HASKP_PAGE_HOSTS__: JSON.stringify(
+      isTestBuild && pageHosts.length > 0 ? pageHosts : ['http://*/*', 'https://*/*'],
+    ),
     __HASKP_VERSION__: JSON.stringify(
       JSON.parse(readFileSync(resolve(import.meta.dirname, 'manifest.json'), 'utf8')).version,
     ),
@@ -108,6 +141,9 @@ export default defineConfig({
         offscreen: resolve(root, 'offscreen.html'),
         popup: resolve(root, 'popup.html'),
         options: resolve(root, 'options.html'),
+        menu: resolve(root, 'menu.html'),
+        banner: resolve(root, 'banner.html'),
+        httpauth: resolve(root, 'httpauth.html'),
       },
       output: {
         entryFileNames: '[name].js',

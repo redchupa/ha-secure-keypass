@@ -4,6 +4,9 @@
  * fills the current tab, keeps the toolbar icon current and locks the vault
  * on a timer (alarms) and when the computer locks (idle). It holds no vault
  * state; Chrome may stop it whenever it is idle.
+ *
+ * M4: page integration (content script, login menu, save banner) when tier 2
+ * host access is granted, context menu and shortcuts, HTTP authentication.
  */
 import { applyLanguage } from '../shared/i18n';
 import {
@@ -13,6 +16,8 @@ import {
   parseUiRequest,
   type EngineEvent,
   type EngineStatus,
+  type GroupChoice,
+  type IntegrationInfo,
   type LoginDetail,
   type LoginSummary,
   type UiRequest,
@@ -20,12 +25,36 @@ import {
   type UiStatus,
   type VaultSummary,
 } from '../shared/messages';
+import { parseContentRequest, parsePageRequest, type PageRequest } from '../shared/page-messages';
 import { sanitizeSettings, type ExtensionSettings } from '../shared/settings';
 import { freshGrant, login, logout, pasteToken, registerDevice } from './auth';
-import { renderBadge } from './badge';
+import { renderBadge, renderTabCount } from './badge';
+import { createContextMenus, onCommand, onContextMenu } from './commands';
 import { engineStatusIfRunning, toEngine } from './engine-link';
 import { clearAuth, loadAuth, loadSettings, saveSettings } from './store';
-import { chromeTabs, fillTab, readTab, tabLogins, type EngineApi } from './tabs';
+import { HTTP_AUTH_PERMISSIONS, handleAuth, onWindowRemoved, registerHttpAuth } from './http-auth';
+import {
+  broadcastRefresh,
+  commandTab,
+  dropPending,
+  extensionPageOf,
+  frameOf,
+  handleBanner,
+  handleContent,
+  handleMenu,
+  pagesEnabled,
+  syncContentScripts,
+} from './page-integration';
+import { chromeTabs, fillTab, fillTabTotp, readTab, tabLogins, type EngineApi } from './tabs';
+
+// Content scripts exist now (M4): keep stored tokens and settings, and the
+// session's pending saves, to extension pages and this worker.
+void chrome.storage.local
+  .setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' })
+  .catch(() => undefined);
+void chrome.storage.session
+  .setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' })
+  .catch(() => undefined);
 
 const AUTOLOCK_ALARM = 'haskp-autolock';
 const POPUP_URL = chrome.runtime.getURL('popup.html');
@@ -36,7 +65,18 @@ const engine: EngineApi = {
   logins: (url) => toEngine<LoginSummary[]>({ op: 'logins', url }),
   fillValues: (entryId, url) =>
     toEngine<{ userName: string; password: string }>({ op: 'fill_values', entryId, url }),
+  totp: (entryId, url) => toEngine<{ code: string }>({ op: 'totp', entryId, url }),
 };
+
+/** Matching settings the engine applies (KeePassXC Browser_* options). */
+function configureEngine(settings: ExtensionSettings): Promise<unknown> {
+  return toEngine({
+    op: 'configure',
+    matchScheme: settings.matchScheme,
+    bestMatchOnly: settings.bestMatchOnly,
+    allowExpired: settings.allowExpired,
+  });
+}
 
 // ------------------------------------------------------------------ state
 
@@ -123,9 +163,16 @@ async function saveSettingsPatch(patch: Partial<ExtensionSettings>): Promise<Ext
   if (auth && next.deviceName !== current.deviceName) {
     await registerDevice(auth, next.deviceName).catch(() => undefined);
   }
-  if (next.matchScheme !== current.matchScheme) {
-    await toEngine({ op: 'configure', matchScheme: next.matchScheme }).catch(() => undefined);
+  if (
+    next.matchScheme !== current.matchScheme ||
+    next.bestMatchOnly !== current.bestMatchOnly ||
+    next.allowExpired !== current.allowExpired
+  ) {
+    if (await engineStatusIfRunning().catch(() => null)) {
+      await configureEngine(next).catch(() => undefined);
+    }
   }
+  if (next.language !== current.language) await createContextMenus().catch(() => undefined);
   if (
     next.autoLockMinutes !== current.autoLockMinutes &&
     (await chrome.alarms.get(AUTOLOCK_ALARM))
@@ -145,7 +192,16 @@ async function handleUi(request: UiRequest): Promise<unknown> {
       return tabLogins(chromeTabs, engine, request.tabId);
     case 'tab.fill':
       await touch();
-      return fillTab(chromeTabs, engine, request.tabId, request.entryId);
+      return fillTab(chromeTabs, engine, request.tabId, request.entryId, request.mode);
+    case 'tab.fill_totp':
+      await touch();
+      return fillTabTotp(chromeTabs, engine, request.tabId, request.entryId);
+    case 'tab.choose_fields':
+      return commandTab(request.tabId, { kind: 'choose_fields' });
+    case 'tab.redetect':
+      return commandTab(request.tabId, { kind: 'redetect' });
+    case 'vault.groups':
+      return toEngine<GroupChoice[]>({ op: 'groups' });
     case 'tab.read':
       await touch();
       return readTab(chromeTabs, request.tabId);
@@ -155,7 +211,7 @@ async function handleUi(request: UiRequest): Promise<unknown> {
     case 'vault.unlock': {
       await requireSignedIn();
       const settings = await loadSettings();
-      await toEngine({ op: 'configure', matchScheme: settings.matchScheme });
+      await configureEngine(settings);
       const status = await toEngine<EngineStatus>({
         op: 'unlock',
         vaultId: request.vaultId,
@@ -213,9 +269,30 @@ async function handleUi(request: UiRequest): Promise<unknown> {
         clearAfterSeconds: clipboardClearSeconds,
       });
     }
-    case 'entry.add':
+    case 'entry.totp':
       await touch();
-      return toEngine({ op: 'add', fields: request.fields });
+      return toEngine({ op: 'totp', entryId: request.entryId });
+    case 'entry.copy_totp': {
+      await touch();
+      const { clipboardClearSeconds } = await loadSettings();
+      return toEngine({
+        op: 'copy_totp',
+        entryId: request.entryId,
+        clearAfterSeconds: clipboardClearSeconds,
+      });
+    }
+    case 'entry.delete':
+      await touch();
+      return toEngine({ op: 'delete', entryId: request.entryId });
+    case 'entry.add': {
+      await touch();
+      const { defaultGroup } = await loadSettings();
+      return toEngine({
+        op: 'add',
+        fields: request.fields,
+        groupId: request.groupId === undefined ? defaultGroup : request.groupId,
+      });
+    }
     case 'entry.update':
       await touch();
       return toEngine({ op: 'update', entryId: request.entryId, fields: request.fields });
@@ -246,8 +323,52 @@ async function handleUi(request: UiRequest): Promise<unknown> {
     }
     case 'settings.save':
       return saveSettingsPatch(request.patch);
+    case 'integration.info':
+      return {
+        pages: await pagesEnabled(),
+        httpAuth: await chrome.permissions
+          .contains({ permissions: HTTP_AUTH_PERMISSIONS })
+          .catch(() => false),
+      } satisfies IntegrationInfo;
+    case 'integration.forget_access':
+      return toEngine({ op: 'forget_access' });
   }
 }
+
+async function handlePage(
+  request: PageRequest,
+  sender: chrome.runtime.MessageSender,
+): Promise<unknown> {
+  if (request.kind.startsWith('menu.')) {
+    await touch();
+    return handleMenu(request as Extract<PageRequest, { kind: `menu.${string}` }>, sender);
+  }
+  if (request.kind.startsWith('banner.')) {
+    return handleBanner(request as Extract<PageRequest, { kind: `banner.${string}` }>, sender);
+  }
+  return handleAuth(request as Extract<PageRequest, { kind: `auth.${string}` }>);
+}
+
+// ------------------------------------------------------------ tab badges
+
+/** Login count on a tab's badge (tier 2 reads tab addresses). */
+async function updateTabBadge(tabId: number, url: string | undefined): Promise<void> {
+  if (tabId < 0 || !url || !/^https?:/.test(url) || !(await pagesEnabled())) return;
+  const status = await engineStatusIfRunning().catch(() => null);
+  if (!status?.unlocked) {
+    await renderTabCount(tabId, 0);
+    return;
+  }
+  const logins = await toEngine<LoginSummary[]>({ op: 'logins', url }).catch(() => []);
+  await renderTabCount(tabId, logins.length);
+}
+
+async function updateActiveBadges(): Promise<void> {
+  const tabs = await chrome.tabs.query({ active: true }).catch(() => []);
+  await Promise.all(tabs.map((tab) => updateTabBadge(tab.id ?? -1, tab.url)));
+}
+
+let lastUnlocked: boolean | null = null;
 
 async function handleEngineEvent(event: EngineEvent): Promise<unknown> {
   switch (event.kind) {
@@ -260,19 +381,35 @@ async function handleEngineEvent(event: EngineEvent): Promise<unknown> {
       await clearAuth();
       await refreshBadge();
       return { ok: true };
-    case 'engine.changed':
+    case 'engine.changed': {
       if (!event.status.unlocked) await chrome.alarms.clear(AUTOLOCK_ALARM);
       await refreshBadge(event.status);
+      // Locking and unlocking change what page icons and menus show.
+      const unlocked = event.status.unlocked;
+      if (unlocked !== lastUnlocked) {
+        lastUnlocked = unlocked;
+        void broadcastRefresh();
+        void updateActiveBadges();
+      }
       return { ok: true };
+    }
   }
 }
 
-/** Which extension page sent the message (never a web page: no content scripts). */
-function senderPage(sender: chrome.runtime.MessageSender): 'ui' | 'engine' | null {
+/**
+ * Who sent the message: the popup or options page, the offscreen engine, one
+ * of the pages shown in web pages (menu, banner), the HTTP authentication
+ * window, or a content script in a web page frame (M4). Else it is dropped.
+ */
+function senderPage(
+  sender: chrome.runtime.MessageSender,
+): 'ui' | 'engine' | 'menu' | 'banner' | 'auth' | 'content' | null {
   if (sender.id !== chrome.runtime.id || !sender.url) return null;
   if (sender.url === OFFSCREEN_URL) return 'engine';
   if (sender.url.startsWith(POPUP_URL) || sender.url.startsWith(OPTIONS_URL)) return 'ui';
-  return null;
+  const page = extensionPageOf(sender);
+  if (page) return page;
+  return frameOf(sender) ? 'content' : null;
 }
 
 chrome.runtime.onMessage.addListener(
@@ -289,6 +426,13 @@ chrome.runtime.onMessage.addListener(
     } else if (page === 'ui') {
       const request = parseUiRequest(message);
       if (request) work = handleUi(request);
+    } else if (page === 'content') {
+      const request = parseContentRequest(message);
+      const frame = frameOf(sender);
+      if (request && frame) work = handleContent(request, frame);
+    } else if (page) {
+      const request = parsePageRequest(message, page);
+      if (request) work = handlePage(request, sender);
     }
     if (!work) return false;
     work.then(
@@ -299,8 +443,42 @@ chrome.runtime.onMessage.addListener(
   },
 );
 
-chrome.runtime.onInstalled.addListener(() => void refreshBadge());
-chrome.runtime.onStartup.addListener(() => void refreshBadge());
+chrome.runtime.onInstalled.addListener(() => {
+  void refreshBadge();
+  void createContextMenus().catch(() => undefined);
+  void syncContentScripts().catch(() => undefined);
+});
+chrome.runtime.onStartup.addListener(() => {
+  void refreshBadge();
+  void syncContentScripts().catch(() => undefined);
+});
+
+// M4: tier 2 and HTTP authentication follow the permissions the user grants.
+registerHttpAuth();
+chrome.permissions.onAdded.addListener(() => {
+  registerHttpAuth();
+  void syncContentScripts()
+    .then(() => broadcastRefresh())
+    .catch(() => undefined);
+});
+chrome.permissions.onRemoved.addListener(() => {
+  void syncContentScripts().catch(() => undefined);
+});
+chrome.contextMenus.onClicked.addListener((info, tab) => void onContextMenu(info, tab));
+chrome.commands.onCommand.addListener(
+  (command, tab) => void onCommand(command, tab, () => lockEngine('manual')),
+);
+chrome.tabs.onRemoved.addListener((tabId) => void dropPending(tabId).catch(() => undefined));
+chrome.windows.onRemoved.addListener((windowId) => onWindowRemoved(windowId));
+chrome.tabs.onActivated.addListener(({ tabId }) => {
+  void chrome.tabs
+    .get(tabId)
+    .then((tab) => updateTabBadge(tabId, tab.url))
+    .catch(() => undefined);
+});
+chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
+  if (change.status === 'complete' || change.url) void updateTabBadge(tabId, tab.url);
+});
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local') return;
   // Whatever ended the sign-in (logout, revoked in the panel, Home Assistant
@@ -310,5 +488,9 @@ chrome.storage.onChanged.addListener((changes, area) => {
     void forgetVault().then(() => refreshBadge());
     return;
   }
-  if ('auth' in changes || 'settings' in changes) void refreshBadge();
+  if ('auth' in changes || 'settings' in changes) {
+    void refreshBadge();
+    // Settings and sign-in decide what page scripts show.
+    void broadcastRefresh();
+  }
 });

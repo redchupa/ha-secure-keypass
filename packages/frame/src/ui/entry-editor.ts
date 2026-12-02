@@ -30,14 +30,14 @@ import {
   type TotpSettings,
 } from '@haskp/core/totp';
 import { qrMatrix, qrPath } from '@haskp/core/totp/qr';
-import type { EntryData, EntryEdit, HistoryItem } from '@haskp/core/vault';
+import type { EntryBrowserOptions, EntryData, EntryEdit, HistoryItem } from '@haskp/core/vault';
 import type { FrameController, FrameState } from '../controller';
 import { generateFromPrefs } from './generator';
 import './generator';
 import { iconGrid, itemIcon } from './icons';
 import { baseStyles, formatDateTime, icon, onEnter, readFile, svgPath, type T } from './shared';
 
-type Tab = 'entry' | 'advanced' | 'icon' | 'totp' | 'history' | 'properties';
+type Tab = 'entry' | 'advanced' | 'browser' | 'icon' | 'totp' | 'history' | 'properties';
 
 interface NewAttachment {
   name: string;
@@ -349,6 +349,7 @@ export class EntryEditor extends LitElement {
           fgColor: rest.fgColor,
           bgColor: rest.bgColor,
           attributes: rest.attributes.map((attribute) => ({ ...attribute })),
+          ...(rest.browser ? { browser: { ...rest.browser } } : {}),
         };
         this.history = this.controller.history(this.entryId);
       }
@@ -445,6 +446,95 @@ export class EntryEditor extends LitElement {
   #removeAttribute(index: number): void {
     this.#patch({ attributes: this.edit.attributes.filter((_a, i) => i !== index) });
     this.#syncTotpFromAttributes();
+  }
+
+  // ------------------------------------------------- browser integration
+
+  #browserOptions(): EntryBrowserOptions {
+    return (
+      this.edit.browser ?? {
+        hide: false,
+        skipAutoSubmit: false,
+        onlyHttpAuth: false,
+        notHttpAuth: false,
+      }
+    );
+  }
+
+  /** Additional URLs are KP2A_URL, KP2A_URL_1, … attributes (KeePassXC, Keepass2Android). */
+  #addUrl(): void {
+    const names = new Set(this.edit.attributes.map((a) => a.name));
+    let name = 'KP2A_URL';
+    for (let n = 1; names.has(name); n++) name = `KP2A_URL_${n}`;
+    this.#patch({
+      attributes: [...this.edit.attributes, { name, value: '', protected: false }],
+    });
+  }
+
+  #setUrl(name: string, value: string): void {
+    this.#patch({
+      attributes: this.edit.attributes.map((a) => (a.name === name ? { ...a, value } : a)),
+    });
+  }
+
+  #removeUrl(name: string): void {
+    this.#patch({ attributes: this.edit.attributes.filter((a) => a.name !== name) });
+  }
+
+  #browserTab() {
+    const { t, edit } = this;
+    const options = this.#browserOptions();
+    const option = (key: keyof EntryBrowserOptions, label: string) =>
+      html`<label class="inline">
+        <input
+          type="checkbox"
+          name=${`browser-${key}`}
+          .checked=${options[key]}
+          @change=${(e: Event) =>
+            this.#patch({
+              browser: { ...options, [key]: (e.target as HTMLInputElement).checked },
+            })}
+        />
+        ${label}
+      </label>`;
+    const urls = edit.attributes.filter((a) => a.name.startsWith('KP2A_URL'));
+    return html`
+      <p class="hint">${t('entry.browser_hint')}</p>
+      ${option('hide', t('entry.browser_hide'))}
+      ${option('skipAutoSubmit', t('entry.browser_skip_submit'))}
+      ${option('onlyHttpAuth', t('entry.browser_only_http'))}
+      ${option('notHttpAuth', t('entry.browser_not_http'))}
+      <h3>${t('entry.browser_urls')}</h3>
+      <p class="hint">${t('entry.browser_urls_hint')}</p>
+      <ul class="list" id="browser-urls">
+        ${urls.map(
+          (attribute) =>
+            html`<li class="attr">
+              <input
+                name="browser-url"
+                aria-label=${t('entry.browser_urls')}
+                placeholder="https://*.example.com"
+                .value=${attribute.value}
+                @input=${(e: Event) =>
+                  this.#setUrl(attribute.name, (e.target as HTMLInputElement).value)}
+              />
+              <button
+                type="button"
+                class="icon-button"
+                aria-label=${t('entry.browser_url_remove')}
+                @click=${() => this.#removeUrl(attribute.name)}
+              >
+                ${icon(mdiDelete)}
+              </button>
+            </li>`,
+        )}
+      </ul>
+      <div>
+        <button type="button" class="outlined" id="add-url" @click=${() => this.#addUrl()}>
+          ${t('entry.browser_url_add')}
+        </button>
+      </div>
+    `;
   }
 
   // ----------------------------------------------------------- attachments
@@ -1197,6 +1287,9 @@ export class EntryEditor extends LitElement {
       case 'advanced':
         body = this.#advancedTab();
         break;
+      case 'browser':
+        body = this.#browserTab();
+        break;
       case 'icon':
         body = this.#iconTab();
         break;
@@ -1221,6 +1314,7 @@ export class EntryEditor extends LitElement {
         <div class="tabs" role="tablist">
           ${this.#tabButton('entry', t('entry.tab_entry'))}
           ${this.#tabButton('advanced', t('entry.tab_advanced'))}
+          ${this.#tabButton('browser', t('entry.tab_browser'))}
           ${this.#tabButton('icon', t('entry.tab_icon'))}
           ${this.#tabButton('totp', t('entry.tab_totp'))}
           ${isNew ? nothing : this.#tabButton('history', t('entry.tab_history'))}

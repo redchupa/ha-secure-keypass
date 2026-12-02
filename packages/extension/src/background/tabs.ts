@@ -16,6 +16,7 @@ import {
 } from '../shared/messages';
 import {
   fillLoginFields,
+  fillTotpField,
   probeLoginFields,
   readLoginFields,
   type FillResult,
@@ -43,6 +44,8 @@ export interface TabsApi {
 export interface EngineApi {
   logins(url: string): Promise<LoginSummary[]>;
   fillValues(entryId: string, url: string): Promise<{ userName: string; password: string }>;
+  /** Current TOTP code of an entry that applies to the page (M4). */
+  totp?(entryId: string, url: string): Promise<{ code: string }>;
 }
 
 export const chromeTabs: TabsApi = {
@@ -119,6 +122,7 @@ export async function fillTab(
   engine: EngineApi,
   tabId: number,
   entryId: string,
+  mode: 'both' | 'password' | 'username' = 'both',
 ): Promise<FillResult> {
   const tab = await tabs.get(tabId);
   const url = tab.url ?? '';
@@ -139,7 +143,40 @@ export async function fillTab(
     results = await tabs.executeScript({
       target: { tabId, documentIds: [target.documentId] },
       func: fillLoginFields,
-      args: [origin, values.userName, values.password],
+      args: [origin, values.userName, values.password, mode],
+    });
+  } catch {
+    throw new ExtensionError('page_changed');
+  }
+  const result = results[0]?.result;
+  if (!result || result.filled === 0) throw new ExtensionError(result?.reason ?? 'no_fields');
+  return result;
+}
+
+/** M4: the picked entry's current TOTP code into the page's code field (same checks as fillTab). */
+export async function fillTabTotp(
+  tabs: TabsApi,
+  engine: EngineApi,
+  tabId: number,
+  entryId: string,
+): Promise<FillResult> {
+  const tab = await tabs.get(tabId);
+  const url = tab.url ?? '';
+  const origin = originOf(url);
+  if (!origin || !engine.totp) throw new ExtensionError('unsupported_page');
+  const frames = await probe(tabs, tabId);
+  const target =
+    frames.find((frame) => frame.frameId === 0 && frame.result?.origin === origin) ?? null;
+  if (!target?.documentId) throw new ExtensionError('no_fields');
+  const { code } = await engine.totp(entryId, url);
+  if (originOf((await tabs.get(tabId)).url ?? '') !== origin)
+    throw new ExtensionError('page_changed');
+  let results;
+  try {
+    results = await tabs.executeScript({
+      target: { tabId, documentIds: [target.documentId] },
+      func: fillTotpField,
+      args: [origin, code],
     });
   } catch {
     throw new ExtensionError('page_changed');

@@ -322,3 +322,55 @@ test('restores a backup from the server ring', async ({ page }) => {
   await expect(row(f, 'Second')).toHaveCount(0);
   await waitForRevision(page, 4);
 });
+
+test('M4: browser options of an entry and a group, kept in the vault file', async ({ page }) => {
+  const f = await createVault(page);
+  await addLogin(f, { title: 'Router', url: 'http://router.example.com', userName: 'admin' });
+  await waitForRevision(page, 2);
+  await row(f, 'Router').getByRole('button', { name: 'Edit' }).click();
+  const dialog = f.locator('#entry-dialog');
+  await dialog.locator('#tab-browser').click();
+  await dialog.locator('input[name="browser-onlyHttpAuth"]').check();
+  await dialog.locator('input[name="browser-skipAutoSubmit"]').check();
+  await dialog.locator('#add-url').click();
+  await dialog.locator('input[name="browser-url"]').fill('https://*.router.example.com');
+  await dialog.locator('#save-entry').click();
+  await expect(dialog).toBeHidden();
+
+  // A group option, inherited by subgroups.
+  await f.locator('#group-tree .item').first().hover();
+  await f.getByRole('button', { name: 'Add a group here' }).first().click();
+  await f.locator('input[name="group-name"]').fill('Network');
+  await f.locator('#group-browser summary').click();
+  await f.locator('select[name="group-browser-omitWww"]').selectOption('enable');
+  await f.locator('#save-group').click();
+  await waitForRevision(page, 3);
+
+  // Lock and unlock: what comes back is read from the saved file.
+  await f.locator('#lock').click();
+  await f.locator('#password').fill(MASTER);
+  await f.getByRole('button', { name: 'Unlock' }).click();
+  await f.locator('#group-tree .label').first().click();
+  await row(f, 'Router').getByRole('button', { name: 'Edit' }).click();
+  await dialog.locator('#tab-browser').click();
+  await expect(dialog.locator('input[name="browser-onlyHttpAuth"]')).toBeChecked();
+  await expect(dialog.locator('input[name="browser-skipAutoSubmit"]')).toBeChecked();
+  await expect(dialog.locator('input[name="browser-hide"]')).not.toBeChecked();
+  await expect(dialog.locator('input[name="browser-url"]')).toHaveValue(
+    'https://*.router.example.com',
+  );
+  // The additional address is the KeePassXC attribute KP2A_URL.
+  await dialog.locator('#tab-advanced').click();
+  await expect(dialog.locator('input[name="attr-name"]')).toHaveValue('KP2A_URL');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+
+  await f.locator('#group-tree .item').filter({ hasText: 'Network' }).hover();
+  await f
+    .locator('#group-tree .item')
+    .filter({ hasText: 'Network' })
+    .getByRole('button', { name: 'Edit group' })
+    .click();
+  await f.locator('#group-browser summary').click();
+  await expect(f.locator('select[name="group-browser-omitWww"]')).toHaveValue('enable');
+  await expect(f.locator('select[name="group-browser-hide"]')).toHaveValue('inherit');
+});

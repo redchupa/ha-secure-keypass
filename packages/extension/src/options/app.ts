@@ -32,6 +32,7 @@ import {
   type ExtensionSettings,
 } from '../shared/settings';
 import { baseStyles, icon, LANGUAGE_NAMES, onEnter } from '../shared/ui';
+import './integration';
 
 interface AuthInfo {
   server: string;
@@ -366,7 +367,13 @@ export class OptionsApp extends LitElement {
           : nothing
       }
       ${this.#connection(settings)} ${this.#account()} ${this.#device(settings)}
-      ${this.#vault(settings)} ${this.#security(settings)} ${this.#language(settings)}
+      ${this.#vault(settings)} ${this.#security(settings)}
+      <haskp-integration-settings
+        .settings=${settings}
+        .save=${(patch: Partial<ExtensionSettings>) => this.#save(patch)}
+        .signedIn=${this.auth !== null}
+      ></haskp-integration-settings>
+      ${this.#language(settings)}
       <p class="small muted">
         ${t('ext.options.version', { version: chrome.runtime.getManifest().version })}
       </p>

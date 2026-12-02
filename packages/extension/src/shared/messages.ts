@@ -26,6 +26,7 @@ export interface EntryInput {
 }
 
 export type CopyField = 'UserName' | 'Password';
+export type TabFillMode = 'both' | 'password' | 'username';
 export type LockReason = 'manual' | 'idle' | 'screen' | 'remote' | 'logout' | 'deleted';
 export type SyncState = 'saved' | 'saving' | 'offline' | 'pending' | 'rolled_back';
 
@@ -81,6 +82,26 @@ export interface PageForm {
   password: string;
 }
 
+export interface GroupChoice {
+  id: string;
+  /** Path below the root, e.g. "Work / Banks". */
+  path: string;
+}
+
+export interface TotpCode {
+  code: string;
+  /** Seconds until the code changes. */
+  remaining: number;
+  period: number;
+}
+
+export interface IntegrationInfo {
+  /** Page integration (tier 2): host access to every site granted. */
+  pages: boolean;
+  /** HTTP authentication permissions granted. */
+  httpAuth: boolean;
+}
+
 export interface AuthGrant {
   servers: string[];
   accessToken: string;
@@ -95,9 +116,13 @@ export type { LoginDetail, LoginSummary };
 export type UiRequest =
   | { kind: 'state' }
   | { kind: 'tab.logins'; tabId?: number }
-  | { kind: 'tab.fill'; tabId: number; entryId: string }
+  | { kind: 'tab.fill'; tabId: number; entryId: string; mode?: TabFillMode }
+  | { kind: 'tab.fill_totp'; tabId: number; entryId: string }
+  | { kind: 'tab.choose_fields'; tabId: number }
+  | { kind: 'tab.redetect'; tabId: number }
   | { kind: 'tab.read'; tabId: number }
   | { kind: 'vault.list' }
+  | { kind: 'vault.groups' }
   | {
       kind: 'vault.unlock';
       vaultId: string;
@@ -119,7 +144,10 @@ export type UiRequest =
   | { kind: 'entry.detail'; entryId: string }
   | { kind: 'entry.reveal'; entryId: string }
   | { kind: 'entry.copy'; entryId: string; field: CopyField }
-  | { kind: 'entry.add'; fields: EntryInput }
+  | { kind: 'entry.totp'; entryId: string }
+  | { kind: 'entry.copy_totp'; entryId: string }
+  | { kind: 'entry.delete'; entryId: string }
+  | { kind: 'entry.add'; fields: EntryInput; groupId?: string | null }
   | { kind: 'entry.update'; entryId: string; fields: Partial<EntryInput> }
   | { kind: 'entry.same'; url: string; userName: string }
   | { kind: 'notice.dismiss'; key: string }
@@ -127,7 +155,9 @@ export type UiRequest =
   | { kind: 'auth.paste'; server: string; token: string }
   | { kind: 'auth.logout' }
   | { kind: 'auth.info' }
-  | { kind: 'settings.save'; patch: Partial<ExtensionSettings> };
+  | { kind: 'settings.save'; patch: Partial<ExtensionSettings> }
+  | { kind: 'integration.info' }
+  | { kind: 'integration.forget_access' };
 
 /** service worker → offscreen engine */
 export type EngineRequest =
@@ -142,17 +172,26 @@ export type EngineRequest =
   | { op: 'rollback'; choice: 'keep_mine' | 'use_server' }
   | { op: 'export_pending' }
   | { op: 'discard_pending' }
-  | { op: 'logins'; url: string }
-  | { op: 'fill_values'; entryId: string; url: string }
+  | { op: 'logins'; url: string; formUrl?: string; httpAuth?: boolean }
+  | { op: 'fill_values'; entryId: string; url: string; formUrl?: string; httpAuth?: boolean }
+  | { op: 'totp'; entryId: string; url?: string; formUrl?: string }
+  | { op: 'copy_totp'; entryId: string; clearAfterSeconds: number }
+  | { op: 'access'; entryId: string; url: string; formUrl?: string }
+  | { op: 'remember_access'; entryId: string; url: string; allow: boolean }
+  | { op: 'forget_access' }
+  | { op: 'compare'; entryId: string; password: string }
+  | { op: 'skip_submit'; entryId: string }
+  | { op: 'groups' }
+  | { op: 'delete'; entryId: string }
   | { op: 'search'; query: string }
   | { op: 'detail'; entryId: string }
   | { op: 'reveal'; entryId: string }
   | { op: 'copy'; entryId: string; field: CopyField; clearAfterSeconds: number }
-  | { op: 'add'; fields: EntryInput }
+  | { op: 'add'; fields: EntryInput; groupId?: string | null; icon?: string }
   | { op: 'update'; entryId: string; fields: Partial<EntryInput> }
   | { op: 'same'; url: string; userName: string }
   | { op: 'dismiss'; key: string }
-  | { op: 'configure'; matchScheme: boolean }
+  | { op: 'configure'; matchScheme: boolean; bestMatchOnly?: boolean; allowExpired?: boolean }
   | { op: 'forget' };
 
 /** offscreen engine → service worker */
@@ -181,6 +220,16 @@ const isVaultId: Check = (value) => typeof value === 'string' && /^[0-9a-f]{32}$
 const isEntryId: Check = nonEmpty(64);
 const isField: Check = (value) => value === 'UserName' || value === 'Password';
 const isChoice: Check = (value) => value === 'keep_mine' || value === 'use_server';
+const isTabFillMode: Check = (value) =>
+  value === 'both' || value === 'password' || value === 'username';
+const isGroupIdOrNull: Check = (value) =>
+  value === null || (typeof value === 'string' && /^[A-Za-z0-9+/]{22}==$/.test(value));
+/** A PNG icon for a new entry, base64 (the tab's icon, M4). */
+const isIcon: Check = (value) =>
+  typeof value === 'string' &&
+  value.length > 0 &&
+  value.length <= 200_000 &&
+  /^[A-Za-z0-9+/]+={0,2}$/.test(value);
 const isBoolean: Check = (value) => typeof value === 'boolean';
 
 /**
@@ -233,17 +282,22 @@ const ENTRY_SHAPE: Record<keyof EntryInput, Check> = {
 };
 const isEntryInput: Check = (value) => matches(value, ENTRY_SHAPE);
 const isEntryPatch: Check = (value) => matches(value, {}, ENTRY_SHAPE);
+// Site rules and custom fields can be long lists; the sanitizer bounds them.
 const isSettingsPatch: Check = (value) =>
   isObject(value) &&
   Object.keys(value).every((key) => key in sanitizeSettings({})) &&
-  JSON.stringify(value).length < 4096;
+  JSON.stringify(value).length < 400_000;
 
 const UI_SHAPES: Record<UiRequest['kind'], [Record<string, Check>, Record<string, Check>?]> = {
   state: [{}],
   'tab.logins': [{}, { tabId: isTabId }],
-  'tab.fill': [{ tabId: isTabId, entryId: isEntryId }],
+  'tab.fill': [{ tabId: isTabId, entryId: isEntryId }, { mode: isTabFillMode }],
+  'tab.fill_totp': [{ tabId: isTabId, entryId: isEntryId }],
+  'tab.choose_fields': [{ tabId: isTabId }],
+  'tab.redetect': [{ tabId: isTabId }],
   'tab.read': [{ tabId: isTabId }],
   'vault.list': [{}],
+  'vault.groups': [{}],
   'vault.unlock': [
     { vaultId: isVaultId, password: text(4096) },
     { keyFile: isKeyFile, rememberKeyFile: isBoolean },
@@ -260,7 +314,10 @@ const UI_SHAPES: Record<UiRequest['kind'], [Record<string, Check>, Record<string
   'entry.detail': [{ entryId: isEntryId }],
   'entry.reveal': [{ entryId: isEntryId }],
   'entry.copy': [{ entryId: isEntryId, field: isField }],
-  'entry.add': [{ fields: isEntryInput }],
+  'entry.totp': [{ entryId: isEntryId }],
+  'entry.copy_totp': [{ entryId: isEntryId }],
+  'entry.delete': [{ entryId: isEntryId }],
+  'entry.add': [{ fields: isEntryInput }, { groupId: isGroupIdOrNull }],
   'entry.update': [{ entryId: isEntryId, fields: isEntryPatch }],
   'entry.same': [{ url: text(ENTRY_LIMITS.url), userName: text(ENTRY_LIMITS.userName) }],
   'notice.dismiss': [{ key: nonEmpty(80) }],
@@ -269,6 +326,8 @@ const UI_SHAPES: Record<UiRequest['kind'], [Record<string, Check>, Record<string
   'auth.logout': [{}],
   'auth.info': [{}],
   'settings.save': [{ patch: isSettingsPatch }],
+  'integration.info': [{}],
+  'integration.forget_access': [{}],
 };
 
 /** Service worker side: a well-formed UI request (with `to` removed), else null. */
@@ -300,19 +359,31 @@ const ENGINE_SHAPES: Record<EngineRequest['op'], [Record<string, Check>, Record<
     rollback: [{ choice: isChoice }],
     export_pending: [{}],
     discard_pending: [{}],
-    logins: [{ url: text(8192) }],
-    fill_values: [{ entryId: isEntryId, url: text(8192) }],
+    logins: [{ url: text(8192) }, { formUrl: text(8192), httpAuth: isBoolean }],
+    fill_values: [
+      { entryId: isEntryId, url: text(8192) },
+      { formUrl: text(8192), httpAuth: isBoolean },
+    ],
+    totp: [{ entryId: isEntryId }, { url: text(8192), formUrl: text(8192) }],
+    copy_totp: [{ entryId: isEntryId, clearAfterSeconds: (v) => Number.isSafeInteger(v) }],
+    access: [{ entryId: isEntryId, url: text(8192) }, { formUrl: text(8192) }],
+    remember_access: [{ entryId: isEntryId, url: text(8192), allow: isBoolean }],
+    forget_access: [{}],
+    compare: [{ entryId: isEntryId, password: text(ENTRY_LIMITS.password) }],
+    skip_submit: [{ entryId: isEntryId }],
+    groups: [{}],
+    delete: [{ entryId: isEntryId }],
     search: [{ query: text(200) }],
     detail: [{ entryId: isEntryId }],
     reveal: [{ entryId: isEntryId }],
     copy: [
       { entryId: isEntryId, field: isField, clearAfterSeconds: (v) => Number.isSafeInteger(v) },
     ],
-    add: [{ fields: isEntryInput }],
+    add: [{ fields: isEntryInput }, { groupId: isGroupIdOrNull, icon: isIcon }],
     update: [{ entryId: isEntryId, fields: isEntryPatch }],
     same: [{ url: text(ENTRY_LIMITS.url), userName: text(ENTRY_LIMITS.userName) }],
     dismiss: [{ key: nonEmpty(80) }],
-    configure: [{ matchScheme: isBoolean }],
+    configure: [{ matchScheme: isBoolean }, { bestMatchOnly: isBoolean, allowExpired: isBoolean }],
     forget: [{}],
   };
 

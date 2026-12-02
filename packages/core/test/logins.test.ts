@@ -7,7 +7,18 @@ import { describe, expect, it } from 'vitest';
 import {
   addEntry,
   addLogin,
+  applyEntryBrowserOptions,
+  applyGroupBrowserOptions,
+  checkAccess,
   createVault,
+  entryAccess,
+  entryBrowserOptions,
+  entryTotp,
+  forgetAllAccess,
+  groupBrowserOptions,
+  needsAccessConfirmation,
+  rememberAccess,
+  skipsAutoSubmit,
   ensureExtensionGroup,
   entryMatchesPage,
   EXTENSION_GROUP_NAME,
@@ -171,6 +182,7 @@ describe('saving from the extension', () => {
     expect(fillValues(reopened, id)).toEqual({
       userName: 'user@example.com',
       password: 'Hunter2-비밀',
+      stringFields: [],
     });
     expect(loginDetail(reopened, id)).toMatchObject({
       title: 'Shop',
@@ -192,5 +204,98 @@ describe('saving from the extension', () => {
     expect(fieldText(entry, 'Password')).toBe('new');
     expect(entry.history).toHaveLength(1);
     expect(updateLogin(db, 'missing', { password: 'x' })).toBe(false);
+  });
+});
+
+describe('browser integration options (M4, KeePassXC names)', () => {
+  function site(db: Kdbx, title: string, url: string, group = db.getDefaultGroup()) {
+    return addEntry(db, { title, url, userName: `${title.toLowerCase()}@example.com` }, group);
+  }
+
+  it('reads and writes entry options as KeePassXC custom data', () => {
+    const db = vault();
+    const entry = site(db, 'Shop', 'https://shop.example.com');
+    expect(entryBrowserOptions(entry)).toEqual({
+      hide: false,
+      skipAutoSubmit: false,
+      onlyHttpAuth: false,
+      notHttpAuth: false,
+    });
+    expect(applyEntryBrowserOptions(entry, { skipAutoSubmit: true, hide: false })).toBe(true);
+    expect(entry.customData?.get('BrowserSkipAutoSubmit')?.value).toBe('true');
+    // Turning an unset option off writes nothing; an existing one becomes "false".
+    expect(entry.customData?.has('BrowserHideEntry')).toBe(false);
+    expect(applyEntryBrowserOptions(entry, { skipAutoSubmit: false })).toBe(true);
+    expect(entry.customData?.get('BrowserSkipAutoSubmit')?.value).toBe('false');
+    expect(applyEntryBrowserOptions(entry, { skipAutoSubmit: false })).toBe(false);
+    expect(skipsAutoSubmit(db, entry.uuid.id)).toBe(false);
+  });
+
+  it('group options are tri-state and inherited by entries', () => {
+    const db = vault();
+    const work = db.createGroup(db.getDefaultGroup(), 'Work');
+    const inner = db.createGroup(work, 'Inner');
+    const entry = site(db, 'Intranet', 'https://intranet.example.com', inner);
+    expect(groupBrowserOptions(work)).toMatchObject({
+      skipAutoSubmit: 'inherit',
+      omitWww: 'inherit',
+    });
+    applyGroupBrowserOptions(work, { skipAutoSubmit: 'enable', hide: 'disable' });
+    expect(work.customData?.get('BrowserSkipAutoSubmit')?.value).toBe('true');
+    expect(work.customData?.get('BrowserHideEntry')?.value).toBe('false');
+    expect(skipsAutoSubmit(db, entry.uuid.id)).toBe(true);
+    applyGroupBrowserOptions(inner, { skipAutoSubmit: 'disable' });
+    expect(skipsAutoSubmit(db, entry.uuid.id)).toBe(false);
+    applyGroupBrowserOptions(work, { skipAutoSubmit: 'inherit' });
+    expect(work.customData?.has('BrowserSkipAutoSubmit')).toBe(false);
+  });
+
+  it('HTTP authentication counts "only HTTP auth" entries and drops "not HTTP auth" ones', () => {
+    const db = vault();
+    const only = site(db, 'Router', 'http://router.example.com');
+    const not = site(db, 'Form', 'http://router.example.com/login');
+    applyEntryBrowserOptions(only, { onlyHttpAuth: true });
+    applyEntryBrowserOptions(not, { notHttpAuth: true });
+    const titles = (httpAuth: boolean) =>
+      loginsForPage(db, 'http://router.example.com/', undefined, { httpAuth }).map((l) => l.title);
+    expect(titles(false)).toEqual(['Form']);
+    expect(titles(true)).toEqual(['Router']);
+  });
+
+  it('honours KeePassXC Allow/Deny lists and remembers decisions in the same JSON', () => {
+    const db = vault();
+    const entry = site(db, 'Bank', 'https://bank.example.com');
+    const id = entry.uuid.id;
+    expect(checkAccess(entry, 'https://bank.example.com/login')).toBe('unknown');
+    expect(needsAccessConfirmation(db, id, 'https://bank.example.com/login')).toBe(true);
+    expect(rememberAccess(db, id, 'https://bank.example.com:8443/login', true)).toBe(true);
+    expect(entry.customData?.get('KeePassXC-Browser Settings')?.value).toBe(
+      '{"Allow":["bank.example.com"],"Deny":[],"Realm":""}',
+    );
+    expect(checkAccess(entry, 'https://bank.example.com/x')).toBe('allowed');
+    expect(needsAccessConfirmation(db, id, 'https://bank.example.com/x')).toBe(false);
+    rememberAccess(db, id, 'https://bank.example.com/', false);
+    expect(entryAccess(entry)).toEqual({ allow: [], deny: ['bank.example.com'], realm: '' });
+    expect(loginsForPage(db, 'https://bank.example.com/login')).toEqual([]);
+    // A file KeePassXC wrote (other key order, extra spaces) reads the same.
+    entry.customData!.set('KeePassXC-Browser Settings', {
+      value: '{ "Realm": "", "Deny": [], "Allow": ["bank.example.com"] }',
+    });
+    expect(loginsForPage(db, 'https://bank.example.com/login').map((l) => l.id)).toEqual([id]);
+    entry.customData!.set('KeePassXC-Browser Settings', { value: 'not json' });
+    expect(checkAccess(entry, 'https://bank.example.com/')).toBe('unknown');
+    expect(forgetAllAccess(db)).toBe(1);
+  });
+
+  it('marks entries with TOTP and gives KPH string fields in name order', () => {
+    const db = vault();
+    const entry = site(db, 'Mail', 'https://mail.example.com');
+    entry.fields.set('otp', 'otpauth://totp/Mail:me?secret=JBSWY3DPEHPK3PXP&issuer=Mail');
+    entry.fields.set('KPH: b', 'second');
+    entry.fields.set('KPH: a', '{USERNAME}');
+    const [login] = loginsForPage(db, 'https://mail.example.com/');
+    expect(login?.hasTotp).toBe(true);
+    expect(entryTotp(entry)?.secret).toBe('JBSWY3DPEHPK3PXP');
+    expect(fillValues(db, entry.uuid.id)?.stringFields).toEqual(['mail@example.com', 'second']);
   });
 });

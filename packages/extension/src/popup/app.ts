@@ -14,6 +14,9 @@ import {
   mdiClose,
   mdiCogOutline,
   mdiContentCopy,
+  mdiDeleteOutline,
+  mdiFormTextboxPassword as mdiChooseFields,
+  mdiTimerOutline,
   mdiDiceMultipleOutline,
   mdiEyeOffOutline,
   mdiEyeOutline,
@@ -42,11 +45,13 @@ import {
   KEY_FILE_MAX_BYTES,
   type EngineStatus,
   type EntryInput,
+  type GroupChoice,
   type LoginDetail,
   type LoginSummary,
   type Notice,
   type PageForm,
   type TabLogins,
+  type TotpCode,
   type UiState,
   type VaultSummary,
 } from '../shared/messages';
@@ -103,6 +108,9 @@ export class PopupApp extends LitElement {
     keyFiles: { state: true },
     keyFile: { state: true },
     rememberKeyFile: { state: true },
+    totp: { state: true },
+    groups: { state: true },
+    groupId: { state: true },
   };
 
   declare state: UiState | null;
@@ -126,6 +134,12 @@ export class PopupApp extends LitElement {
   /** Key file chosen for the next unlock (base64). */
   declare keyFile: { name: string; data: string } | null;
   declare rememberKeyFile: boolean;
+  /** Current code of the login shown in the details (M4). */
+  declare totp: TotpCode | null;
+  /** Groups for a new login (M4), null until loaded or when locked. */
+  declare groups: GroupChoice[] | null;
+  declare groupId: string | null;
+  #totpTimer: ReturnType<typeof setInterval> | undefined;
   #toastTimer: ReturnType<typeof setTimeout> | undefined;
   #searchTimer: ReturnType<typeof setTimeout> | undefined;
   #returnTo: View = 'main';
@@ -160,6 +174,9 @@ export class PopupApp extends LitElement {
     this.keyFiles = [];
     this.keyFile = null;
     this.rememberKeyFile = true;
+    this.totp = null;
+    this.groups = null;
+    this.groupId = null;
   }
 
   static override styles = [
@@ -296,6 +313,7 @@ export class PopupApp extends LitElement {
   }
 
   override disconnectedCallback(): void {
+    clearInterval(this.#totpTimer);
     chrome.runtime.onMessage.removeListener(this.#onMessage);
     chrome.storage.onChanged.removeListener(this.#onStorage);
     super.disconnectedCallback();
@@ -477,6 +495,68 @@ export class PopupApp extends LitElement {
     this.detail = detail;
     this.revealed = null;
     this.view = 'detail';
+    this.#watchTotp(detail);
+  }
+
+  /** Shows the details' TOTP code and keeps it current while the details are open. */
+  #watchTotp(detail: LoginDetail): void {
+    clearInterval(this.#totpTimer);
+    this.totp = null;
+    if (!detail.hasTotp) return;
+    const load = async () => {
+      if (this.view !== 'detail' || this.detail?.id !== detail.id) {
+        clearInterval(this.#totpTimer);
+        return;
+      }
+      this.totp = await askBackground<TotpCode>({ kind: 'entry.totp', entryId: detail.id }).catch(
+        () => null,
+      );
+    };
+    void load();
+    this.#totpTimer = setInterval(() => {
+      if (!this.totp) return;
+      if (this.totp.remaining <= 1) void load();
+      else this.totp = { ...this.totp, remaining: this.totp.remaining - 1 };
+    }, 1000);
+  }
+
+  async #copyTotp(entryId: string): Promise<void> {
+    const result = await this.#run(() =>
+      askBackground<{ copied: boolean }>({ kind: 'entry.copy_totp', entryId }),
+    );
+    if (result) this.#showToast(result.copied ? 'ext.popup.copied_totp' : 'clipboard.failed');
+  }
+
+  async #fillTotp(entryId: string): Promise<void> {
+    const tabId = this.tabInfo?.tabId;
+    if (tabId === undefined) return;
+    const done = await this.#run(() => askBackground({ kind: 'tab.fill_totp', tabId, entryId }));
+    if (done) {
+      this.#showToast('ext.popup.filled');
+      if (!__HASKP_TEST_BUILD__) setTimeout(() => window.close(), 400);
+    }
+  }
+
+  async #delete(): Promise<void> {
+    const detail = this.detail;
+    if (!detail) return;
+    if (!confirm(t('ext.popup.delete_confirm', { title: detail.title || detail.url }))) return;
+    const done = await this.#run(() => askBackground({ kind: 'entry.delete', entryId: detail.id }));
+    if (!done) return;
+    this.detail = null;
+    this.view = 'main';
+    this.#showToast('ext.popup.deleted');
+    void this.#loadTab();
+    if (this.query) this.#search(this.query);
+  }
+
+  async #chooseFields(): Promise<void> {
+    const tabId = this.tabInfo?.tabId;
+    if (tabId === undefined) return;
+    // The page shows the chooser; close the popup so the user can click there.
+    const started = askBackground({ kind: 'tab.choose_fields', tabId });
+    if (!__HASKP_TEST_BUILD__) setTimeout(() => window.close(), 100);
+    await this.#run(() => started);
   }
 
   async #toggleReveal(): Promise<void> {
@@ -516,6 +596,10 @@ export class PopupApp extends LitElement {
     this.sameLogin = null;
     this.#returnTo = 'main';
     this.view = 'edit';
+    this.groupId = this.state?.settings.defaultGroup ?? null;
+    void askBackground<GroupChoice[]>({ kind: 'vault.groups' })
+      .then((groups) => (this.groups = groups))
+      .catch(() => (this.groups = null));
   }
 
   async #startEdit(): Promise<void> {
@@ -604,7 +688,7 @@ export class PopupApp extends LitElement {
     }
     const saved = await this.#run(() =>
       editing.entryId === null
-        ? askBackground<{ entryId: string }>({ kind: 'entry.add', fields })
+        ? askBackground<{ entryId: string }>({ kind: 'entry.add', fields, groupId: this.groupId })
         : askBackground<{ entryId: string }>({
             kind: 'entry.update',
             entryId: editing.entryId,
@@ -1068,6 +1152,19 @@ export class PopupApp extends LitElement {
         <button class="outlined" id="generator" @click=${() => this.#openGenerator('main')}>
           ${icon(mdiDiceMultipleOutline)} ${t('ext.popup.generator')}
         </button>
+        ${
+          tab?.origin
+            ? html`<button
+                class="icon-button"
+                id="choose-fields"
+                aria-label=${t('ext.popup.choose_fields')}
+                title=${t('ext.popup.choose_fields')}
+                @click=${() => void this.#chooseFields()}
+              >
+                ${icon(mdiChooseFields)}
+              </button>`
+            : nothing
+        }
       </div>
     `;
   }
@@ -1114,6 +1211,44 @@ export class PopupApp extends LitElement {
           </button>
         </div>
       </div>
+      ${
+        detail.hasTotp
+          ? html`<div class="field" id="detail-totp">
+              <span class="small muted">${t('ext.popup.totp')}</span>
+              <div class="value">
+                <span class="grow mono" id="detail-totp-code">${this.totp?.code ?? '······'}</span>
+                ${
+                  this.totp
+                    ? html`<span class="small muted"
+                        >${t('ext.popup.totp_left', { seconds: this.totp.remaining })}</span
+                      >`
+                    : nothing
+                }
+                <button
+                  class="icon-button"
+                  aria-label=${t('ext.popup.copy_totp')}
+                  title=${t('ext.popup.copy_totp')}
+                  @click=${() => void this.#copyTotp(detail.id)}
+                >
+                  ${icon(mdiContentCopy)}
+                </button>
+                ${
+                  canFill
+                    ? html`<button
+                        class="icon-button"
+                        id="fill-totp"
+                        aria-label=${t('ext.popup.fill_totp')}
+                        title=${t('ext.popup.fill_totp')}
+                        @click=${() => void this.#fillTotp(detail.id)}
+                      >
+                        ${icon(mdiTimerOutline)}
+                      </button>`
+                    : nothing
+                }
+              </div>
+            </div>`
+          : nothing
+      }
       <div class="field">
         <span class="small muted">${t('entry.url_label')}</span>
         <span class="ellipsis">${detail.url || '—'}</span>
@@ -1140,6 +1275,9 @@ export class PopupApp extends LitElement {
         <button class="outlined" id="edit" @click=${() => void this.#startEdit()}>
           ${icon(mdiPencilOutline)} ${t('common.edit')}
         </button>
+        <button class="danger" id="delete" @click=${() => void this.#delete()}>
+          ${icon(mdiDeleteOutline)} ${t('ext.popup.delete')}
+        </button>
       </div>
     </section>`;
   }
@@ -1164,6 +1302,28 @@ export class PopupApp extends LitElement {
         >${t('entry.title_label')}
         <input name="title" maxlength=${ENTRY_LIMITS.title} .value=${fields.title} />
       </label>
+      ${
+        editing.entryId === null && this.groups
+          ? html`<label
+              >${t('ext.popup.group_label')}
+              <select
+                id="group"
+                @change=${(event: Event) =>
+                  (this.groupId = (event.target as HTMLSelectElement).value || null)}
+              >
+                <option value="" ?selected=${this.groupId === null}>
+                  ${t('ext.popup.default_group')}
+                </option>
+                ${this.groups.map(
+                  (group) =>
+                    html`<option value=${group.id} ?selected=${group.id === this.groupId}>
+                      ${group.path || t('groups.root')}
+                    </option>`,
+                )}
+              </select>
+            </label>`
+          : nothing
+      }
       <label
         >${t('entry.url_label')}
         <input name="url" type="url" maxlength=${ENTRY_LIMITS.url} .value=${fields.url} />

@@ -38,3 +38,19 @@ export async function renderBadge(status: UiStatus): Promise<void> {
     chrome.action.setTitle({ title: `${t('common.app_name')} — ${t(look.titleKey)}` }),
   ]);
 }
+
+/** Badge count limit; more shows as "9+". */
+const MAX_COUNT = 9;
+
+export function countText(count: number): string {
+  if (count <= 0) return '';
+  return count > MAX_COUNT ? `${MAX_COUNT}+` : String(count);
+}
+
+/**
+ * M4 (tier 2): the number of logins for a tab's page on its badge
+ * (KeePassXC-Browser browserAction). Per tab, over the global state text.
+ */
+export async function renderTabCount(tabId: number, count: number): Promise<void> {
+  await chrome.action.setBadgeText({ tabId, text: countText(count) }).catch(() => undefined);
+}

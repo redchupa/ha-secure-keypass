@@ -12,6 +12,11 @@
  */
 import * as kdbxweb from 'kdbxweb';
 import {
+  applyEntryBrowserOptions,
+  entryBrowserOptions,
+  type EntryBrowserOptions,
+} from './browser-options';
+import {
   findGroup,
   isInRecycleBin,
   isRecycleBinEnabled,
@@ -58,6 +63,8 @@ export interface EntryEdit {
   bgColor: string;
   /** Custom attributes (standard field names are not allowed here). */
   attributes: AttributeData[];
+  /** KeePassXC browser integration options (M4); left as they are when missing. */
+  browser?: EntryBrowserOptions;
 }
 
 export interface EntryData extends EntryEdit {
@@ -172,6 +179,7 @@ function editOf(entry: KdbxEntry): EntryEdit {
     fgColor: entry.fgColor ?? '',
     bgColor: entry.bgColor ?? '',
     attributes: customAttributes(entry),
+    browser: entryBrowserOptions(entry),
   };
 }
 
@@ -276,6 +284,7 @@ function applyEdit(db: Kdbx, entry: KdbxEntry, edit: Partial<EntryEdit>): void {
   }
   if (edit.fgColor !== undefined) entry.fgColor = edit.fgColor || undefined;
   if (edit.bgColor !== undefined) entry.bgColor = edit.bgColor || undefined;
+  if (edit.browser) applyEntryBrowserOptions(entry, edit.browser);
 }
 
 async function applyAttachments(

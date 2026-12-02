@@ -2,11 +2,11 @@
   "name": "@haskp/extension",
   "version": "0.1.0",
   "private": true,
-  "description": "Chrome MV3 extension: offscreen vault engine, popup, options (PLAN.md §4.8).",
+  "description": "Chrome MV3 extension: offscreen vault engine, popup, options (PLAN.md \u00a74.8).",
   "license": "GPL-3.0-or-later",
   "type": "module",
   "scripts": {
-    "build": "vite build",
+    "build": "vite build && vite build -c vite.content.config.ts",
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {

@@ -1,7 +1,17 @@
 /**
  * Extension settings, kept in chrome.storage.local (trusted contexts only).
  * Every value read back is validated; unknown keys are dropped.
+ *
+ * M4 adds KeePassXC-Browser's page integration settings (background/page.js
+ * `defaultSettings`). Everything that fills or submits on its own is off by
+ * default (invariant I10).
  */
+import {
+  sanitizeCustomFields,
+  sanitizeSitePreferences,
+  type CustomFields,
+  type SitePreference,
+} from './site-rules';
 
 export const LANGUAGES = ['auto', 'en', 'ko'] as const;
 export type LanguageSetting = (typeof LANGUAGES)[number];
@@ -10,6 +20,12 @@ export const AUTO_LOCK_CHOICES = [1, 5, 15, 30, 60, 240] as const;
 export const CLIPBOARD_CHOICES = [0, 10, 30, 60] as const;
 export const MAX_SERVERS = 5;
 export const DEVICE_NAME_MAX = 64;
+export const BANNER_POSITIONS = ['top', 'bottom'] as const;
+export type BannerPosition = (typeof BANNER_POSITIONS)[number];
+export const CREDENTIAL_SORTING = ['priority', 'title', 'username', 'group_title'] as const;
+export type CredentialSorting = (typeof CREDENTIAL_SORTING)[number];
+/** KDBX group ids are base64 UUIDs. */
+const GROUP_ID = /^[A-Za-z0-9+/]{22}==$/;
 
 export interface ExtensionSettings {
   /** Home Assistant origins, tried in order (internal and external address). */
@@ -27,6 +43,58 @@ export interface ExtensionSettings {
   clipboardClearSeconds: number;
   /** KeePassXC "Match URL scheme". */
   matchScheme: boolean;
+
+  // ------------------------------------------- matching (M4, KeePassXC)
+  /** Only the best-matching logins (Browser_BestMatchOnly). */
+  bestMatchOnly: boolean;
+  /** Offer expired logins too (Browser_AllowExpiredCredentials). */
+  allowExpired: boolean;
+  /** Ask before a login is used on a site for the first time; remembered in the entry (KeePassXC Allow/Deny). */
+  accessConfirmation: boolean;
+  credentialSorting: CredentialSorting;
+  showGroupNameInAutocomplete: boolean;
+
+  // ------------------------------------ page integration (M4, tier 2)
+  /** Icons in login fields (showLoginFormIcon). */
+  showLoginFormIcon: boolean;
+  /** Clicking a username field opens the login menu (autoCompleteUsernames). */
+  autoCompleteUsernames: boolean;
+  /** Icons in one-time-code fields (showOTPIcon). */
+  showOTPIcon: boolean;
+  /** Generator icons in new-password fields (usePasswordGeneratorIcons). */
+  usePasswordGeneratorIcons: boolean;
+  /** Offer to save or update a login after the page sends it (showLoginNotifications). */
+  showLoginNotifications: boolean;
+  bannerPosition: BannerPosition;
+  /** KeePassXC-Browser's list of two-step login sites (usePredefinedSites). */
+  usePredefinedSites: boolean;
+  /** Fill when a page has exactly one login (autoFillSingleEntry, I10: off). */
+  autoFillSingleEntry: boolean;
+  /** Fill the code when exactly one login has TOTP (autoFillSingleTotp, I10: off). */
+  autoFillSingleTotp: boolean;
+  /** Submit the form after filling (autoSubmit, I10: off). */
+  autoSubmit: boolean;
+
+  // ------------------------------------------------------- saving (M4)
+  /** Save the page origin, not the full address (saveDomainOnly). */
+  saveDomainOnly: boolean;
+  /** Group for new logins; null = "HA Secure KeyPass" (defaultGroup). */
+  defaultGroup: string | null;
+  /** Ask for the group every time (defaultGroupAlwaysAsk). */
+  defaultGroupAlwaysAsk: boolean;
+  /** Store the tab's icon with a new login (downloadFaviconAfterSave). */
+  downloadFavicon: boolean;
+
+  // ------------------------------------------- HTTP authentication (M4)
+  /** Offer logins in HTTP authentication prompts (needs an optional permission). */
+  httpAuth: boolean;
+  /** Send right away when exactly one login matches (autoFillAndSend, I10: off). */
+  autoFillAndSend: boolean;
+
+  // ------------------------------------------------------ site rules (M4)
+  sitePreferences: SitePreference[];
+  /** Login fields picked by hand, by page (origin + path). */
+  customFields: Record<string, CustomFields>;
 }
 
 export const DEFAULT_SETTINGS: Readonly<ExtensionSettings> = Object.freeze({
@@ -38,7 +106,54 @@ export const DEFAULT_SETTINGS: Readonly<ExtensionSettings> = Object.freeze({
   lockOnScreenLock: true,
   clipboardClearSeconds: 10,
   matchScheme: true,
-});
+  bestMatchOnly: false,
+  allowExpired: false,
+  accessConfirmation: false,
+  credentialSorting: 'priority',
+  showGroupNameInAutocomplete: true,
+  showLoginFormIcon: true,
+  autoCompleteUsernames: true,
+  showOTPIcon: true,
+  usePasswordGeneratorIcons: false,
+  showLoginNotifications: true,
+  bannerPosition: 'top',
+  usePredefinedSites: true,
+  autoFillSingleEntry: false,
+  autoFillSingleTotp: false,
+  autoSubmit: false,
+  saveDomainOnly: true,
+  defaultGroup: null,
+  defaultGroupAlwaysAsk: false,
+  downloadFavicon: false,
+  httpAuth: false,
+  autoFillAndSend: false,
+  sitePreferences: [],
+  customFields: {},
+} satisfies ExtensionSettings);
+
+/** The boolean settings and their defaults (validated the same way). */
+const BOOLEAN_SETTINGS = [
+  'lockOnScreenLock',
+  'matchScheme',
+  'bestMatchOnly',
+  'allowExpired',
+  'accessConfirmation',
+  'showGroupNameInAutocomplete',
+  'showLoginFormIcon',
+  'autoCompleteUsernames',
+  'showOTPIcon',
+  'usePasswordGeneratorIcons',
+  'showLoginNotifications',
+  'usePredefinedSites',
+  'autoFillSingleEntry',
+  'autoFillSingleTotp',
+  'autoSubmit',
+  'saveDomainOnly',
+  'defaultGroupAlwaysAsk',
+  'downloadFavicon',
+  'httpAuth',
+  'autoFillAndSend',
+] as const satisfies readonly (keyof ExtensionSettings)[];
 
 const VAULT_ID = /^[0-9a-f]{32}$/;
 
@@ -64,13 +179,19 @@ export function cleanDeviceName(value: string): string {
   return value.replace(/\s+/g, ' ').trim().slice(0, DEVICE_NAME_MAX);
 }
 
-function oneOf<T extends number>(choices: readonly T[], value: unknown, fallback: T): T {
+function oneOf<T extends number | string>(choices: readonly T[], value: unknown, fallback: T): T {
   return choices.includes(value as T) ? (value as T) : fallback;
 }
 
 /** Validates a stored or incoming settings object, filling defaults. */
 export function sanitizeSettings(raw: unknown): ExtensionSettings {
   const input = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
+  const booleans = Object.fromEntries(
+    BOOLEAN_SETTINGS.map((key) => [
+      key,
+      typeof input[key] === 'boolean' ? input[key] : DEFAULT_SETTINGS[key],
+    ]),
+  ) as Pick<ExtensionSettings, (typeof BOOLEAN_SETTINGS)[number]>;
   const servers = Array.isArray(input.servers)
     ? [...new Set(input.servers.filter(isServerOrigin))].slice(0, MAX_SERVERS)
     : [];
@@ -86,13 +207,20 @@ export function sanitizeSettings(raw: unknown): ExtensionSettings {
       ? (input.language as LanguageSetting)
       : DEFAULT_SETTINGS.language,
     autoLockMinutes: oneOf(AUTO_LOCK_CHOICES, input.autoLockMinutes, 15),
-    lockOnScreenLock:
-      typeof input.lockOnScreenLock === 'boolean'
-        ? input.lockOnScreenLock
-        : DEFAULT_SETTINGS.lockOnScreenLock,
     clipboardClearSeconds: oneOf(CLIPBOARD_CHOICES, input.clipboardClearSeconds, 10),
-    matchScheme:
-      typeof input.matchScheme === 'boolean' ? input.matchScheme : DEFAULT_SETTINGS.matchScheme,
+    ...booleans,
+    credentialSorting: oneOf(
+      CREDENTIAL_SORTING,
+      input.credentialSorting,
+      DEFAULT_SETTINGS.credentialSorting,
+    ),
+    bannerPosition: oneOf(BANNER_POSITIONS, input.bannerPosition, DEFAULT_SETTINGS.bannerPosition),
+    defaultGroup:
+      typeof input.defaultGroup === 'string' && GROUP_ID.test(input.defaultGroup)
+        ? input.defaultGroup
+        : null,
+    sitePreferences: sanitizeSitePreferences(input.sitePreferences),
+    customFields: sanitizeCustomFields(input.customFields),
   };
 }
 

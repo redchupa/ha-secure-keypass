@@ -13,6 +13,11 @@
  *   to the root.
  */
 import * as kdbxweb from 'kdbxweb';
+import {
+  applyGroupBrowserOptions,
+  groupBrowserOptions,
+  type GroupBrowserOptions,
+} from './browser-options';
 import type { Kdbx, KdbxEntry, KdbxGroup } from './kdbx';
 
 /** KeePass standard icons used by default (src/core/Database.h, kdbxweb Icons). */
@@ -30,6 +35,8 @@ export interface GroupFields {
   expiryTime: number | null;
   /** `null` inherits the parent's setting (KDBX EnableSearching). */
   searching: boolean | null;
+  /** KeePassXC browser integration options (M4); left as they are when missing. */
+  browser?: GroupBrowserOptions;
 }
 
 export interface GroupNode extends GroupFields {
@@ -103,6 +110,7 @@ function fieldsOf(group: KdbxGroup): GroupFields {
     expires: Boolean(group.times.expires),
     expiryTime: group.times.expiryTime?.getTime() ?? null,
     searching: typeof group.enableSearching === 'boolean' ? group.enableSearching : null,
+    browser: groupBrowserOptions(group),
   };
 }
 
@@ -145,6 +153,7 @@ function applyFields(group: KdbxGroup, fields: Partial<GroupFields>): void {
     group.times.expiryTime = fields.expiryTime === null ? undefined : new Date(fields.expiryTime);
   }
   if (fields.searching !== undefined) group.enableSearching = fields.searching;
+  if (fields.browser) applyGroupBrowserOptions(group, fields.browser);
   group.times.update();
 }
 

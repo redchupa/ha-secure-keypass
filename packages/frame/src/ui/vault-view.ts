@@ -804,6 +804,7 @@ export class VaultView extends LitElement {
             expires: node.expires,
             expiryTime: node.expiryTime,
             searching: node.searching,
+            ...(node.browser ? { browser: node.browser } : {}),
           }
         : {
             name: '',
@@ -1875,6 +1876,44 @@ export class VaultView extends LitElement {
             </option>
           </select>
         </label>
+        <details id="group-browser">
+          <summary>${t('groups.browser')}</summary>
+          ${(['hide', 'skipAutoSubmit', 'onlyHttpAuth', 'notHttpAuth', 'omitWww'] as const).map(
+            (key) => {
+              const browser = fields.browser ?? {
+                hide: 'inherit',
+                skipAutoSubmit: 'inherit',
+                onlyHttpAuth: 'inherit',
+                notHttpAuth: 'inherit',
+                omitWww: 'inherit',
+              };
+              return html`<label class="field">
+                ${t(`groups.browser_${key}`)}
+                <select
+                  name=${`group-browser-${key}`}
+                  @change=${(e: Event) =>
+                    patch({
+                      browser: {
+                        ...browser,
+                        [key]: (e.target as HTMLSelectElement).value as
+                          'inherit' | 'enable' | 'disable',
+                      },
+                    })}
+                >
+                  <option value="inherit" ?selected=${browser[key] === 'inherit'}>
+                    ${t('groups.inherit')}
+                  </option>
+                  <option value="enable" ?selected=${browser[key] === 'enable'}>
+                    ${t('groups.enable')}
+                  </option>
+                  <option value="disable" ?selected=${browser[key] === 'disable'}>
+                    ${t('groups.disable')}
+                  </option>
+                </select>
+              </label>`;
+            },
+          )}
+        </details>
         <label class="inline">
           <input
             type="checkbox"

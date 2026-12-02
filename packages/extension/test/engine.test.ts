@@ -524,6 +524,7 @@ describe('filling and copying (I3, I4)', () => {
     expect(h.engine.fillValues(shop!.id, 'https://shop.example.com/login')).toEqual({
       userName: 'user@example.com',
       password: 'shop-pass-0',
+      stringFields: [],
     });
     for (const url of [
       'https://evil.example.org/',

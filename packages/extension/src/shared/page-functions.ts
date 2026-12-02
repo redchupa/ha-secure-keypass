@@ -7,6 +7,7 @@
  * - fillLoginFields: receives ONE entry's username and password, re-checks
  *   the frame origin first and only touches visible, editable fields (I3).
  * - readLoginFields: reads what the user typed, for "Get from this page".
+ * - fillTotpField: one entry's current code into the page's one-time-code field (M4).
  */
 
 export interface ProbeResult {
@@ -61,6 +62,7 @@ export function fillLoginFields(
   expectedOrigin: string,
   userName: string,
   password: string,
+  mode: 'both' | 'password' | 'username' = 'both',
 ): FillResult {
   // The service worker chose this frame by origin; check again right before typing.
   if (location.origin !== expectedOrigin) return { filled: 0, reason: 'origin' };
@@ -112,18 +114,18 @@ export function fillLoginFields(
     const before = usable.slice(0, usable.indexOf(passwordField)).filter(isUser);
     const sameForm = before.filter((input) => input.form === passwordField.form);
     const userField = (sameForm.length > 0 ? sameForm : before).at(-1);
-    if (userField && userName) {
+    if (userField && userName && mode !== 'password') {
       setValue(userField, userName);
       filled++;
     }
-    if (password) {
+    if (password && mode !== 'username') {
       setValue(passwordField, password);
       filled++;
     }
   } else {
     // First step of a two-step login: only a username field is visible.
     const userField = usable.find(isStrongUser);
-    if (userField && userName) {
+    if (userField && userName && mode !== 'password') {
       setValue(userField, userName);
       filled++;
     }
@@ -166,4 +168,51 @@ export function readLoginFields(): ReadResult {
     userName: userName.slice(0, 500),
     password: (passwordField?.value ?? '').slice(0, 4096),
   };
+}
+
+/** M4: the code of the picked entry into the page's one-time-code field(s). */
+export function fillTotpField(expectedOrigin: string, code: string): FillResult {
+  if (location.origin !== expectedOrigin) return { filled: 0, reason: 'origin' };
+  const inputs: HTMLInputElement[] = [];
+  const walk = (root: Document | ShadowRoot): void => {
+    root.querySelectorAll('input').forEach((input) => inputs.push(input));
+    root.querySelectorAll('*').forEach((element) => {
+      if (element.shadowRoot) walk(element.shadowRoot);
+    });
+  };
+  walk(document);
+  const visible = (input: HTMLInputElement): boolean => {
+    if (input.type === 'hidden' || input.disabled || input.readOnly) return false;
+    const rect = input.getBoundingClientRect();
+    if (rect.width < 2 || rect.height < 2) return false;
+    const style = getComputedStyle(input);
+    return (
+      style.visibility !== 'hidden' && style.display !== 'none' && Number(style.opacity) >= 0.1
+    );
+  };
+  const setValue = (input: HTMLInputElement, value: string): void => {
+    input.focus({ preventScroll: true });
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+    if (setter) setter.call(input, value);
+    else input.value = value;
+    input.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
+  };
+  const words = /otp|totp|2fa|mfa|one.?time|token|code|verification|인증/i;
+  const usable = inputs.filter(visible);
+  const single = usable.find(
+    (input) =>
+      input.autocomplete === 'one-time-code' ||
+      [input.name, input.id, input.placeholder].some((value) => words.test(value)),
+  );
+  if (single && single.maxLength !== 1) {
+    setValue(single, code);
+    return { filled: 1 };
+  }
+  const boxes = usable.filter((input) => input.maxLength === 1 && input.type !== 'password');
+  if (boxes.length >= 4 && boxes.length <= 8) {
+    [...code].slice(0, boxes.length).forEach((digit, index) => setValue(boxes[index]!, digit));
+    return { filled: boxes.length };
+  }
+  return { filled: 0, reason: 'no_fields' };
 }

@@ -38,7 +38,14 @@ This project builds on the following works:
 - qrcode-generator (MIT) — QR codes for exporting TOTP settings.
   https://github.com/kazuhikoarase/qrcode-generator
 - KeePassXC-Browser (GPL-3.0) — behaviour reference for the extension
-  (saveDomainOnly default, popup flow). No code or assets copied.
+  (saveDomainOnly default, popup flow, settings and their defaults). Adapted
+  from version 1.10.4.1: the login field detection rules
+  (packages/extension/src/content/fields.ts, from content/fields.js,
+  content/totp-field.js and content/observer-helper.js), the site pattern
+  matching and the predefined site lists
+  (packages/extension/src/shared/site-rules.ts, from common/global.js and
+  common/sites.js). Icons, translations and other assets are not copied.
+  Copyright (C) KeePassXC Team.
   https://github.com/keepassxreboot/keepassxc-browser
 - tldts (MIT) — public suffix list lookups for URL matching.
   https://github.com/remusao/tldts

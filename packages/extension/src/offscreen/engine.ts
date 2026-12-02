@@ -10,36 +10,52 @@
  * reconnect, so changes are never dropped silently (PLAN.md §4.6).
  */
 import { SyncClient, SyncConflictError } from '@haskp/core/sync';
+import { generateTotp, secondsRemaining } from '@haskp/core/totp';
 import {
   addLogin,
   entryMatchesPage,
+  entryTotp,
   ErrorCodes,
   fillValues,
+  findEntryById,
+  findGroup,
   findSameLogin,
+  flattenGroups,
+  forgetAllAccess,
+  groupTree,
   isKdbxError,
   keyFileKey,
   loginDetail,
   loginsForPage,
   makeCredentials,
+  needsAccessConfirmation,
+  recycleEntry,
+  rememberAccess,
   saveVault,
   searchLogins,
+  skipsAutoSubmit,
   updateLogin,
   allEntries,
+  type FillValues,
   type Kdbx,
   type LoginDetail,
   type LoginSummary,
+  type PageMatchOptions,
 } from '@haskp/core/vault';
 import { DEFAULT_MATCH_SETTINGS, type MatchSettings } from '@haskp/core/urlmatch';
 import type * as kdbxweb from 'kdbxweb';
 import {
+  base64ToBytes,
   bytesToBase64,
   ExtensionError,
   type CopyField,
   type EngineStatus,
   type EntryInput,
+  type GroupChoice,
   type LockReason,
   type Notice,
   type SyncState,
+  type TotpCode,
   type VaultSummary,
 } from '../shared/messages';
 import type { VaultCache } from './cache';
@@ -171,8 +187,13 @@ export class VaultEngine {
     this.#changed();
   }
 
-  configure(matchScheme: boolean): void {
-    this.#settings = { ...this.#settings, matchScheme };
+  configure(matchScheme: boolean, bestMatchOnly?: boolean, allowExpired?: boolean): void {
+    this.#settings = {
+      ...this.#settings,
+      matchScheme,
+      ...(bestMatchOnly === undefined ? {} : { bestMatchOnly }),
+      ...(allowExpired === undefined ? {} : { allowExpired }),
+    };
   }
 
   /** Serialises everything that touches the database or the server. */
@@ -363,18 +384,71 @@ export class VaultEngine {
 
   // ------------------------------------------------------------- reads
 
-  logins(url: string): LoginSummary[] {
-    return loginsForPage(this.#require().client.db, url, this.#settings);
+  logins(url: string, options: PageMatchOptions = {}): LoginSummary[] {
+    return loginsForPage(this.#require().client.db, url, this.#settings, options);
   }
 
   /** One entry's values for filling, only if it applies to the page (I3, I4). */
-  fillValues(entryId: string, url: string): { userName: string; password: string } {
+  fillValues(entryId: string, url: string, options: PageMatchOptions = {}): FillValues {
     const db = this.#require().client.db;
-    if (!entryMatchesPage(db, entryId, url, this.#settings))
+    if (!entryMatchesPage(db, entryId, url, this.#settings, options))
       throw new ExtensionError('not_matching');
     const values = fillValues(db, entryId);
     if (!values) throw new ExtensionError('not_found');
     return values;
+  }
+
+  /**
+   * The current TOTP code of an entry. With a page URL (filling) the entry
+   * must apply to the page; without one (the popup's details) it must exist.
+   */
+  async totp(entryId: string, url?: string, formUrl?: string): Promise<TotpCode> {
+    const db = this.#require().client.db;
+    if (
+      url !== undefined &&
+      !entryMatchesPage(db, entryId, url, this.#settings, formUrl ? { formUrl } : {})
+    ) {
+      throw new ExtensionError('not_matching');
+    }
+    const entry = findEntryById(db, entryId);
+    if (!entry) throw new ExtensionError('not_found');
+    const settings = entryTotp(entry);
+    if (!settings) throw new ExtensionError('no_totp');
+    const now = this.#now();
+    return {
+      code: await generateTotp(settings, Math.floor(now / 1000)),
+      remaining: secondsRemaining(settings.period, now),
+      period: settings.period,
+    };
+  }
+
+  async copyTotp(entryId: string, clearAfterSeconds: number): Promise<{ copied: boolean }> {
+    const { code } = await this.totp(entryId);
+    return { copied: this.#deps.clipboard?.copy(code, clearAfterSeconds) ?? false };
+  }
+
+  /** KeePassXC access check: `allowed` when remembered for the page's host. */
+  access(entryId: string, url: string, formUrl?: string): 'allowed' | 'unknown' {
+    const db = this.#require().client.db;
+    return needsAccessConfirmation(db, entryId, url, formUrl) ? 'unknown' : 'allowed';
+  }
+
+  /** The password the page sent equals the entry's (no save offer). */
+  compare(entryId: string, password: string): { same: boolean } {
+    const values = fillValues(this.#require().client.db, entryId);
+    if (!values) throw new ExtensionError('not_found');
+    return { same: values.password === password };
+  }
+
+  skipSubmit(entryId: string): { skip: boolean } {
+    return { skip: skipsAutoSubmit(this.#require().client.db, entryId) };
+  }
+
+  /** Groups a login can be saved to (outside the recycle bin), with their paths. */
+  groups(): GroupChoice[] {
+    return flattenGroups(groupTree(this.#require().client.db))
+      .filter((node) => !node.isRecycleBin && !node.inRecycleBin)
+      .map((node) => ({ id: node.id, path: node.path.join(' / ') }));
   }
 
   search(query: string): LoginSummary[] {
@@ -407,9 +481,54 @@ export class VaultEngine {
 
   // ------------------------------------------------------------ writes
 
-  add(fields: EntryInput): Promise<{ entryId: string }> {
+  /**
+   * Adds a login, to `groupId` or the extension group. `icon` is a PNG
+   * (base64) stored as the entry's custom icon (the tab's icon, M4).
+   */
+  add(fields: EntryInput, groupId?: string | null, icon?: string): Promise<{ entryId: string }> {
     if (!fields.title.trim() && !fields.url.trim()) throw new ExtensionError('need_title_or_url');
-    return this.#mutate((db) => ({ entryId: addLogin(db, fields) }));
+    return this.#mutate((db) => {
+      let group;
+      if (groupId) {
+        group = findGroup(db, groupId);
+        const node = group && flattenGroups(groupTree(db)).find((n) => n.id === groupId);
+        if (!group || !node || node.isRecycleBin || node.inRecycleBin) {
+          throw new ExtensionError('not_found');
+        }
+      }
+      const png = icon ? new Uint8Array(base64ToBytes(icon)) : undefined;
+      return { entryId: addLogin(db, fields, group, png) };
+    });
+  }
+
+  /** To the recycle bin (or deleted, when the bin is off). */
+  delete(entryId: string): Promise<{ entryId: string }> {
+    return this.#mutate((db) => {
+      const entry = findEntryById(db, entryId);
+      if (!entry) throw new ExtensionError('not_found');
+      recycleEntry(db, entry);
+      return { entryId };
+    });
+  }
+
+  /** Remembers "allow" or "deny" for the page's host in the entry (KeePassXC format). */
+  rememberAccess(entryId: string, url: string, allow: boolean): Promise<{ entryId: string }> {
+    return this.#mutate((db) => {
+      if (!rememberAccess(db, entryId, url, allow)) throw new ExtensionError('not_found');
+      return { entryId };
+    });
+  }
+
+  /** Forgets every remembered allow/deny decision of the vault. */
+  forgetAccess(): Promise<{ entryId: string; count: number }> {
+    return this.#mutate((db) => {
+      const changed: string[] = [];
+      for (const entry of allEntries(db)) {
+        if (entry.customData?.has('KeePassXC-Browser Settings')) changed.push(entry.uuid.id);
+      }
+      const count = forgetAllAccess(db);
+      return { entryId: changed[0] ?? '', count, changed };
+    });
   }
 
   update(entryId: string, fields: Partial<EntryInput>): Promise<{ entryId: string }> {
@@ -419,11 +538,11 @@ export class VaultEngine {
     });
   }
 
-  #mutate<T extends { entryId: string }>(change: (db: Kdbx) => T): Promise<T> {
+  #mutate<T extends { entryId: string; changed?: string[] }>(change: (db: Kdbx) => T): Promise<T> {
     return this.#enqueue(async () => {
       const session = this.#require();
       const result = change(session.client.db);
-      session.client.markDirty([result.entryId]);
+      session.client.markDirty(result.changed ?? [result.entryId]);
       await this.#persistPending(session);
       this.#setSync('pending');
       this.#schedulePush(PUSH_DEBOUNCE_MS);

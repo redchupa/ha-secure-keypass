@@ -29,6 +29,8 @@ import {
   entryHistory,
   fillValues,
   findAnyEntry,
+  findGroup,
+  flattenGroups,
   generateKeyFile,
   groupTree,
   makeCredentials,
@@ -257,7 +259,11 @@ describe('entries: full edit, history, clone, move', () => {
     expect(data.userName).toMatch(/^\{REF:U@I:[0-9A-F]{32}\}$/);
     expect(data.password).toMatch(/^\{REF:P@I:[0-9A-F]{32}\}$/);
     expect(data.historyCount).toBe(1);
-    expect(fillValues(reopened, copy)).toEqual({ userName: 'me', password: 'secret2' });
+    expect(fillValues(reopened, copy)).toEqual({
+      userName: 'me',
+      password: 'secret2',
+      stringFields: [],
+    });
     const entry = findAnyEntry(reopened, copy)!;
     expect(resolvePlaceholders(reopened, entry, '{PASSWORD}')).toBe('secret2');
     const plain = cloneEntry(db, id, {
@@ -418,5 +424,63 @@ describe('vault settings', () => {
       cipher: 'chacha20',
     });
     expect(summarizeEntries(upgraded).length).toBe(summarizeEntries(db).length);
+  });
+});
+
+describe('browser integration options in the edit model (M4)', () => {
+  it('entries read and save them; unchanged options write nothing', async () => {
+    const db = vault();
+    const id = await createFullEntry(db, null, {
+      ...blank,
+      title: 'Router',
+      browser: { hide: false, skipAutoSubmit: true, onlyHttpAuth: true, notHttpAuth: false },
+    });
+    expect(readEntry(db, id)?.browser).toEqual({
+      hide: false,
+      skipAutoSubmit: true,
+      onlyHttpAuth: true,
+      notHttpAuth: false,
+    });
+    const entry = findAnyEntry(db, id)!;
+    expect(entry.customData?.get('BrowserOnlyHttpAuth')?.value).toBe('true');
+    expect(entry.customData?.has('BrowserHideEntry')).toBe(false);
+    // Saving the same options (as the editor does) changes nothing in custom data.
+    const before = JSON.stringify([...(entry.customData ?? [])].map(([k, v]) => [k, v.value]));
+    await saveEntry(db, id, { notes: 'n', browser: readEntry(db, id)!.browser! });
+    expect(JSON.stringify([...(entry.customData ?? [])].map(([k, v]) => [k, v.value]))).toBe(
+      before,
+    );
+    await saveEntry(db, id, {
+      browser: { hide: true, skipAutoSubmit: false, onlyHttpAuth: true, notHttpAuth: false },
+    });
+    expect(entry.customData?.get('BrowserHideEntry')?.value).toBe('true');
+    expect(entry.customData?.get('BrowserSkipAutoSubmit')?.value).toBe('false');
+    // The previous state, with its options, is in the history.
+    expect(entry.history.at(-1)?.customData?.get('BrowserSkipAutoSubmit')?.value).toBe('true');
+  });
+
+  it('groups read and save tri-state options', () => {
+    const db = vault();
+    const id = createGroup(db, null, { name: 'Network' })!;
+    const node = () => flattenGroups(groupTree(db)).find((n) => n.id === id)!;
+    expect(node().browser?.omitWww).toBe('inherit');
+    updateGroup(db, id, {
+      browser: {
+        hide: 'inherit',
+        skipAutoSubmit: 'enable',
+        onlyHttpAuth: 'inherit',
+        notHttpAuth: 'disable',
+        omitWww: 'enable',
+      },
+    });
+    expect(node().browser).toMatchObject({
+      skipAutoSubmit: 'enable',
+      notHttpAuth: 'disable',
+      omitWww: 'enable',
+    });
+    const group = findGroup(db, id)!;
+    expect(group.customData?.get('BrowserOmitWww')?.value).toBe('true');
+    expect(group.customData?.get('BrowserNotHttpAuth')?.value).toBe('false');
+    expect(group.customData?.has('BrowserHideEntry')).toBe(false);
   });
 });

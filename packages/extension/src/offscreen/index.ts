@@ -3,7 +3,7 @@
  * WASM and WebCrypto, outlives the service worker's idle shutdowns, and
  * answers only the service worker.
  */
-import { installArgon2 } from '@haskp/core/vault';
+import { installArgon2, type PageMatchOptions } from '@haskp/core/vault';
 import {
   base64ToBytes,
   errorCode,
@@ -70,6 +70,14 @@ const engine = new VaultEngine({
   },
 });
 
+/** Page match options from a request (only the fields it set). */
+function pageOptions(request: { formUrl?: string; httpAuth?: boolean }): PageMatchOptions {
+  return {
+    ...(request.formUrl === undefined ? {} : { formUrl: request.formUrl }),
+    ...(request.httpAuth === undefined ? {} : { httpAuth: request.httpAuth }),
+  };
+}
+
 async function handle(request: EngineRequest): Promise<unknown> {
   switch (request.op) {
     case 'status':
@@ -100,9 +108,27 @@ async function handle(request: EngineRequest): Promise<unknown> {
     case 'discard_pending':
       return engine.discardPending();
     case 'logins':
-      return engine.logins(request.url);
+      return engine.logins(request.url, pageOptions(request));
     case 'fill_values':
-      return engine.fillValues(request.entryId, request.url);
+      return engine.fillValues(request.entryId, request.url, pageOptions(request));
+    case 'totp':
+      return engine.totp(request.entryId, request.url, request.formUrl);
+    case 'copy_totp':
+      return engine.copyTotp(request.entryId, request.clearAfterSeconds);
+    case 'access':
+      return { access: engine.access(request.entryId, request.url, request.formUrl) };
+    case 'remember_access':
+      return engine.rememberAccess(request.entryId, request.url, request.allow);
+    case 'forget_access':
+      return engine.forgetAccess();
+    case 'compare':
+      return engine.compare(request.entryId, request.password);
+    case 'skip_submit':
+      return engine.skipSubmit(request.entryId);
+    case 'groups':
+      return engine.groups();
+    case 'delete':
+      return engine.delete(request.entryId);
     case 'search':
       return engine.search(request.query);
     case 'detail':
@@ -112,7 +138,7 @@ async function handle(request: EngineRequest): Promise<unknown> {
     case 'copy':
       return engine.copy(request.entryId, request.field, request.clearAfterSeconds);
     case 'add':
-      return engine.add(request.fields);
+      return engine.add(request.fields, request.groupId, request.icon);
     case 'update':
       return engine.update(request.entryId, request.fields);
     case 'same':
@@ -121,7 +147,7 @@ async function handle(request: EngineRequest): Promise<unknown> {
       engine.dismiss(request.key);
       return engine.status();
     case 'configure':
-      engine.configure(request.matchScheme);
+      engine.configure(request.matchScheme, request.bestMatchOnly, request.allowExpired);
       return engine.status();
     case 'forget':
       lastGrant = undefined;

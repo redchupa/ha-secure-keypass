@@ -130,7 +130,7 @@ describe('I3: one entry, one frame, at fill time', () => {
       args: undefined,
     });
     expect(fill?.target).toEqual({ tabId: 7, documentIds: ['doc-top'] });
-    expect(fill?.args).toEqual(['https://shop.example.com', 'user@example.com', SECRET]);
+    expect(fill?.args).toEqual(['https://shop.example.com', 'user@example.com', SECRET, 'both']);
   });
 
   it('asks the engine for values only after a fillable frame was found', async () => {
@@ -280,14 +280,23 @@ describe('I5: no remote code, no web entry points', () => {
     });
   });
 
-  it('exposes nothing to web pages', () => {
+  it('exposes nothing to web pages but the menu and banner pages (M4)', () => {
     expect(manifest).not.toHaveProperty('externally_connectable');
+    // The content script is registered at run time, only with tier 2 access.
     expect(manifest).not.toHaveProperty('content_scripts');
-    expect(manifest).not.toHaveProperty('web_accessible_resources');
     expect(manifest).not.toHaveProperty('host_permissions');
+    // Pages may frame the login menu and the save banner, under a URL that
+    // changes every session; nothing else of the extension is reachable.
+    expect(manifest.web_accessible_resources).toEqual([
+      {
+        resources: ['menu.html', 'menu.js', 'banner.html', 'banner.js', 'chunks/*', 'assets/*'],
+        matches: ['http://*/*', 'https://*/*'],
+        use_dynamic_url: true,
+      },
+    ]);
   });
 
-  it('asks only for the tier-1 permissions; hosts are optional', () => {
+  it('asks only for the tier-1 permissions; hosts and the rest are optional', () => {
     expect(new Set(manifest.permissions as string[])).toEqual(
       new Set([
         'storage',
@@ -297,14 +306,28 @@ describe('I5: no remote code, no web entry points', () => {
         'idle',
         'offscreen',
         'identity',
+        'contextMenus',
         'clipboardWrite',
       ]),
     );
     expect(manifest.optional_host_permissions).toEqual(['http://*/*', 'https://*/*']);
+    // M4: HTTP authentication and Chrome's password saving, asked when turned on.
+    expect(manifest.optional_permissions).toEqual([
+      'webRequest',
+      'webRequestAuthProvider',
+      'privacy',
+    ]);
   });
 
   it('loads its pages only from bundled files', () => {
-    for (const page of ['popup.html', 'options.html', 'offscreen.html']) {
+    for (const page of [
+      'popup.html',
+      'options.html',
+      'offscreen.html',
+      'menu.html',
+      'banner.html',
+      'httpauth.html',
+    ]) {
       const html = readFileSync(resolve(EXTENSION, 'src', page), 'utf8');
       const sources = [...html.matchAll(/<script[^>]*\bsrc="([^"]+)"/g)].map((m) => m[1]);
       expect(sources.length, page).toBeGreaterThan(0);

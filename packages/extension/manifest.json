@@ -21,6 +21,7 @@
     "idle",
     "offscreen",
     "identity",
+    "contextMenus",
     "clipboardWrite"
   ],
   "optional_host_permissions": ["http://*/*", "https://*/*"],
@@ -40,7 +41,57 @@
     "page": "options.html",
     "open_in_tab": true
   },
+  "web_accessible_resources": [
+    {
+      "resources": ["menu.html", "menu.js", "banner.html", "banner.js", "chunks/*", "assets/*"],
+      "matches": ["http://*/*", "https://*/*"],
+      "use_dynamic_url": true
+    }
+  ],
+  "commands": {
+    "fill-username-password": {
+      "suggested_key": {
+        "default": "Alt+Shift+U",
+        "mac": "MacCtrl+Shift+U"
+      },
+      "description": "__MSG_cmd_fill_username_password__"
+    },
+    "fill-password": {
+      "suggested_key": {
+        "default": "Alt+Shift+P",
+        "mac": "MacCtrl+Shift+P"
+      },
+      "description": "__MSG_cmd_fill_password__"
+    },
+    "fill-totp": {
+      "suggested_key": {
+        "default": "Alt+Shift+O",
+        "mac": "MacCtrl+Shift+O"
+      },
+      "description": "__MSG_cmd_fill_totp__"
+    },
+    "show-password-generator": {
+      "suggested_key": {
+        "default": "Alt+Shift+G",
+        "mac": "MacCtrl+Shift+G"
+      },
+      "description": "__MSG_cmd_show_password_generator__"
+    },
+    "save-credentials": {
+      "description": "__MSG_cmd_save_credentials__"
+    },
+    "redetect-fields": {
+      "description": "__MSG_cmd_redetect_fields__"
+    },
+    "choose-credential-fields": {
+      "description": "__MSG_cmd_choose_credential_fields__"
+    },
+    "lock-database": {
+      "description": "__MSG_cmd_lock_database__"
+    }
+  },
   "content_security_policy": {
     "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
-  }
+  },
+  "optional_permissions": ["webRequest", "webRequestAuthProvider", "privacy"]
 }
