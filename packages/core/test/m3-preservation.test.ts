@@ -6,8 +6,10 @@
  * - With keepassxc-cli (CI): a rich vault is imported by KeePassXC itself
  *   (`keepassxc-cli import`), changed here, and both files are exported by
  *   KeePassXC (`export -f xml`): everything not touched on purpose is
- *   identical in KeePassXC's own view. KeePassXC's CSV export and ours carry
- *   the same values, and KeePassXC reads our XML export.
+ *   identical in KeePassXC's own view. Attachments are read with
+ *   `attachment-export`, because KeePassXC's XML export of a KDBX 4 file
+ *   leaves their data out. KeePassXC's CSV export and ours carry the same
+ *   values, and KeePassXC reads our XML export, attachments included.
  * - Without it: the same check on keepassxc/share/demo.kdbx (made by
  *   KeePassXC) through kdbxweb, when the reference copy is present.
  */
@@ -306,6 +308,36 @@ function cli([command, ...rest]: string[], stdinLines: string[]): string {
   return result.stdout;
 }
 
+let exportCount = 0;
+
+/**
+ * Attachments of current entries as KeePassXC itself reads them. Written to
+ * a file with `attachment-export`: `--stdout` goes through a text stream and
+ * changes bytes that are not UTF-8. Entries are found by path.
+ */
+function keepassxcAttachments(file: string, db: Kdbx): Map<string, Record<string, string>> {
+  const found = new Map<string, Record<string, string>>();
+  const walk = (group: KdbxGroup, path: string): void => {
+    for (const entry of group.entries) {
+      const names = [...entry.binaries.keys()].sort();
+      if (names.length === 0) continue;
+      const binaries: Record<string, string> = {};
+      for (const name of names) {
+        const target = join(dir, `attachment-${++exportCount}`);
+        cli(
+          ['attachment-export', file, `${path}${fieldValue(entry, 'Title')}`, name, target],
+          [PASSWORD],
+        );
+        binaries[name] = sha(readFileSync(target));
+      }
+      found.set(entry.uuid.id, binaries);
+    }
+    for (const child of group.groups) walk(child, `${path}${child.name ?? ''}/`);
+  };
+  walk(db.getDefaultGroup(), '/');
+  return found;
+}
+
 /** A vault using every KDBX feature this project edits or must keep. */
 async function richVault(): Promise<Kdbx> {
   const db = createVault({ name: 'Interop', password: PASSWORD, kdf: FAST_KDF });
@@ -447,10 +479,30 @@ describe.skipIf(!available)('KeePassXC-made vault keeps every field (KeePassXC v
     cli(['import', '--set-password', '-t', '200', xmlFile, madeByKeePassXC], [PASSWORD, PASSWORD]);
 
     const credentials = () => makeCredentials(PASSWORD);
-    const viewOf = async (file: string) =>
-      snapshot(
+    const viewOf = async (file: string) => {
+      const view = snapshot(
         await kdbxweb.Kdbx.loadXml(cli(['export', '-f', 'xml', file], [PASSWORD]), credentials()),
       );
+      // KeePassXC's XML export of a KDBX 4 file has no attachment data
+      // (Meta/Binaries is KDBX 3 only; KdbxWriter::extractDatabase passes an
+      // empty binary map). Take the attachments from the file itself, and
+      // check that KeePassXC reads the same bytes for every current entry.
+      const fromFile = await openVault(toArrayBuffer(readFileSync(file)), credentials());
+      const own = snapshot(fromFile);
+      const readByKeePassXC = keepassxcAttachments(file, fromFile);
+      for (const [id, entry] of view.entries) {
+        const stored = own.entries.get(id)!;
+        expect(readByKeePassXC.get(id) ?? {}, `attachments of ${id} in KeePassXC`).toEqual(
+          stored.binaries,
+        );
+        entry.binaries = stored.binaries;
+        const history = entry.history as Record<string, unknown>[];
+        const storedHistory = stored.history as Record<string, unknown>[];
+        expect(history).toHaveLength(storedHistory.length);
+        history.forEach((item, index) => (item.binaries = storedHistory[index]!.binaries));
+      }
+      return view;
+    };
 
     // KeePassXC read our XML: every entry and group arrived.
     const before = await viewOf(madeByKeePassXC);
@@ -527,6 +579,13 @@ describe.skipIf(!available)('KeePassXC-made vault keeps every field (KeePassXC v
     const original = snapshot(source);
     for (const [id, snap] of original.entries) {
       expect(reread.entries.get(id)?.fields, `entry ${id}`).toEqual(snap.fields);
+    }
+    // Attachments travel in our XML (Meta/Binaries) and KeePassXC keeps them.
+    const imported = await openVault(toArrayBuffer(readFileSync(file)), makeCredentials(PASSWORD));
+    const attachments = keepassxcAttachments(file, imported);
+    for (const [id, snap] of original.entries) {
+      if (Object.keys(snap.binaries as object).length === 0) continue;
+      expect(attachments.get(id), `attachments of ${id}`).toEqual(snap.binaries);
     }
   });
 });
