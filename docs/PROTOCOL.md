@@ -1,6 +1,6 @@
 # 프로토콜 — HTTP API, WebSocket, 셸 ↔ 프레임
 
-M1–M3 기준 구현 명세. 설계 배경은 [PLAN.md](../PLAN.md) §4.5–§4.9, 불변식은 §4.3.
+M1–M4 기준 구현 명세. 설계 배경은 [PLAN.md](../PLAN.md) §4.5–§4.9, 불변식은 §4.3.
 서버 코드는 `custom_components/ha_secure_keypass/`, 메시지 스키마는 `packages/core/src/frame-protocol.ts`가 기준이다.
 
 원칙: 서버 API 어디에도 평문·마스터 비밀번호·파생 키를 담는 필드가 없다(I1). 금고 본문은 KDBX 바이트 그대로 오간다.
@@ -139,7 +139,7 @@ Content-Security-Policy: default-src 'none'; script-src 'nonce-N' 'wasm-unsafe-e
 | 팝업 `popup/` | 현재 탭 계정 → 입력, 검색, 상세·복사, 추가·수정("현재 페이지에서 가져오기"), 생성기, 잠금 | 화면에 보이는 값만 |
 | 옵션 `options/` | 서버 주소(여러 개, 주소마다 선택 호스트 권한), 로그인, 기기 이름, 금고 선택과 키 파일, 보안·맞추기·언어 | 고른 키 파일을 엔진에 넘길 뿐 |
 
-권한: `storage`, `activeTab`, `scripting`, `alarms`, `idle`, `offscreen`, `identity`, `clipboardWrite` + HA 주소마다 선택 호스트 권한. 콘텐츠 스크립트, `externally_connectable`, `web_accessible_resources`가 없어서 웹 페이지는 확장에 메시지를 보낼 수 없다. CSP `script-src 'self' 'wasm-unsafe-eval'; object-src 'self'`(I5), 빌드는 결과물에 `eval`·`new Function`·원격 스크립트 주소가 있으면 실패한다.
+권한: `storage`, `activeTab`, `scripting`, `alarms`, `idle`, `offscreen`, `identity`, `contextMenus`(M4), `clipboardWrite` + HA 주소마다 선택 호스트 권한. `externally_connectable`이 없어서 웹 페이지는 확장에 메시지를 보낼 수 없다. 콘텐츠 스크립트와 `web_accessible_resources`(계정 메뉴·저장 제안 막대)는 M4의 2단계 권한에서만 쓰인다(§6). CSP `script-src 'self' 'wasm-unsafe-eval'; object-src 'self'`(I5), 빌드는 결과물에 `eval`·`new Function`·원격 스크립트 주소가 있으면 실패한다.
 
 **메시지** (`shared/messages.ts`, 모두 모양을 검사하고 남는 필드나 모르는 종류는 버린다)
 
@@ -176,3 +176,49 @@ offscreen 문서에는 `chrome.runtime`의 메시지 기능만 있다(`getURL`·
 **툴바 상태**: 연결 안 됨(서버 없음, 회색 + 회색 `!`) · 로그인 필요(회색 + 주황 `!`) · 잠김(회색) · 준비됨(파랑). 설명은 툴팁(번역).
 
 **자동 잠금**: 확장을 쓰지 않은 지 N분(기본 15, `alarms`), 컴퓨터 잠금(`idle`의 `locked`, 기본 켬), 브라우저 종료(offscreen 문서가 사라짐), `lock_all`. 복사한 비밀번호는 offscreen 문서가 N초(기본 10) 뒤 지운다. `clipboardRead` 권한이 없어 그사이 다른 것을 복사했어도 덮어쓴다.
+
+## 6. 페이지 연동 (M4)
+
+코드: `packages/extension/src/content/`(콘텐츠 스크립트), `background/page-integration.ts`·`commands.ts`·`http-auth.ts`, `menu/`·`banner/`·`httpauth/`(확장 페이지), 메시지 모양은 `shared/page-messages.ts`.
+
+**권한 단계**
+
+| 단계 | 권한 | 되는 것 |
+|---|---|---|
+| 1(기본) | M2의 8개 + `contextMenus` | 툴바 팝업·오른쪽 클릭 메뉴·단축키로 입력(activeTab), 팝업에서 저장, TOTP 보기·입력 |
+| 2(옵션에서 켬) | 선택 호스트 권한 `http://*/*`·`https://*/*` | 콘텐츠 스크립트(아이콘·계정 메뉴·저장 제안), 툴바의 계정 수, 페이지 생성기 |
+| 따로 켬 | 선택 권한 `webRequest`·`webRequestAuthProvider` | HTTP 인증 창에 계정 제안 |
+| 따로 켬 | 선택 권한 `privacy` | 크롬 비밀번호 저장 끄기 |
+
+2단계를 켜면 서비스워커가 `content.js`를 `chrome.scripting.registerContentScripts`(모든 프레임, `document_idle`)로 등록하고 이미 열린 탭에도 넣는다. 끄면 등록을 지운다. 매니페스트에는 콘텐츠 스크립트가 없다. 콘텐츠 스크립트가 생겼으므로 서비스워커는 시작할 때 `chrome.storage.local`·`session`의 접근 수준을 신뢰 컨텍스트로 고정한다(토큰·설정·저장 대기 값을 콘텐츠 스크립트가 읽지 못하게).
+
+**신뢰 경계**: 콘텐츠 스크립트는 웹 페이지 안에서 돈다. 받는 것은 이 프레임 주소의 계정 **수**와 설정(`cs.hello`)뿐이고, 계정 목록은 확장 출처 iframe(`menu.html`)에만 간다. 페이지 주소·출처·탭·문서는 서비스워커가 `sender`에서 계산한다(I4). 값은 사용자가 메뉴에서 고른 **한 항목**의 것만, 그 메뉴를 연 **한 문서**(`documentId`)로 간다(I3). 문서는 입력 직전에 `location.origin`을 다시 확인한다.
+
+**메시지**
+
+| 방향 | 종류 | 내용 |
+|---|---|---|
+| 콘텐츠 → 서비스워커 | `cs.hello{refresh?}` | 답: `active`, `state`(locked/ready/signed_out), `logins`·`totp`(수), 사이트 규칙, 아이콘·메뉴·저장 제안 설정, 이 페이지의 직접 고른 칸, 저장 제안 막대 표시 여부, 자동 입력 여부, 문구 |
+| | `cs.menu{mode, keyboard?}` | 메뉴 세션을 만들고 무작위 `token`을 준다. 세션은 탭·프레임·문서·주소·출처를 기억한다(`storage.session`, 10분) |
+| | `cs.submitted{userName, password}` | 보낸 양식의 값(저장 제안용). 사용자가 30초 안에 직접 입력하거나 누른 뒤 보낸 양식만 |
+| | `cs.custom_fields{fields}` | 직접 고른 칸(선택자). 키는 `sender` 주소의 출처+경로 |
+| | `cs.autofill{totp?}` | 페이지를 열 때 자동 입력(설정이 켜져 있고 계정이 하나일 때만, 기본 꺼짐 I10) |
+| 서비스워커 → 한 문서 | `fill{origin, userName, password, stringFields, mode, submit}` · `fill_totp` · `fill_password` | 값. `chrome.tabs.sendMessage(…, {documentId})` |
+| | `menu_close` · `banner_show{position}` · `banner_close` · `refresh` · `redetect` · `choose_fields` · `open_menu{mode}` | 화면 제어 |
+| 메뉴 페이지 → 서비스워커 | `menu.data{token}` · `menu.fill{token, entryId, mode, confirmed, remember}` · `menu.totp` · `menu.generated{password}` · `menu.deny` · `menu.close` | 세션의 탭에서 온 메뉴 페이지(`/menu.html`)만 |
+| 막대 페이지 → 서비스워커 | `banner.data` · `banner.action{action, groupId}` | 자기 탭의 저장 대기 값만 |
+| HTTP 인증 창 → 서비스워커 | `auth.data{id}` · `auth.choose{id, entryId}` · `auth.cancel{id}` | |
+
+서비스워커는 보낸 곳을 이렇게 가른다: 팝업·옵션(URL), offscreen(URL), `menu.html`·`banner.html`(확장 출처의 그 경로 + 탭이 있음, 세션마다 바뀌는 동적 URL도 같은 확장 ID), `httpauth.html`, 그 밖에 탭·프레임·문서 ID가 있는 http(s) 프레임은 콘텐츠 스크립트. 각 종류는 자기 메시지만 보낼 수 있다(모양 검사, 남는 필드는 버림).
+
+**계정 메뉴**: 콘텐츠 스크립트가 닫힌 섀도 루트 안에 `menu.html#<token>` iframe을 띄운다(`web_accessible_resources`, `use_dynamic_url`). 계정은 그 프레임 주소로 찾는다(다른 출처 iframe의 양식이면 그 iframe 사이트의 계정). 페이지와 출처가 다른 프레임이면 먼저 "이 양식은 ○○ 안의 △△입니다"를 보이고 한 번 더 누르게 한다(사이트 규칙 "들어 있는 양식에 묻지 않고 입력"이면 생략). 접근 확인을 켜면 그 사이트에서 처음 쓰는 계정은 "항상 허용 / 이번만 / 이 사이트에서는 안 씀"을 묻고, 항상·안 씀은 항목의 `KeePassXC-Browser Settings`(`{"Allow":[호스트],"Deny":[호스트],"Realm":""}`)에 남긴다. 접근 확인이 꺼져 있어도 Deny 목록의 항목은 보이지 않는다(KeePassXC와 같은 금고).
+
+**클릭재킹 방지**: 메뉴와 저장 제안 막대는 IntersectionObserver v2(`trackVisibility`)로 자기 프레임이 가려지지 않고, 투명하지 않고, 변형되지 않은 채 **0.4초 이상** 완전히 보일 때만 누름을 받는다. 아니면 "페이지가 이 메뉴를 가리거나 투명하게 만들어 입력하지 않습니다"를 보이고 툴바 버튼을 쓰게 한다. 브라우저가 판단하지 못하면 늘 거부한다. 프레임 크기는 자기 iframe 안에 다 들어가게 맞춘다.
+
+**저장 제안**: 콘텐츠 스크립트는 사용자가 30초 안에 직접 입력하거나 누른 뒤 보낸 양식만 알린다(페이지가 스스로 `requestSubmit()`으로 보낸 양식은 신뢰된 submit 이벤트여도 알리지 않는다). `cs.submitted` → 서비스워커가 `storage.session`(메모리 전용)에 탭별로 60초, 페이지 이동 3번까지 둔다. 비밀번호 없이 아이디만 보낸 1단계 양식은 아이디만 기억했다가 같은 출처의 비밀번호 단계와 합친다. 잠금이 풀려 있으면 그 주소의 계정 중 같은 아이디가 있는지 보고(비밀번호 비교는 엔진 안에서 `compare`), 없으면 저장, 비밀번호가 다르면 갱신, 같으면 아무것도 묻지 않는다. 잠겨 있으면 "툴바에서 잠금 해제" 안내만 보이고 기다린다. 저장은 기본 그룹(또는 매번 묻기), 주소는 출처만(`saveDomainOnly`), 사이트 아이콘은 설정을 켰을 때 탭 아이콘(같은 출처 또는 `data:`, 쿠키 없이, 32×32 PNG)만. "이 사이트 안 함"은 사이트 규칙(`<출처>/*`, 아이콘·메뉴·제안 막대 없음)을 더한다.
+
+**오른쪽 클릭 메뉴·단축키**: 아이디와 비밀번호·비밀번호만·아이디만·일회용 코드 입력, 생성기, 저장, 칸 직접 고르기(+단축키로 칸 다시 찾기, 금고 잠그기). 그 주소의 계정이 하나면 바로 입력하고(프레임과 주소는 `info.frameId`·`info.frameUrl`, I4), 아니면 툴바 팝업을 연다. 단축키 4개만 기본값이 있다(Alt+Shift+U·P·O·G).
+
+**HTTP 인증**: `webRequest.onAuthRequired`(`asyncBlocking`). 설정을 켰고 잠금이 풀려 있으면 그 요청 주소의 계정("HTTP 인증에만" 포함, "HTTP 인증에는 안 씀" 제외)을 작은 확장 창으로 보이고, 고르면 그 값으로 답한다. 프록시 인증, 잠김, 계정 없음, 창을 닫음, 2분 지남은 브라우저 자체 입력 창으로 넘긴다. 하나뿐일 때 바로 보내기는 기본 꺼짐(I10).
+
+**사이트 규칙과 직접 고른 칸**: 규칙은 KeePassXC-Browser `siteMatch`와 같은 와일드카드 패턴(`https://*.example.com/*`)에 무시 수준(모두 켬 / 아이콘·메뉴·제안 막대 없음 / 자동 보내기 안 함 / 아무것도 안 함), 아이디 칸만 있어도 로그인, 개선된 칸 찾기, 들어 있는 양식에 묻지 않고 입력을 둔다. 내장 목록(2단계 로그인 사이트, 개선된 칸 찾기 사이트)은 KeePassXC-Browser에서 옮겼다. 직접 고른 칸은 아이디·비밀번호·일회용 코드·`KPH:` 속성용 칸의 CSS 선택자다.

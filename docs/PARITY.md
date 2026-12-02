@@ -52,7 +52,7 @@
 | 태그 | `src/gui/tag/` | ✅ | M3 | 사이드바 태그 목록, 이름 바꾸기 · `packages/core/test/vault-model.test.ts`, `packages/core/test/search-placeholders.test.ts` |
 | 만료와 프리셋 | `src/gui/entry/EditEntryWidget` | ✅ | M3 | `packages/core/test/vault-model.test.ts`, `packages/frame/test/controller-m3.test.ts` |
 | 기본 아이콘·사용자 아이콘 | `src/gui/EditWidgetIcons`, `DatabaseIcons` | 🔁 | M3 | KDBX 아이콘 번호는 보존하고 화면은 Material Design Icons로 대응. 사용자 아이콘은 그림 파일을 PNG로 줄여 넣는다(같은 그림은 하나로) · `packages/core/test/vault-model.test.ts`, `packages/core/test/m3-preservation.test.ts` |
-| 파비콘 다운로드 | `src/gui/IconDownloader` | 🔁 | M3, M4 | 확장프로그램이 저장 시 탭의 파비콘을 금고에 넣는다(M4). 프레임은 네트워크를 쓰지 않으므로 패널에서는 받아 둔 그림 파일을 사용자 아이콘으로 넣는다(M3) |
+| 파비콘 다운로드 | `src/gui/IconDownloader` | 🔁 | M3, M4 | 확장프로그램은 저장할 때 탭 아이콘을 넣는다(M4, 설정, 기본 꺼짐: 같은 출처나 `data:` 아이콘만, 쿠키 없이, 32×32 PNG). 프레임은 네트워크를 쓰지 않으므로 패널에서는 받아 둔 그림 파일을 사용자 아이콘으로 넣는다(M3) |
 | 추가 속성(보호·표시) | `src/core/EntryAttributes` | ✅ | M3 | `packages/core/test/vault-model.test.ts`, `e2e/panel-m3.spec.ts` |
 | 첨부파일(추가·저장·미리보기) | `src/core/EntryAttachments`, `src/gui/entry/` | ✅ | M3 | 미리보기는 이미지·텍스트만 · `packages/core/test/vault-model.test.ts`, `e2e/panel-m3.spec.ts` |
 | 전경색·배경색 | `EditEntryWidget` | ✅ | M3 | `packages/core/test/vault-model.test.ts` |
@@ -69,7 +69,7 @@
 | 자주 쓰는 사용자명 자동완성 | `Config::AutocompleteSuggestions` | ✅ | M3 | `packages/core/test/vault-model.test.ts` |
 | 새 항목에 비밀번호 자동 생성 | `Config::AutoGeneratePasswordForNewEntries` | ✅ | M3 | 기본 켬(KeePassXC는 끔) |
 | 그룹 중첩, 이름·메모·아이콘·만료, 검색 포함 상속 | `src/core/Group`, `src/gui/group/` | ✅ | M3 | 그룹을 고르면 하위 그룹 항목까지 보인다 · `packages/core/test/vault-model.test.ts`, `e2e/panel-m3.spec.ts` |
-| 그룹 브라우저 옵션(숨김, 자동 제출 건너뛰기, HTTP 인증 전용·제외, `www.` 무시, 키 제한) | `src/browser/BrowserService` | ✅ | M4 | 키 제한은 "특정 기기만"으로 대응 |
+| 그룹 브라우저 옵션(숨김, 자동 제출 건너뛰기, HTTP 인증 전용·제외, `www.` 무시, 키 제한) | `src/browser/BrowserService` | ✅ | M4 | 패널 그룹 편집 › 브라우저 연동(상속·켬·끔, KeePassXC와 같은 키). 키 제한(`BrowserRestrictKey`)은 기기 묶음을 다루는 M9에서 · `packages/core/test/vault-model.test.ts`, `e2e/panel-m3.spec.ts` |
 | 리포트에서 제외 | `Entry::setExcludeFromReports` | ✅ | M6 | `KnownBad`, `QualityCheck` |
 
 ## C. 검색과 보기
@@ -109,7 +109,7 @@
 | TOTP 표시·복사·남은 시간 | `src/gui/TotpDialog` | ✅ | M3 | `packages/core/test/totp.test.ts`, `packages/frame/test/controller-m3.test.ts` |
 | TOTP QR 내보내기 | `src/gui/TotpExportSettingsDialog`, `src/qrcode/` | ✅ | M3 | `packages/core/test/totp.test.ts` |
 | 구형 TOTP 형식 읽기(`TOTP Seed`, `TimeOtp-*`) | `src/core/Totp` | ✅ | M3 | `packages/core/test/totp.test.ts` |
-| 브라우저에서 TOTP 입력 | `BrowserService::getCurrentTotp` | ✅ | M4 | |
+| 브라우저에서 TOTP 입력 | `BrowserService::getCurrentTotp` | ✅ | M4 | 코드 칸 아이콘·메뉴, 팝업 상세(보기·복사·입력), 오른쪽 클릭·단축키 · `e2e/extension-m4.spec.ts` |
 
 ## E. 리포트
 
@@ -153,19 +153,19 @@
 | 비밀번호 생성 | `generate-password` | ✅ | M2 | 팝업 생성기(`@haskp/core/generator`) · `packages/core/test/generator-strength.test.ts` |
 | 데이터베이스 잠금 | `lock-database` | ✅ | M2 | 팝업 잠금, 자동 잠금, `lock_all` · `packages/extension/test/engine.test.ts` |
 | 잠긴 데이터베이스 잠금 해제 요청 | `Config::Browser_UnlockDatabase` | ✅ | M2 | 팝업 잠금 해제 화면 · `e2e/extension.spec.ts` |
-| 그룹 조회·생성 | `get-database-groups`, `create-new-group` | ✅ | M2, M4 | M2: 저장 그룹 `HA Secure KeyPass`를 자동으로 만든다. 그룹 고르기는 M4 |
-| TOTP 조회 | `get-totp` | ✅ | M4 | |
-| 항목 삭제 | `delete-entry` | ✅ | M4 | |
-| 접근 확인(허용·거부, 기억) | `BrowserAccessControlDialog`, `BrowserEntryConfig` | ✅ | M4 | 선택 옵션 |
-| 기억한 사이트 설정 지우기 | `DatabaseSettingsWidgetBrowser` | ✅ | M4 | |
-| 최적 일치만 | `Config::Browser_BestMatchOnly` | ✅ | M4 | |
+| 그룹 조회·생성 | `get-database-groups`, `create-new-group` | ✅ | M2, M4 | M2: 저장 그룹 `HA Secure KeyPass`를 자동으로 만든다. M4: 팝업 추가·저장 제안에서 그룹 고르기, 기본 그룹·매번 묻기 · `packages/extension/test/page-integration.test.ts` |
+| TOTP 조회 | `get-totp` | ✅ | M4 | 엔진 `totp`(주소에 맞는 항목만) · `e2e/extension-m4.spec.ts` |
+| 항목 삭제 | `delete-entry` | ✅ | M4 | 팝업 상세에서 휴지통으로 · `e2e/extension-m4.spec.ts` |
+| 접근 확인(허용·거부, 기억) | `BrowserAccessControlDialog`, `BrowserEntryConfig` | ✅ | M4 | 선택(기본 꺼짐). KeePassXC와 같은 `KeePassXC-Browser Settings` JSON(호스트, 포트 없음)에 기억한다. 꺼져 있어도 Deny 목록은 따른다 · `packages/core/test/logins.test.ts`, `e2e/extension-m4.spec.ts` |
+| 기억한 사이트 설정 지우기 | `DatabaseSettingsWidgetBrowser` | ✅ | M4 | 옵션 › 입력 › 기억한 사이트 선택 잊기 · `packages/core/test/logins.test.ts` |
+| 최적 일치만 | `Config::Browser_BestMatchOnly` | ✅ | M4 | 옵션(기본 꺼짐) · `packages/core/test/urlmatch.test.ts` |
 | URL 스킴 일치 | `Config::Browser_MatchUrlScheme` | ✅ | M2 | 기본 켬, 옵션에서 끔 · `packages/core/test/urlmatch.test.ts` |
-| 만료된 계정 허용 | `Config::Browser_AllowExpiredCredentials` | ✅ | M4 | |
-| 항상 접근 허용·항상 갱신 허용 | `Config::Browser_AlwaysAllow*` | ✅ | M4 | |
-| HTTP 인증 | `Config::Browser_HttpAuthPermission` | ✅ | M4 | `webRequestAuthProvider` |
+| 만료된 계정 허용 | `Config::Browser_AllowExpiredCredentials` | ✅ | M4 | 옵션(기본 꺼짐) · `packages/core/test/urlmatch.test.ts` |
+| 항상 접근 허용·항상 갱신 허용 | `Config::Browser_AlwaysAllow*` | 🔁 | M4 | 접근 확인을 끄면 항상 허용(기본값). 갱신은 저장 제안 막대에서 사용자가 누를 때만 하므로 따로 두지 않는다 |
+| HTTP 인증 | `Config::Browser_HttpAuthPermission` | ✅ | M4 | `webRequestAuthProvider`(선택 권한), 확장 창에서 고르기 · `e2e/extension-m4.spec.ts` |
 | 모든 데이터베이스에서 검색 | `Config::Browser_SearchInAllDatabases` | ✅ | M9 | |
-| `KPH: ` 추가 필드 | `Config::Browser_SupportKphFields` | ✅ | M4 | |
-| 항목별 설정(추가 URL·와일드카드, 숨김, 자동 제출 건너뛰기, HTTP 인증 전용·제외) | `src/gui/entry/EntryURLModel`, `BrowserService` | ✅ | M4 | |
+| `KPH: ` 추가 필드 | `Config::Browser_SupportKphFields` | ✅ | M4 | 직접 고른 칸의 "다른 칸"에 이름 순서로 넣는다 · `packages/core/test/logins.test.ts` |
+| 항목별 설정(추가 URL·와일드카드, 숨김, 자동 제출 건너뛰기, HTTP 인증 전용·제외) | `src/gui/entry/EntryURLModel`, `BrowserService` | ✅ | M4 | 패널 항목 편집 › 브라우저 탭(추가 주소는 `KP2A_URL*` 속성) · `packages/core/test/vault-model.test.ts`, `e2e/panel-m3.spec.ts`, `e2e/extension-m4.spec.ts`(HTTP 인증 전용·제외) |
 | URL 매칭·정렬 규칙 | `BrowserService::handleURL`, `sortPriority` | ✅ | M2 | `packages/core/src/urlmatch`(tldts, 사설 접미사 포함) · `packages/core/test/urlmatch.test.ts`(TestBrowser·TestUrlTools 사례 164개) |
 | 전역 Auto-Type 요청 | `request-autotype` | ❌ | — | |
 | 네이티브 메시징 프록시·설치기 | `src/proxy/`, `NativeMessageInstaller` | ❌ | — | HTTPS API로 대신한다 |
@@ -180,28 +180,28 @@
 
 | 기능 | 원본 위치 | 처리 | M | 비고 |
 |---|---|---|---|---|
-| 아이콘 상태(미연결·미연동·잠김·준비됨)와 일치 개수 배지 | `background/browserAction.js` | ✅ | M2 | M2: 연결 안 됨·로그인 필요·잠김·준비됨 · `packages/extension/test/settings-badge.test.ts`, `e2e/extension.spec.ts`. 일치 개수 배지는 탭 URL을 늘 읽어야 해서 2단계 권한(M4). 모노크롬 아이콘(`useMonochromeToolbarIcon`)은 M7 |
+| 아이콘 상태(미연결·미연동·잠김·준비됨)와 일치 개수 배지 | `background/browserAction.js` | ✅ | M2 | M2: 연결 안 됨·로그인 필요·잠김·준비됨 · `packages/extension/test/settings-badge.test.ts`, `e2e/extension.spec.ts`. M4: 2단계 권한에서 탭마다 계정 수(9+) · `packages/extension/test/page-integration.test.ts`. 모노크롬 아이콘(`useMonochromeToolbarIcon`)은 M7 |
 | 팝업에서 계정 선택·입력, 여러 계정 선택 창 | `popups/popup.js`, `popups/popup_login.js` | ✅ | M2 | 같은 출처 문서 하나에만 입력(I3) · `packages/extension/test/invariants.test.ts`, `e2e/extension.spec.ts` |
 | 연결 다시 시도, 자동 재연결 | `popups/popup.js`, `autoReconnect` | ✅ | M2 | WebSocket 재연결, 업로드 재시도와 "다시 시도" 버튼 · `packages/extension/test/engine.test.ts` |
-| 사용자명 필드 아이콘·드롭다운(자동완성 메뉴) | `content/username-field.js`, `content/credential-autocomplete.js`, `content/icon-handler.js` | ✅ | M4 | 확장 출처 iframe, `showLoginFormIcon`·`autoCompleteUsernames` |
-| 자동완성 정렬·그룹 이름 표시 | `credentialSorting`, `afterFillSorting`, `showGroupNameInAutocomplete` | ✅ | M4 | |
-| 비밀번호 필드에서 생성기 열기 | `content/pwgen.js`, `usePasswordGeneratorIcons` | ✅ | M4 | |
-| 저장·갱신 제안 배너(위치 선택) | `content/banner.js`, `showLoginNotifications`, `bannerPosition` | ✅ | M2, M4 | M2: 팝업의 "현재 페이지에서 가져오기"와 갱신 확인(수동). 자동 제안 배너는 M4 |
-| 저장 시 도메인만 저장, 기본 저장 그룹·매번 묻기 | `saveDomainOnly`, `defaultGroup`, `defaultGroupAlwaysAsk` | ✅ | M2, M4 | M2: 출처만 저장(`saveDomainOnly` 기본값), 기본 그룹 `HA Secure KeyPass`(§4.4). 매번 묻기는 M4 |
-| 저장 후 파비콘 받기 | `downloadFaviconAfterSave` | 🔁 | M4 | 탭의 파비콘을 넣는다(B 표 파비콘 행) |
-| 사용자 지정 로그인 필드 선택 | `content/custom-fields-banner.js` | ✅ | M4 | |
-| 단축키 | `manifest.json` `commands`(12개), `options/shortcuts.*` | ✅ | M4 | 입력·비밀번호만·TOTP·생성기·저장·필드 다시 감지·필드 지정·강제 다시 가져오기·잠금·다시 열기. `request_autotype` ❌(Auto-Type 없음), `reload_extension` ❌(개발용) |
-| 컨텍스트 메뉴 | `background/init.js`, `background/page.js` | ✅ | M4 | |
-| 페이지 로드 자동 입력, 관련 계정 자동 입력, 자동 제출 | `autoFillSingleEntry`, `autoFillRelevantCredential`, `autoSubmit` | ✅ | M4 | 모두 기본 꺼짐(I10) |
-| 계정 자동 가져오기 | `autoRetrieveCredentials` | 🔁 | M4 | 2단계 권한일 때만 |
-| 2단계 로그인에서 이동 후에도 계정 유지 | `background/page.js` `redirectAllowance`(3) | ✅ | M4 | |
-| SPA·동적 폼 감지 | `content/observer-helper.js`, `useObserver` | ✅ | M4 | |
-| 사전 정의 사이트(필드 감지 예외 목록) | `common/sites.js`, `usePredefinedSites` | ✅ | M4 | 목록을 옮기면 GPL 출처 표기 |
-| 사이트별 설정: 무시(없음·일반·전체·자동 제출·패스키), 사용자명만, 개선된 필드 감지, iframe 허용 | `options/options.js` `sitePreferences`, `common/global.js` `IGNORE_*` | ✅ | M4 | |
-| TOTP 필드 입력·아이콘·자동완성 | `content/totp-field.js`, `content/totp-autocomplete.js`, `showOTPIcon`, `autoFillSingleTotp` | ✅ | M4 | |
-| HTTP 기본 인증(계정 선택 창, 자동 입력·전송) | `background/httpauth.js`, `popups/popup_httpauth.*`, `autoFillAndSend` | ✅ | M4 | 자동 전송 기본 꺼짐 |
+| 사용자명 필드 아이콘·드롭다운(자동완성 메뉴) | `content/username-field.js`, `content/credential-autocomplete.js`, `content/icon-handler.js` | ✅ | M4 | 확장 출처 iframe(동적 URL, 닫힌 섀도 루트), 클릭재킹 방지(IntersectionObserver v2), 아이디 칸을 누르면 열림(`autoCompleteUsernames`), 다른 출처 iframe은 확인 후 · `e2e/extension-m4.spec.ts` |
+| 자동완성 정렬·그룹 이름 표시 | `credentialSorting`, `afterFillSorting`, `showGroupNameInAutocomplete` | ✅ | M4 | `credentialSorting`(가장 잘 맞는 것·제목·아이디·그룹+제목), 그룹 이름 표시 · `packages/extension/test/page-integration.test.ts` |
+| 비밀번호 필드에서 생성기 열기 | `content/pwgen.js`, `usePasswordGeneratorIcons` | ✅ | M4 | 새 비밀번호 칸 아이콘(기본 꺼짐, KeePassXC-Browser와 같음)·오른쪽 클릭·단축키, 새 비밀번호와 확인 칸에 넣음 · `e2e/extension-m4.spec.ts` |
+| 저장·갱신 제안 배너(위치 선택) | `content/banner.js`, `showLoginNotifications`, `bannerPosition` | ✅ | M2, M4 | M2: 팝업의 "현재 페이지에서 가져오기"와 갱신 확인. M4: 보낸 양식 → 저장·갱신·이 사이트 안 함·닫기, 위·아래 · `packages/extension/test/page-integration.test.ts`, `e2e/extension-m4.spec.ts` |
+| 저장 시 도메인만 저장, 기본 저장 그룹·매번 묻기 | `saveDomainOnly`, `defaultGroup`, `defaultGroupAlwaysAsk` | ✅ | M2, M4 | M2: 출처만 저장(`saveDomainOnly` 기본값), 기본 그룹 `HA Secure KeyPass`. M4: 끌 수 있음, 기본 그룹·매번 묻기 · `packages/extension/test/page-integration.test.ts` |
+| 저장 후 파비콘 받기 | `downloadFaviconAfterSave` | 🔁 | M4 | 탭 아이콘(설정, 기본 꺼짐, B 표 파비콘 행) · `packages/extension/src/background/favicon.ts` |
+| 사용자 지정 로그인 필드 선택 | `content/custom-fields-banner.js` | ✅ | M4 | 팝업·오른쪽 클릭·단축키로 시작, 페이지(출처+경로)마다 선택자 저장, 옵션에서 지우기 · `packages/extension/test/page-integration.test.ts` |
+| 단축키 | `manifest.json` `commands`(12개), `options/shortcuts.*` | ✅ | M4 | 8개: 아이디와 비밀번호·비밀번호만·일회용 코드·생성기(기본 Alt+Shift+U·P·O·G) + 저장·칸 다시 찾기·칸 고르기·잠그기. 강제 다시 가져오기·다시 열기는 해당 없음(계정을 미리 가져오지 않고, 잠금 해제는 팝업). `request_autotype` ❌, `reload_extension` ❌ · 사람 확인([MANUAL_CHECKS](MANUAL_CHECKS.md)) |
+| 컨텍스트 메뉴 | `background/init.js`, `background/page.js` | ✅ | M4 | 편집 칸 오른쪽 클릭에 7개(계정이 하나면 바로 입력, 아니면 팝업) · 사람 확인([MANUAL_CHECKS](MANUAL_CHECKS.md)) |
+| 페이지 로드 자동 입력, 관련 계정 자동 입력, 자동 제출 | `autoFillSingleEntry`, `autoFillRelevantCredential`, `autoSubmit` | ✅ | M4 | 모두 기본 꺼짐(I10). 계정이 하나일 때만, 같은 출처 프레임만. 항목·그룹·사이트 규칙의 자동 제출 건너뛰기를 따른다 · `packages/extension/test/page-integration.test.ts`, `e2e/extension-m4.spec.ts`(일회용 코드) |
+| 계정 자동 가져오기 | `autoRetrieveCredentials` | 🔁 | M4 | 2단계 권한일 때 페이지 스크립트는 계정 **수**만 받는다(목록은 메뉴 프레임에만) |
+| 2단계 로그인에서 이동 후에도 계정 유지 | `background/page.js` `redirectAllowance`(3) | ✅ | M4 | 저장 대기 60초·페이지 이동 3번, 1단계 아이디를 같은 출처의 비밀번호 단계와 합친다 · `packages/extension/test/page-integration.test.ts`, `e2e/extension-m4.spec.ts` |
+| SPA·동적 폼 감지 | `content/observer-helper.js`, `useObserver` | ✅ | M4 | MutationObserver, 처음 보는 칸을 누르면 바로 다시 찾기 · `e2e/extension-m4.spec.ts` |
+| 사전 정의 사이트(필드 감지 예외 목록) | `common/sites.js`, `usePredefinedSites` | ✅ | M4 | 두 목록(2단계 로그인, 개선된 칸 찾기)을 옮김(GPL 표기, NOTICE). 사이트별 예외 코드는 옮기지 않음 · `packages/extension/test/page-integration.test.ts` |
+| 사이트별 설정: 무시(없음·일반·전체·자동 제출·패스키), 사용자명만, 개선된 필드 감지, iframe 허용 | `options/options.js` `sitePreferences`, `common/global.js` `IGNORE_*` | ✅ | M4 | 옵션 › 사이트 규칙. "이 사이트 안 함" = 일반 무시. 패스키 무시는 M8 · `packages/extension/test/page-integration.test.ts`, `e2e/extension-m4.spec.ts` |
+| TOTP 필드 입력·아이콘·자동완성 | `content/totp-field.js`, `content/totp-autocomplete.js`, `showOTPIcon`, `autoFillSingleTotp` | ✅ | M4 | `one-time-code`와 KeePassXC-Browser 규칙, 나뉜 코드 칸, 자동 입력은 기본 꺼짐 · `e2e/extension-m4.spec.ts` |
+| HTTP 기본 인증(계정 선택 창, 자동 입력·전송) | `background/httpauth.js`, `popups/popup_httpauth.*`, `autoFillAndSend` | ✅ | M4 | 자동 전송 기본 꺼짐 · `e2e/extension-m4.spec.ts` |
 | 패스키 사용, 브라우저 기본 동작으로 넘기기, 기본 패스키 그룹 | `content/passkeys*.js`, `passkeys`, `passkeysFallback`, `defaultPasskeyGroup` | ✅ | M8 | |
-| 기본 비밀번호 관리자로 설정(브라우저 저장 끄기) | `defaultPasswordManager`, `common/global_ui.js`(`privacy.services.passwordSavingEnabled`) | ✅ | M4 | 2단계 선택 권한에 `privacy` 추가 필요 |
+| 기본 비밀번호 관리자로 설정(브라우저 저장 끄기) | `defaultPasswordManager`, `common/global_ui.js`(`privacy.services.passwordSavingEnabled`) | ✅ | M4 | 옵션 › 크롬 비밀번호 저장, 선택 권한 `privacy` · 사람 확인([MANUAL_CHECKS](MANUAL_CHECKS.md)) |
 | 가져온 계정 메모리 정리 시간 | `clearCredentialsTimeout`(10초) | 🔁 | M2 | 자동 잠금(확장을 안 쓴 지 N분, 화면 잠금)으로 대신한다. 엔진은 값을 입력할 때만 한 항목을 꺼낸다 |
 | 알림, 시작 가이드, 문제 해결 가이드 | `showNotifications`, `options/getting_started.*` | ✅ | M2, M7 | M2: 옵션 화면 안내 문구와 오류 문구. 시작 가이드(2단계 권한 설명 포함)는 M7 |
 | 테마(시스템·라이트·다크), 컴팩트 모드 | `colorTheme`, `useCompactMode`, `offscreen/` | ✅ | M7 | |
