@@ -68,6 +68,8 @@ HEADER_CLIENT: Final = "X-HASKP-Client"
 HEADER_REVISION: Final = "X-HASKP-Revision"
 HEADER_DEVICE_NAME: Final = "X-HASKP-Device-Name"
 HEADER_CLIENT_VERSION: Final = "X-HASKP-Client-Version"
+# Set by a client whose upload carries a new master key (PLAN.md §4.6, M3).
+HEADER_CREDENTIALS_CHANGED: Final = "X-HASKP-Credentials-Changed"
 
 KNOWN_CLIENTS: Final = frozenset({"panel", "extension", "unknown"})
 

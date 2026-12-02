@@ -315,6 +315,8 @@ export class SecureKeyPassPanel extends HTMLElement {
     switch (message.type) {
       case 'request_blob':
         return this.#download(message);
+      case 'request_backup':
+        return this.#downloadBackup(message);
       case 'upload':
         return this.#upload(message);
       case 'create_vault':
@@ -350,20 +352,42 @@ export class SecureKeyPassPanel extends HTMLElement {
     }
   }
 
+  /** One file of the backup ring, as ciphertext (the frame decides what to do with it). */
+  async #downloadBackup(message: Extract<FrameToShell, { type: 'request_backup' }>): Promise<void> {
+    const { req, vault_id, revision } = message;
+    try {
+      const response = await this.#hass!.fetchWithAuth(
+        `${API}/vaults/${vault_id}/backups/${revision}/blob`,
+        { cache: 'no-store' },
+      );
+      if (!response.ok) {
+        const { code } = await errorCode(response);
+        this.#post({ type: 'blob', req, ok: false, status: response.status, code });
+        return;
+      }
+      const body = await response.arrayBuffer();
+      this.#post({ type: 'blob', req, ok: true, revision, data: body }, [body]);
+    } catch {
+      this.#post({ type: 'blob', req, ok: false, status: 0, code: 'offline' });
+    }
+  }
+
   async #upload(message: Extract<FrameToShell, { type: 'upload' }>): Promise<void> {
     const { req, vault_id, if_match, last_synced_at, data } = message;
     const checksum = await sha256Hex(data);
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/octet-stream',
+      'If-Match': `"${if_match}"`,
+      'X-HASKP-SHA256': checksum,
+      'X-HASKP-Client': 'panel',
+    };
+    if (message.credentials_changed) headers['X-HASKP-Credentials-Changed'] = '1';
     let response: Response;
     try {
       response = await this.#hass!.fetchWithAuth(`${API}/vaults/${vault_id}/blob`, {
         method: 'PUT',
         body: data,
-        headers: {
-          'Content-Type': 'application/octet-stream',
-          'If-Match': `"${if_match}"`,
-          'X-HASKP-SHA256': checksum,
-          'X-HASKP-Client': 'panel',
-        },
+        headers,
       });
     } catch {
       await this.#stashAndReport(req, { vault_id, base_revision: if_match, last_synced_at, data });

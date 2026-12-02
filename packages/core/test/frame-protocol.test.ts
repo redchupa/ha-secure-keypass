@@ -1,11 +1,16 @@
 /** Message validation on both sides of the shell ↔ frame boundary (I2). */
 import { describe, expect, it } from 'vitest';
 import {
+  DEFAULT_GENERATOR_PREFS,
+  DEFAULT_PREFS,
   isInitMessage,
+  isPrefs,
   isSafeColor,
   parseFrameMessage,
   parseShellMessage,
+  toBackupInfo,
   toDeviceInfo,
+  toPrefs,
   toVaultMeta,
 } from '../src/frame-protocol';
 
@@ -203,7 +208,13 @@ describe('shell → frame', () => {
     };
     expect(isInitMessage(init)).toBe(true);
     expect(isInitMessage({ ...init, v: 2 })).toBe(false);
-    expect(toVaultMeta({ ...meta, owner_user_id: 'u1', sha256: 'abc' })).toEqual(meta);
+    const plain = { ...meta, color: null, icon: null, credentials_epoch: 0 };
+    expect(toVaultMeta({ ...meta, owner_user_id: 'u1', sha256: 'abc' })).toEqual(plain);
+    expect(
+      toVaultMeta({ ...meta, color: '#112233', icon: 'mdi:home-lock', credentials_epoch: 2 }),
+    ).toEqual({ ...meta, color: '#112233', icon: 'mdi:home-lock', credentials_epoch: 2 });
+    // Unsafe public metadata is dropped, not passed on.
+    expect(toVaultMeta({ ...meta, color: 'url(x)', icon: '<svg>' })).toEqual(plain);
     expect(toVaultMeta({ ...meta, vault_id: 'nope' })).toBeNull();
   });
 });
@@ -239,5 +250,78 @@ describe('connected browsers (M2)', () => {
     expect(toDeviceInfo({ ...device, device_id: 'nope' })).toBeNull();
     expect(toDeviceInfo({ ...device, current: 'yes' })).toBeNull();
     expect(toDeviceInfo(null)).toBeNull();
+  });
+});
+
+describe('M3 messages', () => {
+  const VAULT = 'a'.repeat(32);
+  const ws = (command: string, payload: Record<string, unknown>) =>
+    parseFrameMessage({ type: 'ws_call', req: 3, command, payload });
+
+  it('allows backups, restore and public metadata with exact payloads', () => {
+    expect(ws('vaults/backups', { vault_id: VAULT })).not.toBeNull();
+    expect(ws('vaults/backups', { vault_id: VAULT, extra: 1 })).toBeNull();
+    expect(
+      ws('vaults/restore_backup', { vault_id: VAULT, revision: 3, base_revision: 7 }),
+    ).not.toBeNull();
+    expect(
+      ws('vaults/restore_backup', { vault_id: VAULT, revision: 0, base_revision: 7 }),
+    ).toBeNull();
+    expect(
+      ws('vaults/update', { vault_id: VAULT, color: '#abcdef', icon: 'mdi:safe' }),
+    ).not.toBeNull();
+    expect(ws('vaults/update', { vault_id: VAULT, color: null, icon: '' })).not.toBeNull();
+    expect(ws('vaults/update', { vault_id: VAULT, color: 'red' })).toBeNull();
+    expect(ws('vaults/update', { vault_id: VAULT, icon: 'javascript:x' })).toBeNull();
+  });
+
+  it('asks for a backup blob and flags a new master key on upload', () => {
+    expect(
+      parseFrameMessage({ type: 'request_backup', req: 1, vault_id: VAULT, revision: 4 }),
+    ).not.toBeNull();
+    expect(
+      parseFrameMessage({ type: 'request_backup', req: 1, vault_id: VAULT, revision: -1 }),
+    ).toBeNull();
+    const upload = {
+      type: 'upload',
+      req: 2,
+      vault_id: VAULT,
+      if_match: 4,
+      last_synced_at: 1,
+      data: new ArrayBuffer(4),
+    };
+    expect(parseFrameMessage(upload)).not.toBeNull();
+    expect(parseFrameMessage({ ...upload, credentials_changed: true })).not.toBeNull();
+    expect(parseFrameMessage({ ...upload, credentials_changed: 'yes' })).toBeNull();
+    // Still no room for plaintext: unknown fields are refused.
+    expect(parseFrameMessage({ ...upload, password: 'x' })).toBeNull();
+  });
+
+  it('validates the extended preferences and fills defaults', () => {
+    expect(isPrefs(DEFAULT_PREFS)).toBe(true);
+    const m1 = {
+      language: 'ko',
+      auto_lock_minutes: 5,
+      lock_on_hidden_minutes: -1,
+      clipboard_clear_seconds: 0,
+    };
+    expect(toPrefs(m1)).toEqual({ ...DEFAULT_PREFS, ...m1 });
+    expect(toPrefs({ ...m1, table_columns: ['title', 'nope'] })).toBeNull();
+    expect(toPrefs({ ...m1, table_columns: ['title', 'title'] })).toBeNull();
+    expect(toPrefs({ ...m1, generator: { ...DEFAULT_GENERATOR_PREFS, length: 999 } })).toBeNull();
+    expect(
+      toPrefs({ ...m1, generator: { ...DEFAULT_GENERATOR_PREFS, type: 'passphrase' } })?.generator
+        .type,
+    ).toBe('passphrase');
+    expect(ws('prefs/set', { prefs: { show_preview: false } })).not.toBeNull();
+    expect(ws('prefs/set', { prefs: { show_preview: 'no' } })).toBeNull();
+  });
+
+  it('keeps well-formed backup records only', () => {
+    const backup = { revision: 3, size: 1200, created_at: '2026-12-01T00:00:00+00:00' };
+    expect(toBackupInfo(backup)).toEqual(backup);
+    expect(toBackupInfo({ ...backup, path: '/config/x' })).toEqual(backup);
+    expect(toBackupInfo({ ...backup, revision: 0 })).toBeNull();
+    expect(toBackupInfo('x')).toBeNull();
   });
 });

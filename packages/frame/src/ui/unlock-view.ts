@@ -2,7 +2,7 @@
 import { css, html, LitElement, nothing } from 'lit';
 import { mdiEye, mdiEyeOff, mdiShieldKeyOutline } from '@mdi/js';
 import type { FrameController, FrameState } from '../controller';
-import { baseStyles, icon, onEnter, type T } from './shared';
+import { baseStyles, icon, onEnter, readFile, type T } from './shared';
 
 export class UnlockView extends LitElement {
   static override properties = {
@@ -10,16 +10,20 @@ export class UnlockView extends LitElement {
     state: { attribute: false },
     t: { attribute: false },
     show: { state: true },
+    keyFile: { state: true },
   };
 
   declare controller: FrameController;
   declare state: FrameState;
   declare t: T;
   declare show: boolean;
+  /** Optional key file (KeePassXC "key file"), read inside the frame only. */
+  declare keyFile: { name: string; data: ArrayBuffer } | null;
 
   constructor() {
     super();
     this.show = false;
+    this.keyFile = null;
   }
 
   static override styles = [
@@ -74,9 +78,11 @@ export class UnlockView extends LitElement {
     const vaultId = this.state.selectedVaultId;
     if (!input || !vaultId) return;
     const password = input.value;
-    void this.controller.unlock(vaultId, password).then((ok) => {
-      if (ok) input.value = '';
-      else input.select();
+    void this.controller.unlock(vaultId, password, this.keyFile?.data).then((ok) => {
+      if (ok) {
+        input.value = '';
+        this.keyFile = null;
+      } else input.select();
     });
   };
 
@@ -147,6 +153,28 @@ export class UnlockView extends LitElement {
             </button>
           </span>
         </label>
+
+        <div class="row">
+          <label class="file-button">
+            ${t('unlock.key_file')}
+            <input
+              type="file"
+              id="key-file"
+              @change=${async (event: Event) => {
+                const file = (event.target as HTMLInputElement).files?.[0];
+                this.keyFile = file ? { name: file.name, data: await readFile(file) } : null;
+              }}
+            />
+          </label>
+          ${
+            this.keyFile
+              ? html`<span class="hint">${this.keyFile.name}</span>
+                  <button type="button" @click=${() => (this.keyFile = null)}>
+                    ${t('unlock.key_file_clear')}
+                  </button>`
+              : nothing
+          }
+        </div>
 
         ${pending && !unreadable ? html`<p class="notice">${t('unlock.pending_notice')}</p>` : nothing}
         ${

@@ -13,6 +13,10 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.typing import MockHAClientWebSocket
 
 from custom_components.ha_secure_keypass.const import API_BASE
+from custom_components.ha_secure_keypass.index_store import (
+    DEFAULT_GENERATOR_PREFS,
+    DEFAULT_PREFS,
+)
 
 from .conftest import fixture_bytes, sha256_hex
 
@@ -178,13 +182,17 @@ async def test_delete_moves_to_trash(
 
 async def test_prefs(ws: Ws) -> None:
     """Preferences have defaults, are validated and persist."""
-    defaults = await ws.call("prefs/get")
-    assert defaults["result"]["prefs"] == {
-        "language": "auto",
-        "auto_lock_minutes": 15,
-        "lock_on_hidden_minutes": 5,
-        "clipboard_clear_seconds": 10,
-    }
+    defaults = (await ws.call("prefs/get"))["result"]["prefs"]
+    assert defaults == {**DEFAULT_PREFS, "generator": DEFAULT_GENERATOR_PREFS}
+    assert defaults["language"] == "auto"
+    assert defaults["auto_lock_minutes"] == 15
+    assert defaults["table_columns"] == [
+        "created",
+        "title",
+        "url",
+        "userName",
+        "password",
+    ]
     saved = await ws.call("prefs/set", prefs={"language": "ko", "auto_lock_minutes": 5})
     assert saved["success"], saved
     assert saved["result"]["prefs"]["language"] == "ko"
@@ -194,9 +202,48 @@ async def test_prefs(ws: Ws) -> None:
         {"language": "xx"},
         {"auto_lock_minutes": 0},
         {"master_password": "nope"},
+        {"show_preview": "yes"},
+        {"show_preview": 1},
+        {"table_columns": []},
+        {"table_columns": ["title", "title"]},
+        {"table_columns": ["title", "secret"]},
+        {"expiring_days": 400},
+        {"generator": {"type": "password"}},
+        {"generator": {**DEFAULT_GENERATOR_PREFS, "length": 500}},
+        {"generator": {**DEFAULT_GENERATOR_PREFS, "extra": 1}},
     ):
         response = await ws.call("prefs/set", prefs=bad)
         assert not response["success"], bad
+
+
+async def test_m3_prefs_round_trip(ws: Ws) -> None:
+    """Columns, display options and generator settings are kept per user."""
+    generator = {
+        **DEFAULT_GENERATOR_PREFS,
+        "type": "passphrase",
+        "word_count": 5,
+        "separator": "-",
+    }
+    saved = await ws.call(
+        "prefs/set",
+        prefs={
+            "table_columns": ["title", "userName", "password", "tags"],
+            "show_preview": False,
+            "hide_usernames": True,
+            "clear_search_minutes": 5,
+            "expiring_days": -1,
+            "generator": generator,
+        },
+    )
+    assert saved["success"], saved
+    prefs = (await ws.call("prefs/get"))["result"]["prefs"]
+    assert prefs["table_columns"] == ["title", "userName", "password", "tags"]
+    assert prefs["show_preview"] is False
+    assert prefs["hide_usernames"] is True
+    assert prefs["expiring_days"] == -1
+    assert prefs["generator"] == generator
+    # Other preferences keep their defaults.
+    assert prefs["confirm_recycle"] is True
 
 
 async def test_prefs_are_per_user(ws: Ws, other_ws: Ws) -> None:

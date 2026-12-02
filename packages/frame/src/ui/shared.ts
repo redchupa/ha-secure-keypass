@@ -31,6 +31,34 @@ export function icon(path: string): TemplateResult {
   </svg>`;
 }
 
+/** A square SVG drawing of one path (QR codes); `d` holds numbers only. */
+export function svgPath(d: string, size: number, className: string, label: string): TemplateResult {
+  return html`<svg
+    class=${className}
+    viewBox=${`0 0 ${size} ${size}`}
+    role="img"
+    aria-label=${label}
+    shape-rendering="crispEdges"
+  >
+    ${svg`<path d=${d}></path>`}
+  </svg>`;
+}
+
+export function formatDate(epochMs: number, language: string): string {
+  return new Intl.DateTimeFormat(language, { dateStyle: 'medium' }).format(epochMs);
+}
+
+export function formatDateTime(epochMs: number, language: string): string {
+  return new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'short' }).format(
+    epochMs,
+  );
+}
+
+/** Reads a file the user picked inside the frame. */
+export function readFile(file: Blob): Promise<ArrayBuffer> {
+  return file.arrayBuffer();
+}
+
 export const baseStyles = css`
   :host {
     --bg: var(--ha-primary-background-color, #fafafa);
@@ -182,6 +210,86 @@ export const baseStyles = css`
   }
   h2 {
     font-size: 1.15rem;
+  }
+  h3 {
+    margin: 16px 0 4px;
+    font-size: 1rem;
+    font-weight: 500;
+  }
+  label.file-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    border: 1px solid var(--divider);
+    border-radius: 8px;
+    padding: 0 14px;
+    min-height: 36px;
+    color: var(--primary);
+    position: relative;
+  }
+  label.file-button:focus-within {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+  }
+  label.file-button input[type='file'] {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    cursor: pointer;
+  }
+  .menu-wrap {
+    position: relative;
+    display: inline-block;
+  }
+  .menu {
+    position: absolute;
+    inset-inline-end: 0;
+    top: 100%;
+    z-index: 20;
+    min-width: 220px;
+    background: var(--card);
+    border: 1px solid var(--divider);
+    border-radius: 8px;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+    padding: 4px;
+    display: grid;
+  }
+  .menu button,
+  .menu label {
+    justify-content: flex-start;
+    width: 100%;
+    color: var(--text);
+    border-radius: 6px;
+    padding: 0 10px;
+    min-height: 34px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.9rem;
+  }
+  .menu label input {
+    width: auto;
+    min-height: 0;
+  }
+  .menu hr {
+    border: none;
+    border-top: 1px solid var(--divider);
+    margin: 4px 0;
+  }
+  .tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px;
+    border-bottom: 1px solid var(--divider);
+    margin: 8px 0 4px;
+  }
+  .tabs button[aria-selected='true'] {
+    border-bottom: 2px solid var(--primary);
+    border-radius: 0;
+    color: var(--text);
   }
   .visually-hidden {
     position: absolute;

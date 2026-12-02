@@ -10,6 +10,8 @@ export class PortTransport implements VaultTransport {
   readonly #link: ShellLink;
   readonly #vaultId: string;
   readonly #lastSyncedAt: () => number;
+  /** Set after a master key change until an upload carrying it succeeds. */
+  credentialsChanged = false;
 
   constructor(link: ShellLink, vaultId: string, lastSyncedAt: () => number) {
     this.#link = link;
@@ -37,7 +39,9 @@ export class PortTransport implements VaultTransport {
         ifMatchRevision,
         data,
         this.#lastSyncedAt(),
+        this.credentialsChanged,
       );
+      this.credentialsChanged = false;
       return { ok: true, revision: meta.revision };
     } catch (error) {
       if (error instanceof ShellError && error.code === 'revision_conflict') {

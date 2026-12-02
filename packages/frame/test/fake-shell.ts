@@ -34,6 +34,13 @@ export class FakeShell {
   offline = false;
   stashOnOffline = true;
   lockAllCalls = 0;
+  /** Uploads that said they carry a new master key. */
+  credentialUploads = 0;
+  /** Backup ring per vault: earlier revisions, like the server keeps. */
+  readonly backups = new Map<
+    string,
+    { revision: number; data: ArrayBuffer; created_at: string }[]
+  >();
   #nextId = 1;
 
   constructor() {
@@ -97,9 +104,24 @@ export class FakeShell {
         kdf_iterations: 1,
         kdf_parallelism: 1,
       },
+      color: null,
+      icon: null,
+      credentials_epoch: 0,
     };
     this.vaults.set(vault_id, { meta, data: data.slice(0) });
     return meta;
+  }
+
+  #backup(vaultId: string): void {
+    const stored = this.vaults.get(vaultId);
+    if (!stored) return;
+    const list = this.backups.get(vaultId) ?? [];
+    list.push({
+      revision: stored.meta.revision,
+      data: stored.data.slice(0),
+      created_at: new Date().toISOString(),
+    });
+    this.backups.set(vaultId, list);
   }
 
   #handle(raw: unknown): void {
@@ -179,13 +201,31 @@ export class FakeShell {
           return;
         }
         this.stashes.delete(message.vault_id);
+        this.#backup(message.vault_id);
+        if (message.credentials_changed) this.credentialUploads++;
         stored.data = message.data.slice(0);
         stored.meta = {
           ...stored.meta,
           revision: stored.meta.revision + 1,
           size: message.data.byteLength,
+          credentials_epoch: stored.meta.credentials_epoch + (message.credentials_changed ? 1 : 0),
         };
         this.post({ type: 'upload_result', req: message.req, ok: true, vault: stored.meta });
+        return;
+      }
+      case 'request_backup': {
+        const backup = this.backups
+          .get(message.vault_id)
+          ?.find((item) => item.revision === message.revision);
+        if (!backup) {
+          this.post({ type: 'blob', req: message.req, ok: false, status: 404, code: 'not_found' });
+          return;
+        }
+        const copy = backup.data.slice(0);
+        this.post(
+          { type: 'blob', req: message.req, ok: true, revision: backup.revision, data: copy },
+          [copy],
+        );
         return;
       }
       case 'create_vault': {
@@ -215,9 +255,55 @@ export class FakeShell {
             this.lockAllCalls++;
             reply({});
             return;
-          case 'vaults/update':
-            reply({});
+          case 'vaults/update': {
+            const stored = this.vaults.get(message.payload.vault_id as string);
+            if (!stored) return;
+            const { vault_id: _id, ...patch } = message.payload;
+            stored.meta = { ...stored.meta, ...(patch as Partial<VaultMeta>) };
+            reply(stored.meta);
             return;
+          }
+          case 'vaults/backups': {
+            const list = this.backups.get(message.payload.vault_id as string) ?? [];
+            reply({
+              backups: list.map(({ revision, data, created_at }) => ({
+                revision,
+                size: data.byteLength,
+                created_at,
+              })),
+            });
+            return;
+          }
+          case 'vaults/restore_backup': {
+            const vaultId = message.payload.vault_id as string;
+            const stored = this.vaults.get(vaultId)!;
+            if (stored.meta.revision !== message.payload.base_revision) {
+              this.post({
+                type: 'ws_result',
+                req: message.req,
+                ok: false,
+                code: 'revision_conflict',
+              });
+              return;
+            }
+            const backup = this.backups
+              .get(vaultId)
+              ?.find((b) => b.revision === message.payload.revision);
+            if (!backup) {
+              this.post({ type: 'ws_result', req: message.req, ok: false, code: 'not_found' });
+              return;
+            }
+            this.#backup(vaultId);
+            stored.data = backup.data.slice(0);
+            stored.meta = { ...stored.meta, revision: stored.meta.revision + 1 };
+            reply(stored.meta);
+            this.event({
+              event: 'vault_updated',
+              vault_id: vaultId,
+              revision: stored.meta.revision,
+            });
+            return;
+          }
         }
         return;
       }

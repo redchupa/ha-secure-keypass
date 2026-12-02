@@ -35,6 +35,7 @@ from .const import (
     FRAME_URL,
     HEADER_CLIENT,
     HEADER_CLIENT_VERSION,
+    HEADER_CREDENTIALS_CHANGED,
     HEADER_DEVICE_NAME,
     HEADER_LABEL,
     HEADER_REVISION,
@@ -312,6 +313,7 @@ class VaultBlobView(_ApiView):
             sha256=request.headers.get(HEADER_SHA256),
             client=request.headers.get(HEADER_CLIENT),
             device_id=self.device_id(data, request),
+            credentials_changed=request.headers.get(HEADER_CREDENTIALS_CHANGED) == "1",
         )
         return web.json_response(
             record.as_dict(), headers={**NO_STORE, "ETag": f'"{record.revision}"'}

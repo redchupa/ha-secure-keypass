@@ -20,10 +20,14 @@ function addNoncePlaceholders(outDir: string): Plugin {
     closeBundle() {
       const source = resolve(outDir, 'index.html');
       let html = readFileSync(source, 'utf8');
-      if (/<(script|link|img|iframe)\b[^>]*\b(src|href)=/i.test(html)) {
+      // Check the document itself, not the bundled code: Lit templates in the
+      // script contain `<img src=${…}>` for data:/blob: images, which the CSP
+      // (`img-src data: blob:`) limits at run time.
+      const markup = html.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, '<$1></$1>');
+      if (/<(script|link|img|iframe)\b[^>]*\b(src|href)=/i.test(markup)) {
         throw new Error('frame.html must not reference external resources');
       }
-      if (/\son[a-z]+\s*=/i.test(html)) {
+      if (/\son[a-z]+\s*=/i.test(markup)) {
         throw new Error('frame.html must not use inline event handler attributes');
       }
       for (const marker of forbiddenBundleMarkers) {

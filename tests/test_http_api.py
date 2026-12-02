@@ -152,6 +152,44 @@ async def test_upload_with_if_match(hass: HomeAssistant, client: TestClient) -> 
     assert set(events[-1].data) == {"vault_id", "revision", "user_id", "client"}
 
 
+async def test_credentials_change_bumps_the_epoch(client: TestClient) -> None:
+    """An upload that says it carries a new master key bumps credentials_epoch;
+    ordinary uploads do not (M3 master key change, quick unlock in M5)."""
+    record = await create_vault(client)
+    vault_id = record["vault_id"]
+    assert record["credentials_epoch"] == 0
+
+    response = await put_blob(client, vault_id, VAULT_B, 1)
+    assert (await response.json())["credentials_epoch"] == 0
+
+    response = await client.put(
+        f"{API_BASE}/vaults/{vault_id}/blob",
+        data=VAULT_A,
+        headers={
+            "X-HASKP-SHA256": sha256_hex(VAULT_A),
+            "If-Match": '"2"',
+            "X-HASKP-Credentials-Changed": "1",
+        },
+    )
+    assert response.status == 200, await response.text()
+    assert (await response.json())["credentials_epoch"] == 1
+
+    # A refused upload changes nothing.
+    stale = await client.put(
+        f"{API_BASE}/vaults/{vault_id}/blob",
+        data=VAULT_B,
+        headers={
+            "X-HASKP-SHA256": sha256_hex(VAULT_B),
+            "If-Match": '"1"',
+            "X-HASKP-Credentials-Changed": "1",
+        },
+    )
+    assert stale.status == 412
+    listed = await client.get(f"{API_BASE}/vaults")
+    [vault] = (await listed.json())["vaults"]
+    assert vault["credentials_epoch"] == 1
+
+
 async def test_stale_if_match_returns_412(client: TestClient) -> None:
     """A client that missed a revision must pull and merge first."""
     record = await create_vault(client)

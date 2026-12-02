@@ -53,6 +53,8 @@ export class SyncClient {
   /** Entries changed locally since the last sync; decides same-second merge ties. */
   #edited = new Set<string>();
   #editedUnknown = false;
+  /** A new master key that the server does not have yet (see changeCredentials). */
+  #nextCredentials: kdbxweb.KdbxCredentials | undefined;
   db: Kdbx;
   revisionSeen: number;
   /** Device-local clock time of the last successful pull/push; used to spot local edits. */
@@ -112,6 +114,23 @@ export class SyncClient {
 
   get dirty(): boolean {
     return this.#dirty;
+  }
+
+  /**
+   * The local database now uses a new master key. Server revisions written
+   * before the next successful push still use the old key, so pulls keep
+   * opening them with it; the push then uploads everything under the new key.
+   */
+  changeCredentials(credentials: kdbxweb.KdbxCredentials): void {
+    this.db.credentials = credentials;
+    this.#nextCredentials = credentials;
+    // No entry changed: keep same-second merge ties decided per entry.
+    this.markDirty([]);
+  }
+
+  /** True between a master key change and the upload that carries it. */
+  get credentialsPending(): boolean {
+    return this.#nextCredentials !== undefined;
   }
 
   /**
@@ -190,6 +209,10 @@ export class SyncClient {
         this.revisionSeen = result.revision;
         this.lastSyncedAt = Date.now();
         this.lastUploaded = bytes;
+        if (this.#nextCredentials && this.db.credentials === this.#nextCredentials) {
+          this.#credentials = this.#nextCredentials;
+          this.#nextCredentials = undefined;
+        }
         if (version === this.#editVersion) {
           this.#dirty = false;
           this.#edited.clear();

@@ -216,8 +216,15 @@ class VaultManager:
         sha256: str | None,
         client: str | None,
         device_id: str | None = None,
+        credentials_changed: bool = False,
     ) -> VaultRecord:
-        """Replace the vault body if ``if_match`` is the current revision."""
+        """Replace the vault body if ``if_match`` is the current revision.
+
+        ``credentials_changed`` (the client says the new body has a new master
+        key) bumps ``credentials_epoch``; quick-unlock bundles of the old key
+        are void from then on (PLAN.md §4.10). The server cannot check it: it
+        never sees the key.
+        """
         record = self.get_record(user_id, vault_id)
         if record.revision != if_match:
             raise VaultError(
@@ -231,6 +238,8 @@ class VaultManager:
                 raise VaultError(
                     ERR_REVISION_CONFLICT, 412, current_revision=record.revision
                 )
+            if credentials_changed:
+                record.credentials_epoch += 1
             await self._write_new_revision(record, data, header, client, device_id)
         self._notify_updated(record, user_id)
         return record

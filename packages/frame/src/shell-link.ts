@@ -109,17 +109,34 @@ export class ShellLink {
     return { revision: reply.revision, data: reply.data };
   }
 
+  /** A backup's ciphertext (`revision` is the backup's revision). */
+  async requestBackup(
+    vaultId: string,
+    revision: number,
+  ): Promise<{ revision: number; data: ArrayBuffer }> {
+    const reply = await this.#request({ type: 'request_backup', vault_id: vaultId, revision });
+    if (reply.type !== 'blob') throw new ShellError('bad_reply');
+    if (!reply.ok) throw new ShellError(reply.code, reply.status);
+    return { revision: reply.revision, data: reply.data };
+  }
+
   /** Uploads ciphertext. The buffer is transferred: callers must not reuse it. */
   async upload(
     vaultId: string,
     ifMatch: number,
     data: ArrayBuffer,
     lastSyncedAt: number,
+    credentialsChanged = false,
   ): Promise<VaultMeta> {
-    const reply = await this.#request(
-      { type: 'upload', vault_id: vaultId, if_match: ifMatch, last_synced_at: lastSyncedAt, data },
-      [data],
-    );
+    const message = {
+      type: 'upload' as const,
+      vault_id: vaultId,
+      if_match: ifMatch,
+      last_synced_at: lastSyncedAt,
+      data,
+      ...(credentialsChanged ? { credentials_changed: true } : {}),
+    };
+    const reply = await this.#request(message, [data]);
     if (reply.type !== 'upload_result') throw new ShellError('bad_reply');
     if (!reply.ok) {
       throw new ShellError(

@@ -16,11 +16,50 @@ from homeassistant.helpers.storage import Store
 
 from .const import STORAGE_KEY, STORAGE_VERSION
 
+DEFAULT_GENERATOR_PREFS: dict[str, Any] = {
+    "type": "password",
+    "length": 20,
+    "lower": True,
+    "upper": True,
+    "numbers": True,
+    "special": True,
+    "eascii": False,
+    "advanced": False,
+    "braces": False,
+    "punctuation": False,
+    "quotes": False,
+    "dashes": False,
+    "math": False,
+    "logograms": False,
+    "additional": "",
+    "excluded": "",
+    "exclude_look_alike": True,
+    "every_group": True,
+    "word_count": 7,
+    "separator": " ",
+    "word_case": "lower",
+}
+
+# Panel preferences per Home Assistant user (KeePassXC application settings;
+# none of them is a secret).
 DEFAULT_PREFS: dict[str, Any] = {
     "language": "auto",
     "auto_lock_minutes": 15,
     "lock_on_hidden_minutes": 5,
     "clipboard_clear_seconds": 10,
+    "table_columns": ["created", "title", "url", "userName", "password"],
+    "show_preview": True,
+    "hide_usernames": False,
+    "hide_notes": False,
+    "hide_password_preview": True,
+    "hide_totp_preview": False,
+    "copy_on_double_click": False,
+    "confirm_recycle": True,
+    "clear_search_minutes": 0,
+    "expiring_days": 3,
+    "autogenerate_password": True,
+    "autocomplete_usernames": True,
+    "generator": DEFAULT_GENERATOR_PREFS,
 }
 
 
@@ -150,5 +189,9 @@ class IndexStore:
         )
 
     def prefs_for_user(self, user_id: str) -> dict[str, Any]:
-        """Stored preferences merged over the defaults."""
-        return {**DEFAULT_PREFS, **self.prefs.get(user_id, {})}
+        """Stored preferences merged over the defaults (copies, safe to change)."""
+        stored = self.prefs.get(user_id, {})
+        prefs = {**DEFAULT_PREFS, **stored}
+        prefs["table_columns"] = list(prefs["table_columns"])
+        prefs["generator"] = {**DEFAULT_GENERATOR_PREFS, **stored.get("generator", {})}
+        return prefs

@@ -160,7 +160,9 @@ describe('editing', () => {
 
     h.controller.deleteEntry(id);
     await h.controller.flush();
-    expect(h.controller.state.entries).toEqual([]);
+    // Listed only in the recycle bin view now.
+    expect(h.controller.state.entries.filter((e) => !e.inRecycleBin)).toEqual([]);
+    expect(h.controller.state.entries.find((e) => e.id === id)?.inRecycleBin).toBe(true);
     db = await serverDb(h.shell);
     expect(summarizeEntries(db)).toEqual([]);
     // Moved to the recycle bin, so KeePassXC can restore it.

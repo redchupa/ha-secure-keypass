@@ -43,6 +43,18 @@ export interface VaultMeta {
   created_at: string;
   updated_at: string;
   kdbx: KdbxInfo;
+  /** Public colour and icon shown before unlocking (`#rrggbb`, `mdi:name`). */
+  color: string | null;
+  icon: string | null;
+  /** Bumped by the server whenever an upload carries a new master key. */
+  credentials_epoch: number;
+}
+
+/** One file of the server's backup ring (`vaults/backups`). */
+export interface BackupInfo {
+  revision: number;
+  size: number;
+  created_at: string;
 }
 
 /** Ciphertext the shell kept because an upload could not reach the server. */
@@ -60,11 +72,95 @@ export interface ThemeInfo {
   vars: Record<string, string>;
 }
 
+/** Entry table columns (KeePassXC EntryModel), in their default order. */
+export const TABLE_COLUMNS = [
+  'group',
+  'title',
+  'userName',
+  'password',
+  'url',
+  'notes',
+  'tags',
+  'expires',
+  'created',
+  'modified',
+  'accessed',
+  'attachments',
+  'size',
+  'totp',
+  'strength',
+] as const;
+export type TableColumn = (typeof TABLE_COLUMNS)[number];
+
+/** Generator settings the panel remembers (KeePassXC PasswordGenerator_*). */
+export interface GeneratorPrefs {
+  type: 'password' | 'passphrase';
+  length: number;
+  lower: boolean;
+  upper: boolean;
+  numbers: boolean;
+  special: boolean;
+  eascii: boolean;
+  advanced: boolean;
+  braces: boolean;
+  punctuation: boolean;
+  quotes: boolean;
+  dashes: boolean;
+  math: boolean;
+  logograms: boolean;
+  additional: string;
+  excluded: string;
+  exclude_look_alike: boolean;
+  every_group: boolean;
+  word_count: number;
+  separator: string;
+  word_case: 'lower' | 'upper' | 'title' | 'mixed';
+}
+
+export const DEFAULT_GENERATOR_PREFS: Readonly<GeneratorPrefs> = Object.freeze({
+  type: 'password',
+  length: 20,
+  lower: true,
+  upper: true,
+  numbers: true,
+  special: true,
+  eascii: false,
+  advanced: false,
+  braces: false,
+  punctuation: false,
+  quotes: false,
+  dashes: false,
+  math: false,
+  logograms: false,
+  additional: '',
+  excluded: '',
+  exclude_look_alike: true,
+  every_group: true,
+  word_count: 7,
+  separator: ' ',
+  word_case: 'lower',
+});
+
 export interface Prefs {
   language: string;
   auto_lock_minutes: number;
   lock_on_hidden_minutes: number;
   clipboard_clear_seconds: number;
+  table_columns: TableColumn[];
+  show_preview: boolean;
+  hide_usernames: boolean;
+  hide_notes: boolean;
+  hide_password_preview: boolean;
+  hide_totp_preview: boolean;
+  copy_on_double_click: boolean;
+  confirm_recycle: boolean;
+  /** 0 = never clear the search box. */
+  clear_search_minutes: number;
+  /** Show entries expiring within this many days after unlocking; -1 = off. */
+  expiring_days: number;
+  autogenerate_password: boolean;
+  autocomplete_usernames: boolean;
+  generator: GeneratorPrefs;
 }
 
 export const DEFAULT_PREFS: Readonly<Prefs> = Object.freeze({
@@ -72,6 +168,19 @@ export const DEFAULT_PREFS: Readonly<Prefs> = Object.freeze({
   auto_lock_minutes: 15,
   lock_on_hidden_minutes: 5,
   clipboard_clear_seconds: 10,
+  table_columns: ['created', 'title', 'url', 'userName', 'password'] as TableColumn[],
+  show_preview: true,
+  hide_usernames: false,
+  hide_notes: false,
+  hide_password_preview: true,
+  hide_totp_preview: false,
+  copy_on_double_click: false,
+  confirm_recycle: true,
+  clear_search_minutes: 0,
+  expiring_days: 3,
+  autogenerate_password: true,
+  autocomplete_usernames: true,
+  generator: { ...DEFAULT_GENERATOR_PREFS },
 });
 
 /** Theme variables the shell may forward. */
@@ -121,6 +230,8 @@ export interface InitMessage {
 export const FRAME_WS_COMMANDS = [
   'vaults/list',
   'vaults/update',
+  'vaults/backups',
+  'vaults/restore_backup',
   'prefs/get',
   'prefs/set',
   'lock_all',
@@ -139,7 +250,10 @@ export type FrameToShell =
       if_match: number;
       last_synced_at: number;
       data: ArrayBuffer;
+      /** The ciphertext carries a new master key (server bumps credentials_epoch). */
+      credentials_changed?: boolean;
     }
+  | { type: 'request_backup'; req: number; vault_id: string; revision: number }
   | { type: 'create_vault'; req: number; label: string; data: ArrayBuffer }
   | { type: 'ws_call'; req: number; command: FrameWsCommand; payload: Record<string, unknown> }
   | { type: 'open_url'; url: string }
@@ -149,6 +263,7 @@ export type FrameToShell =
 export type FrameToShellType = FrameToShell['type'];
 export const FRAME_TO_SHELL: readonly FrameToShellType[] = [
   'request_blob',
+  'request_backup',
   'upload',
   'create_vault',
   'ws_call',
@@ -215,6 +330,12 @@ const isLabel = (value: unknown): boolean =>
 const isDeviceId = (value: unknown): boolean => typeof value === 'string' && DEVICE_ID.test(value);
 const isDeviceName = (value: unknown): boolean =>
   typeof value === 'string' && value.trim().length > 0 && value.length <= MAX_DEVICE_NAME;
+const isOptionalColor = (value: unknown): boolean =>
+  value === null || value === '' || (typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value));
+const isOptionalIcon = (value: unknown): boolean =>
+  value === null ||
+  value === '' ||
+  (typeof value === 'string' && /^mdi:[a-z0-9-]{1,64}$/.test(value));
 const isLanguage = (value: unknown): boolean =>
   typeof value === 'string' && /^(auto|[a-z]{2,3}(-[a-z0-9]{2,8})*)$/i.test(value);
 
@@ -243,21 +364,94 @@ function matches(value: unknown, required: Shape, optional: Shape = {}): boolean
   return true;
 }
 
-const PREFS_SHAPE: Shape = {
-  language: isLanguage,
-  auto_lock_minutes: (v) => isInt(v) && (v as number) >= 1 && (v as number) <= 240,
-  lock_on_hidden_minutes: (v) =>
-    Number.isSafeInteger(v) && (v as number) >= -1 && (v as number) <= 120,
-  clipboard_clear_seconds: (v) => isInt(v) && (v as number) <= 600,
+const intIn = (min: number, max: number) => (v: unknown) =>
+  Number.isSafeInteger(v) && (v as number) >= min && (v as number) <= max;
+
+const GENERATOR_SHAPE: Shape = {
+  type: (v) => v === 'password' || v === 'passphrase',
+  length: intIn(1, 128),
+  lower: isBool,
+  upper: isBool,
+  numbers: isBool,
+  special: isBool,
+  eascii: isBool,
+  advanced: isBool,
+  braces: isBool,
+  punctuation: isBool,
+  quotes: isBool,
+  dashes: isBool,
+  math: isBool,
+  logograms: isBool,
+  additional: isString(128),
+  excluded: isString(128),
+  exclude_look_alike: isBool,
+  every_group: isBool,
+  word_count: intIn(1, 40),
+  separator: isString(8),
+  word_case: (v) => v === 'lower' || v === 'upper' || v === 'title' || v === 'mixed',
 };
 
+const isColumns = (v: unknown): boolean =>
+  Array.isArray(v) &&
+  v.length >= 1 &&
+  v.length <= TABLE_COLUMNS.length &&
+  new Set(v).size === v.length &&
+  v.every((c) => (TABLE_COLUMNS as readonly unknown[]).includes(c));
+
+/** The preferences of M1 (always present). */
+const PREFS_BASE: Shape = {
+  language: isLanguage,
+  auto_lock_minutes: intIn(1, 240),
+  lock_on_hidden_minutes: intIn(-1, 120),
+  clipboard_clear_seconds: intIn(0, 600),
+};
+
+/** Added in M3; optional so an older server's prefs still load. */
+const PREFS_EXTRA: Shape = {
+  table_columns: isColumns,
+  show_preview: isBool,
+  hide_usernames: isBool,
+  hide_notes: isBool,
+  hide_password_preview: isBool,
+  hide_totp_preview: isBool,
+  copy_on_double_click: isBool,
+  confirm_recycle: isBool,
+  clear_search_minutes: intIn(0, 1440),
+  expiring_days: intIn(-1, 365),
+  autogenerate_password: isBool,
+  autocomplete_usernames: isBool,
+  generator: (v) => matches(v, GENERATOR_SHAPE),
+};
+
+const PREFS_SHAPE: Shape = { ...PREFS_BASE, ...PREFS_EXTRA };
+
 export function isPrefs(value: unknown): value is Prefs {
-  return matches(value, PREFS_SHAPE);
+  return matches(value, PREFS_BASE, PREFS_EXTRA);
+}
+
+/** Valid prefs from the server with defaults for anything missing. */
+export function toPrefs(value: unknown): Prefs | null {
+  if (!isPrefs(value)) return null;
+  const prefs = value as Partial<Prefs>;
+  return {
+    ...DEFAULT_PREFS,
+    ...prefs,
+    table_columns: [...(prefs.table_columns ?? DEFAULT_PREFS.table_columns)],
+    generator: { ...DEFAULT_GENERATOR_PREFS, ...prefs.generator },
+  };
 }
 
 const WS_PAYLOADS: Record<FrameWsCommand, (payload: unknown) => boolean> = {
   'vaults/list': (p) => matches(p, {}),
-  'vaults/update': (p) => matches(p, { vault_id: isVaultId }, { label: isLabel }),
+  'vaults/update': (p) =>
+    matches(
+      p,
+      { vault_id: isVaultId },
+      { label: isLabel, color: isOptionalColor, icon: isOptionalIcon },
+    ),
+  'vaults/backups': (p) => matches(p, { vault_id: isVaultId }),
+  'vaults/restore_backup': (p) =>
+    matches(p, { vault_id: isVaultId, revision: isPositiveInt, base_revision: isPositiveInt }),
   'prefs/get': (p) => matches(p, {}),
   'prefs/set': (p) => matches(p, { prefs: (prefs) => matches(prefs, {}, PREFS_SHAPE) }),
   lock_all: (p) => matches(p, {}),
@@ -269,14 +463,20 @@ const WS_PAYLOADS: Record<FrameWsCommand, (payload: unknown) => boolean> = {
 const FRAME_SHAPES: Record<FrameToShellType, (message: unknown) => boolean> = {
   request_blob: (m) => matches(m, { type: isString(20), req: isInt, vault_id: isVaultId }),
   upload: (m) =>
-    matches(m, {
-      type: isString(20),
-      req: isInt,
-      vault_id: isVaultId,
-      if_match: isPositiveInt,
-      last_synced_at: isTime,
-      data: isBuffer,
-    }),
+    matches(
+      m,
+      {
+        type: isString(20),
+        req: isInt,
+        vault_id: isVaultId,
+        if_match: isPositiveInt,
+        last_synced_at: isTime,
+        data: isBuffer,
+      },
+      { credentials_changed: isBool },
+    ),
+  request_backup: (m) =>
+    matches(m, { type: isString(20), req: isInt, vault_id: isVaultId, revision: isPositiveInt }),
   create_vault: (m) =>
     matches(m, { type: isString(20), req: isInt, label: isLabel, data: isBuffer }),
   ws_call: (m) =>
@@ -327,7 +527,34 @@ export function isVaultMeta(value: unknown): value is VaultMeta {
 export function toVaultMeta(value: unknown): VaultMeta | null {
   if (!isVaultMeta(value)) return null;
   const { vault_id, label, revision, size, created_at, updated_at, kdbx } = value;
-  return { vault_id, label, revision, size, created_at, updated_at, kdbx };
+  const raw = value as unknown as Record<string, unknown>;
+  return {
+    vault_id,
+    label,
+    revision,
+    size,
+    created_at,
+    updated_at,
+    kdbx,
+    color: isOptionalColor(raw.color) && raw.color ? (raw.color as string) : null,
+    icon: isOptionalIcon(raw.icon) && raw.icon ? (raw.icon as string) : null,
+    credentials_epoch: isInt(raw.credentials_epoch) ? (raw.credentials_epoch as number) : 0,
+  };
+}
+
+/** Keeps well-formed backup entries from `vaults/backups`. */
+export function toBackupInfo(value: unknown): BackupInfo | null {
+  if (!isObject(value)) return null;
+  const { revision, size, created_at } = value;
+  if (
+    !isPositiveInt(revision) ||
+    !isInt(size) ||
+    typeof created_at !== 'string' ||
+    created_at.length > 40
+  ) {
+    return null;
+  }
+  return { revision: revision as number, size: size as number, created_at };
 }
 
 /** A connected browser as listed by `devices/list` (no tokens). */

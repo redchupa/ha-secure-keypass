@@ -20,6 +20,7 @@ import voluptuous as vol
 
 from custom_components.ha_secure_keypass import http_views
 from custom_components.ha_secure_keypass.const import API_BASE, DOMAIN
+from custom_components.ha_secure_keypass.websocket_api import PREFS_SCHEMA
 
 from .conftest import fixture_bytes, sha256_hex
 
@@ -44,10 +45,52 @@ ALLOWED_WS_FIELDS = {
     # M2 device registry: ids and display names only.
     "device_id",
     "name",
+    # M3 panel preferences: view options and generator settings, no values
+    # from the vault (KeePassXC application settings).
+    "table_columns",
+    "show_preview",
+    "hide_usernames",
+    "hide_notes",
+    "hide_password_preview",
+    "hide_totp_preview",
+    "copy_on_double_click",
+    "confirm_recycle",
+    "clear_search_minutes",
+    "expiring_days",
+    "autogenerate_password",
+    "autocomplete_usernames",
+    "generator",
+    "length",
+    "lower",
+    "upper",
+    "numbers",
+    "special",
+    "eascii",
+    "advanced",
+    "braces",
+    "punctuation",
+    "quotes",
+    "dashes",
+    "math",
+    "logograms",
+    "additional",
+    "excluded",
+    "exclude_look_alike",
+    "every_group",
+    "word_count",
+    "separator",
+    "word_case",
 }
 SECRET_LOOKING = re.compile(
     r"pass|secret|key|plain|master|token|seed|salt|otp|cred|hash", re.IGNORECASE
 )
+# Names that look secret but are on/off display preferences; the schema must
+# accept nothing but a boolean for them (checked below).
+BOOLEAN_FLAGS_WITH_SECRET_WORDS = {
+    "hide_password_preview",
+    "hide_totp_preview",
+    "autogenerate_password",
+}
 # Request headers the HTTP API reads (besides standard HTTP ones).
 ALLOWED_CUSTOM_HEADERS = {
     "X-HASKP-Label",
@@ -56,6 +99,9 @@ ALLOWED_CUSTOM_HEADERS = {
     "X-HASKP-Revision",
     "X-HASKP-Device-Name",
     "X-HASKP-Client-Version",
+    # M3: "1" when the upload carries a new master key (bumps credentials_epoch).
+    # A flag only; the key never reaches the server.
+    "X-HASKP-Credentials-Changed",
 }
 
 
@@ -89,8 +135,17 @@ async def test_ws_schemas_have_no_secret_fields(
     for name, (_handler, schema) in commands.items():
         keys = _schema_keys(schema) if schema else set()
         assert keys <= ALLOWED_WS_FIELDS, (name, keys - ALLOWED_WS_FIELDS)
-        for key in keys - {"type", "id"}:
+        for key in keys - {"type", "id"} - BOOLEAN_FLAGS_WITH_SECRET_WORDS:
             assert not SECRET_LOOKING.search(key), (name, key)
+
+
+def test_secret_looking_preference_names_are_booleans() -> None:
+    """The exempted preference names accept booleans only, never text."""
+    for key in BOOLEAN_FLAGS_WITH_SECRET_WORDS:
+        assert PREFS_SCHEMA({key: True}) == {key: True}
+        for value in ("hunter2", 1, None, ["x"]):
+            with pytest.raises(vol.Invalid):
+                PREFS_SCHEMA({key: value})
 
 
 def test_http_api_reads_only_known_custom_headers() -> None:

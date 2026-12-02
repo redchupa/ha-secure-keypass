@@ -1,5 +1,7 @@
 /**
- * Frame state machine: create, unlock, edit, sync and lock a vault.
+ * Frame state machine: create, unlock, edit, sync and lock a vault, plus the
+ * M3 data management (groups, recycle bin, full entry editing, history,
+ * clone, move, search, vault settings, master key, backups, import, export).
  *
  * No DOM here, so it runs under Vitest with a fake shell port. Plaintext only
  * lives in the open kdbxweb database and in values returned to the frame UI;
@@ -7,9 +9,11 @@
  */
 import {
   DEFAULT_PREFS,
-  isPrefs,
+  toBackupInfo,
   toDeviceInfo,
+  toPrefs,
   toVaultMeta,
+  type BackupInfo,
   type DeviceInfo,
   type InitMessage,
   type PendingStash,
@@ -17,33 +21,56 @@ import {
   type ServerEvent,
   type VaultMeta,
 } from '@haskp/core/frame-protocol';
+import { passwordEntropy, qualityOf, type Quality } from '@haskp/core/generator/password';
+import {
+  copyIntoVault,
+  exportCsv,
+  exportHtml,
+  exportXml,
+  importKdbx,
+  type HtmlLabels,
+  type ImportSummary,
+} from '@haskp/core/io';
+import { resolvePlaceholders } from '@haskp/core/placeholders';
+import { searchEntryIds } from '@haskp/core/search';
 import { MIN_MASTER_SCORE, passwordStrength } from '@haskp/core/strength';
 import { SyncClient, SyncConflictError } from '@haskp/core/sync';
+import { generateTotp, readTotp, type TotpSettings } from '@haskp/core/totp';
+import * as vault from '@haskp/core/vault';
 import {
   benchmarkKdf,
-  createEntry,
-  createVault,
-  deleteEntry,
-  entryField,
   ErrorCodes,
   isHttpUrl,
   isKdbxError,
   makeCredentials,
   saveVault,
   summarizeEntries,
-  updateEntry,
+  type AttachmentChanges,
+  type CloneOptions,
+  type EntryData,
+  type EntryEdit,
   type EntryFields,
   type EntrySummary,
+  type GeneralSettings,
+  type GroupFields,
+  type GroupNode,
+  type HistoryItem,
+  type Kdbx,
   type KdfSettings,
+  type SecurityInfo,
+  type SecuritySettings,
 } from '@haskp/core/vault';
+import type { KdbxCredentials } from 'kdbxweb';
 import type { ClipboardService } from './clipboard';
 import { ShellError, type ShellLink } from './shell-link';
 import { PortTransport } from './transport';
 
 export type Screen = 'create' | 'unlock' | 'unlocked';
-export type Busy = null | 'measuring' | 'encrypting' | 'uploading' | 'unlocking';
+export type Busy =
+  null | 'measuring' | 'encrypting' | 'uploading' | 'unlocking' | 'saving_settings' | 'restoring';
 export type SyncStatus = 'saved' | 'saving' | 'offline' | 'stashed';
 export type LockReason = 'manual' | 'idle' | 'hidden' | 'remote' | 'deleted';
+export type ExportFormat = 'kdbx' | 'csv' | 'xml' | 'html';
 
 export interface Notice {
   key: string;
@@ -63,7 +90,18 @@ export interface FrameState {
   busy: Busy;
   /** i18n key of the current form error. */
   error: string | null;
+  /** Every entry, recycle bin included (flagged); views filter. */
   entries: EntrySummary[];
+  groups: GroupNode | null;
+  tags: string[];
+  savedSearches: Record<string, string>;
+  /** Custom icon id → data URL (PNG). */
+  iconUrls: Record<string, string>;
+  commonUserNames: string[];
+  /** KDBX version of the open vault, e.g. 4.0 (3.1 gets an upgrade notice). */
+  vaultVersion: { major: number; minor: number } | null;
+  /** Entries that expired or expire soon, counted when the vault was unlocked. */
+  expiringCount: number;
   sync: SyncStatus;
   notices: Notice[];
   rolledBack: { server: number; seen: number } | null;
@@ -75,6 +113,9 @@ export interface FrameState {
   /** Connected browsers (null until loaded). */
   devices: DeviceInfo[] | null;
   devicesError: boolean;
+  /** Backup ring of the open vault (null until loaded). */
+  backups: BackupInfo[] | null;
+  backupsError: boolean;
 }
 
 export interface ControllerDeps {
@@ -82,14 +123,15 @@ export interface ControllerDeps {
   clipboard: ClipboardService;
   init: InitMessage;
   kdf?: () => Promise<KdfSettings>;
-  download?: (name: string, data: ArrayBuffer) => void;
+  download?: (name: string, data: ArrayBuffer, type?: string) => void;
   now?: () => number;
 }
 
 interface Session {
   vaultId: string;
   client: SyncClient;
-  password: string;
+  transport: PortTransport;
+  credentials: KdbxCredentials;
 }
 
 const ERROR_KEYS: Record<string, string> = {
@@ -99,6 +141,7 @@ const ERROR_KEYS: Record<string, string> = {
   invalid_kdbx: 'errors.invalid_kdbx',
   not_found: 'errors.not_found',
   forbidden: 'errors.forbidden',
+  revision_conflict: 'errors.revision_conflict',
   offline: 'errors.network',
   network: 'errors.network',
   timeout: 'errors.network',
@@ -120,14 +163,38 @@ export function strengthOf(password: string, label = ''): { score: number; accep
   return { score, acceptable: score >= MIN_MASTER_SCORE };
 }
 
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(binary);
+}
+
+function toBuffer(bytes: Uint8Array): ArrayBuffer {
+  return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+}
+
+/** Constant-time comparison of two composite key hashes. */
+function sameBytes(a: ArrayBuffer, b: ArrayBuffer): boolean {
+  const x = new Uint8Array(a);
+  const y = new Uint8Array(b);
+  if (x.length !== y.length) return false;
+  let diff = 0;
+  for (let i = 0; i < x.length; i++) diff |= x[i]! ^ y[i]!;
+  return diff === 0;
+}
+
 export class FrameController {
   readonly #link: ShellLink;
   readonly #clipboard: ClipboardService;
   readonly #kdf: () => Promise<KdfSettings>;
-  readonly #download: (name: string, data: ArrayBuffer) => void;
+  readonly #download: (name: string, data: ArrayBuffer, type?: string) => void;
   readonly #now: () => number;
   readonly #listeners = new Set<() => void>();
   readonly #toastListeners = new Set<(toast: Toast) => void>();
+  readonly #iconCache = new Map<string, string>();
+  readonly #qualityCache = new Map<string, Quality>();
   #state: FrameState;
   #session: Session | null = null;
   #queue: Promise<unknown> = Promise.resolve();
@@ -154,16 +221,25 @@ export class FrameController {
       busy: null,
       error: null,
       entries: [],
+      groups: null,
+      tags: [],
+      savedSearches: {},
+      iconUrls: {},
+      commonUserNames: [],
+      vaultVersion: null,
+      expiringCount: 0,
       sync: 'saved',
       notices: [],
       rolledBack: null,
       unsavedPrompt: false,
-      prefs: { ...DEFAULT_PREFS },
+      prefs: { ...DEFAULT_PREFS, generator: { ...DEFAULT_PREFS.generator } },
       pending: [...deps.init.pending],
       unreadablePending: [],
       haLanguage: deps.init.language,
       devices: null,
       devicesError: false,
+      backups: null,
+      backupsError: false,
     };
   }
 
@@ -204,6 +280,10 @@ export class FrameController {
     this.#toastListeners.forEach((listener) => listener(toast));
   }
 
+  toast(key: string, params?: Record<string, string | number>): void {
+    this.#toast(key, params);
+  }
+
   #notice(notice: Notice): void {
     const others = this.#state.notices.filter((existing) => existing.key !== notice.key);
     this.#set({ notices: [...others, notice] });
@@ -227,7 +307,8 @@ export class FrameController {
     });
     try {
       const result = (await this.#link.ws('prefs/get')) as { prefs?: unknown };
-      if (isPrefs(result.prefs)) this.#set({ prefs: result.prefs });
+      const prefs = toPrefs(result.prefs);
+      if (prefs) this.#set({ prefs });
     } catch {
       // Defaults are fine; preferences are a convenience.
     }
@@ -262,6 +343,7 @@ export class FrameController {
     password: string,
     confirm: string,
     understood: boolean,
+    keyFile?: ArrayBuffer,
   ): Promise<boolean> {
     const cleanLabel = label.replace(/\s+/g, ' ').trim();
     const error = !cleanLabel
@@ -281,14 +363,19 @@ export class FrameController {
       this.#set({ busy: 'measuring', error: null });
       const kdf = await this.#kdf();
       this.#set({ busy: 'encrypting' });
-      const db = createVault({ name: cleanLabel, password, kdf });
+      const db = vault.createVault({
+        name: cleanLabel,
+        password,
+        kdf,
+        ...(keyFile ? { keyFile } : {}),
+      });
       const bytes = await saveVault(db);
       this.#set({ busy: 'uploading' });
       const meta = await this.#link.createVault(cleanLabel, bytes);
-      const credentials = makeCredentials(password);
+      const credentials = makeCredentials(password, keyFile);
       const transport = this.#transport(meta.vault_id);
       const client = SyncClient.adopt(transport, credentials, db, meta.revision);
-      this.#session = { vaultId: meta.vault_id, client, password };
+      this.#session = { vaultId: meta.vault_id, client, transport, credentials };
       this.#rescuedSeen = 0;
       this.#set({
         vaults: [...this.#state.vaults, meta],
@@ -296,8 +383,8 @@ export class FrameController {
         screen: 'unlocked',
         busy: null,
         sync: 'saved',
-        entries: summarizeEntries(db),
       });
+      this.#refresh();
       this.touch();
       return true;
     } catch (caught) {
@@ -308,13 +395,14 @@ export class FrameController {
 
   // ------------------------------------------------------------ unlock
 
-  async unlock(vaultId: string, password: string): Promise<boolean> {
+  async unlock(vaultId: string, password: string, keyFile?: ArrayBuffer): Promise<boolean> {
     if (!this.#state.vaults.some((vault) => vault.vault_id === vaultId)) return false;
     this.#set({ busy: 'unlocking', error: null, selectedVaultId: vaultId });
-    const credentials = makeCredentials(password);
+    const credentials = makeCredentials(password, keyFile);
+    const transport = this.#transport(vaultId);
     let client: SyncClient;
     try {
-      client = await SyncClient.open(this.#transport(vaultId), credentials);
+      client = await SyncClient.open(transport, credentials);
     } catch (caught) {
       const error = isKdbxError(caught, ErrorCodes.InvalidKey)
         ? 'unlock.wrong_password'
@@ -324,38 +412,53 @@ export class FrameController {
       this.#set({ busy: null, error });
       return false;
     }
-    this.#session = { vaultId, client, password };
+    this.#session = { vaultId, client, transport, credentials };
     this.#rescuedSeen = 0;
     this.#set({
       screen: 'unlocked',
       busy: null,
       sync: 'saved',
-      entries: summarizeEntries(client.db),
+      backups: null,
       notices: this.#state.notices.filter((n) => n.key !== 'sync.credentials_changed'),
     });
+    this.#refresh();
+    this.#countExpiring();
     this.touch();
-    await this.#mergePending(vaultId, password);
+    await this.#mergePending(vaultId, credentials);
     return true;
   }
 
+  /** KeePassXC shows expired and soon-expiring entries after unlocking. */
+  #countExpiring(): void {
+    const days = this.#state.prefs.expiring_days;
+    if (days < 0) {
+      this.#set({ expiringCount: 0 });
+      return;
+    }
+    const limit = this.#now() + days * 86_400_000;
+    const count = this.#state.entries.filter(
+      (entry) => !entry.inRecycleBin && entry.expires && (entry.expiryTime ?? Infinity) < limit,
+    ).length;
+    this.#set({ expiringCount: count });
+  }
+
+  dismissExpiring(): void {
+    this.#set({ expiringCount: 0 });
+  }
+
   /** Merges ciphertext kept from an earlier session that could not be uploaded. */
-  async #mergePending(vaultId: string, password: string): Promise<void> {
+  async #mergePending(vaultId: string, credentials: KdbxCredentials): Promise<void> {
     const stash = this.#state.pending.find((item) => item.vault_id === vaultId);
     const session = this.#session;
     if (!stash || !session) return;
     let restored: SyncClient;
     try {
-      restored = await SyncClient.restore(
-        this.#transport(vaultId),
-        makeCredentials(password),
-        stash.data.slice(0),
-        {
-          revisionSeen: stash.base_revision,
-          dirty: true,
-          lastSyncedAt: stash.last_synced_at,
-          editState: {},
-        },
-      );
+      restored = await SyncClient.restore(session.transport, credentials, stash.data.slice(0), {
+        revisionSeen: stash.base_revision,
+        dirty: true,
+        lastSyncedAt: stash.last_synced_at,
+        editState: {},
+      });
     } catch (caught) {
       if (isKdbxError(caught)) {
         this.#set({ unreadablePending: [...new Set([...this.#state.unreadablePending, vaultId])] });
@@ -370,7 +473,7 @@ export class FrameController {
         // Offline: keep the restored state dirty; push retries later.
       }
     });
-    this.#refreshEntries();
+    this.#refresh();
     this.#set({ pending: this.#state.pending.filter((item) => item !== stash) });
     this.#schedulePush(0);
   }
@@ -390,26 +493,56 @@ export class FrameController {
     this.#link.clearStash(vaultId);
   }
 
-  // ------------------------------------------------------------ entries
+  // ------------------------------------------------------------ derived state
 
   #requireSession(): Session {
     if (!this.#session) throw new Error('vault is locked');
     return this.#session;
   }
 
-  #refreshEntries(): void {
-    const session = this.#session;
-    if (session) this.#set({ entries: summarizeEntries(session.client.db) });
+  get #db(): Kdbx {
+    return this.#requireSession().client.db;
   }
 
-  /** After a local change to entry `id` (named so merges know what changed here). */
-  #changed(id: string): void {
+  #iconUrls(db: Kdbx): Record<string, string> {
+    const urls: Record<string, string> = {};
+    for (const [id, icon] of db.meta.customIcons) {
+      let url = this.#iconCache.get(id);
+      if (!url) {
+        url = `data:image/png;base64,${bytesToBase64(new Uint8Array(icon.data))}`;
+        this.#iconCache.set(id, url);
+      }
+      urls[id] = url;
+    }
+    return urls;
+  }
+
+  /** Recomputes everything the views show from the open database. */
+  #refresh(): void {
+    const session = this.#session;
+    if (!session) return;
+    const db = session.client.db;
+    this.#set({
+      entries: summarizeEntries(db, { includeRecycleBin: true, now: this.#now() }),
+      groups: vault.groupTree(db),
+      tags: vault.allTags(db),
+      savedSearches: vault.savedSearches(db),
+      iconUrls: this.#iconUrls(db),
+      commonUserNames: vault.commonUserNames(db),
+      vaultVersion: { major: db.versionMajor, minor: db.versionMinor },
+    });
+  }
+
+  /** After a local change (entry ids name what changed here, for merges). */
+  #changed(ids: Iterable<string> = []): void {
     const session = this.#requireSession();
-    session.client.markDirty([id]);
-    this.#refreshEntries();
+    session.client.markDirty(ids);
+    this.#refresh();
     this.#schedulePush(PUSH_DEBOUNCE_MS);
     this.touch();
   }
+
+  // ------------------------------------------------------------ entries (M1 API)
 
   validateEntry(fields: Partial<EntryFields>): string | null {
     return (fields.title ?? '').trim() || (fields.url ?? '').trim()
@@ -418,40 +551,71 @@ export class FrameController {
   }
 
   addEntry(fields: EntryFields): string | null {
-    const session = this.#requireSession();
     if (this.validateEntry(fields)) return null;
-    const id = createEntry(session.client.db, fields);
-    this.#changed(id);
+    const id = vault.createEntry(this.#db, fields);
+    this.#changed([id]);
     return id;
   }
 
   updateEntry(id: string, fields: Partial<EntryFields>): boolean {
-    const session = this.#requireSession();
-    if (!updateEntry(session.client.db, id, fields)) return false;
-    this.#changed(id);
+    if (!vault.updateEntry(this.#db, id, fields)) return false;
+    this.#changed([id]);
     return true;
   }
 
+  /** Recycle bin first; permanent from inside the bin or when it is off. */
   deleteEntry(id: string): boolean {
-    const session = this.#requireSession();
-    if (!deleteEntry(session.client.db, id)) return false;
-    this.#changed(id);
-    return true;
+    const { recycled, deleted } = this.deleteEntries([id]);
+    return recycled + deleted > 0;
+  }
+
+  deleteEntries(ids: string[]): { recycled: number; deleted: number } {
+    const result = vault.deleteEntries(this.#db, ids);
+    if (result.recycled + result.deleted > 0) this.#changed(ids);
+    return result;
+  }
+
+  deletesPermanently(id: string): boolean {
+    return vault.deletesPermanently(this.#db, id);
   }
 
   /** Plaintext for the frame UI only (reveal button, edit dialog). */
   readField(id: string, field: 'UserName' | 'Password' | 'URL'): string {
     this.touch();
-    return entryField(this.#requireSession().client.db, id, field);
+    return vault.entryField(this.#db, id, field);
   }
 
   readNotes(id: string): string {
     return this.#state.entries.find((entry) => entry.id === id)?.notes ?? '';
   }
 
-  async copyField(id: string, field: 'UserName' | 'Password'): Promise<boolean> {
-    const value = this.readField(id, field);
-    const seconds = field === 'Password' ? this.#state.prefs.clipboard_clear_seconds : 0;
+  /** A field with placeholders and references resolved (what gets copied or opened). */
+  resolvedField(id: string, field: string): string {
+    const entry = vault.findAnyEntry(this.#db, id);
+    if (!entry) return '';
+    return resolvePlaceholders(this.#db, entry, vault.fieldValue(entry, field));
+  }
+
+  async copyField(id: string, field: 'UserName' | 'Password' | 'URL'): Promise<boolean> {
+    this.touch();
+    return this.copyText(this.resolvedField(id, field), field === 'Password');
+  }
+
+  /** Copies a custom attribute (protected ones clear like passwords). */
+  async copyAttribute(id: string, name: string): Promise<boolean> {
+    const entry = vault.findAnyEntry(this.#db, id);
+    if (!entry || !entry.fields.has(name)) return false;
+    const protectedValue = entry.fields.get(name);
+    const sensitive = typeof protectedValue !== 'string';
+    return this.copyText(
+      resolvePlaceholders(this.#db, entry, vault.fieldValue(entry, name)),
+      sensitive,
+    );
+  }
+
+  /** Copies text the user picked inside the frame; secrets are cleared later. */
+  async copyText(value: string, sensitive: boolean): Promise<boolean> {
+    const seconds = sensitive ? this.#state.prefs.clipboard_clear_seconds : 0;
     const ok = await this.#clipboard.copy(value, seconds);
     if (!ok) this.#toast('clipboard.failed');
     else if (seconds > 0) this.#toast('clipboard.copied', { seconds });
@@ -461,10 +625,453 @@ export class FrameController {
 
   /** Opens the entry's address in a new tab; only after a user click. */
   openUrl(id: string): boolean {
-    const url = this.readField(id, 'URL');
+    const url = this.resolvedField(id, 'URL');
     if (!isHttpUrl(url)) return false;
     this.#link.openUrl(url);
     return true;
+  }
+
+  // ------------------------------------------------------------ entries (M3)
+
+  readEntry(id: string): EntryData | null {
+    this.touch();
+    return vault.readEntry(this.#db, id);
+  }
+
+  validateEdit(edit: Partial<EntryEdit>): string | null {
+    if (!(edit.title ?? '').trim() && !(edit.url ?? '').trim()) return 'entry.need_title_or_url';
+    const error = vault.validateEdit(edit);
+    return error ? `entry.${error}` : null;
+  }
+
+  /** Creates (id null) or saves an entry with every editor field and attachment change. */
+  async saveFullEntry(
+    id: string | null,
+    groupId: string | null,
+    edit: EntryEdit,
+    attachments?: AttachmentChanges,
+  ): Promise<string | null> {
+    if (this.validateEdit(edit)) return null;
+    const db = this.#db;
+    const target = id ?? (await vault.createFullEntry(db, groupId, edit, attachments));
+    if (id && !(await vault.saveEntry(db, id, edit, attachments))) return null;
+    this.#changed([target]);
+    return target;
+  }
+
+  attachment(id: string, name: string): Uint8Array | null {
+    return vault.attachmentData(this.#db, id, name);
+  }
+
+  saveAttachment(id: string, name: string, data?: Uint8Array): void {
+    const bytes = data ?? this.attachment(id, name);
+    if (bytes) this.#download(name, toBuffer(bytes));
+  }
+
+  /** Saves bytes made inside the frame (a new key file) as a download. */
+  saveFile(name: string, data: Uint8Array): void {
+    this.#download(name, toBuffer(data));
+  }
+
+  history(id: string): HistoryItem[] {
+    return vault.entryHistory(this.#db, id);
+  }
+
+  historyItem(id: string, index: number): EntryData | null {
+    return vault.readHistoryItem(this.#db, id, index);
+  }
+
+  restoreHistory(id: string, index: number): boolean {
+    if (!vault.restoreHistoryItem(this.#db, id, index)) return false;
+    this.#changed([id]);
+    return true;
+  }
+
+  deleteHistory(id: string, index: number): boolean {
+    if (!vault.deleteHistoryItem(this.#db, id, index)) return false;
+    this.#changed([id]);
+    return true;
+  }
+
+  clearHistory(id: string): boolean {
+    if (!vault.clearHistory(this.#db, id)) return false;
+    this.#changed([id]);
+    return true;
+  }
+
+  cloneEntry(id: string, options: CloneOptions): string | null {
+    const copy = vault.cloneEntry(this.#db, id, options);
+    if (copy) this.#changed([copy]);
+    return copy;
+  }
+
+  moveEntries(ids: string[], groupId: string): number {
+    const moved = vault.moveEntries(this.#db, ids, groupId);
+    if (moved > 0) this.#changed(ids);
+    return moved;
+  }
+
+  restoreFromRecycleBin(id: string): boolean {
+    if (!vault.restoreFromRecycleBin(this.#db, id)) return false;
+    this.#changed([id]);
+    return true;
+  }
+
+  emptyRecycleBin(): number {
+    const ids = this.#state.entries.filter((e) => e.inRecycleBin).map((e) => e.id);
+    const count = vault.emptyRecycleBin(this.#db);
+    if (count > 0) this.#changed(ids);
+    return count;
+  }
+
+  renameTag(from: string, to: string): number {
+    if (!to.trim() || from === to) return 0;
+    const ids = this.#state.entries.filter((e) => e.tags.includes(from)).map((e) => e.id);
+    const count = vault.renameTag(this.#db, from, to);
+    if (count > 0) this.#changed(ids);
+    return count;
+  }
+
+  /** KeePassXC password quality of an entry (cached per modification). */
+  passwordQuality(id: string): Quality | null {
+    const summary = this.#state.entries.find((entry) => entry.id === id);
+    if (!summary || !summary.hasPassword) return null;
+    const key = `${id}:${summary.modified}`;
+    let quality = this.#qualityCache.get(key);
+    if (!quality) {
+      quality = qualityOf(passwordEntropy(this.resolvedField(id, 'Password')));
+      this.#qualityCache.set(key, quality);
+    }
+    return quality;
+  }
+
+  // ------------------------------------------------------------ TOTP
+
+  totpSettings(id: string): TotpSettings | null {
+    const entry = vault.findAnyEntry(this.#db, id);
+    if (!entry) return null;
+    return readTotp((name) => (entry.fields.has(name) ? vault.fieldValue(entry, name) : undefined));
+  }
+
+  async totpCode(id: string): Promise<string | null> {
+    const settings = this.totpSettings(id);
+    if (!settings) return null;
+    try {
+      return await generateTotp(settings, Math.floor(this.#now() / 1000));
+    } catch {
+      return null;
+    }
+  }
+
+  async copyTotp(id: string): Promise<boolean> {
+    const code = await this.totpCode(id);
+    return code ? this.copyText(code, true) : false;
+  }
+
+  // ------------------------------------------------------------ groups
+
+  createGroup(parentId: string | null, fields: Partial<GroupFields>): string | null {
+    if (!fields.name?.trim()) return null;
+    const id = vault.createGroup(this.#db, parentId, { ...fields, name: fields.name.trim() });
+    this.#changed();
+    return id;
+  }
+
+  updateGroup(id: string, fields: Partial<GroupFields>): boolean {
+    if (fields.name !== undefined && !fields.name.trim()) return false;
+    if (!vault.updateGroup(this.#db, id, fields)) return false;
+    this.#changed();
+    return true;
+  }
+
+  moveGroup(id: string, targetId: string): boolean {
+    const ids = this.#entriesBelow(id);
+    if (!vault.moveGroup(this.#db, id, targetId)) return false;
+    this.#changed(ids);
+    return true;
+  }
+
+  canMoveGroup(id: string, targetId: string): boolean {
+    return vault.canMoveGroup(this.#db, id, targetId);
+  }
+
+  deleteGroup(id: string): boolean {
+    const ids = this.#entriesBelow(id);
+    if (!vault.deleteGroup(this.#db, id)) return false;
+    this.#changed(ids);
+    return true;
+  }
+
+  #entriesBelow(groupId: string): string[] {
+    const group = vault.findGroup(this.#db, groupId);
+    return group ? [...group.allEntries()].map((entry) => entry.uuid.id) : [];
+  }
+
+  // ------------------------------------------------------------ search
+
+  /** Entry ids matching a KeePassXC search (null query = everything). */
+  search(
+    query: string,
+    options: { caseSensitive?: boolean; groupId?: string | null; forceSearch?: boolean } = {},
+  ): Set<string> {
+    return searchEntryIds(this.#db, query, { ...options, now: this.#now() });
+  }
+
+  saveSearch(name: string, query: string): boolean {
+    if (!name.trim()) return false;
+    vault.saveSearch(this.#db, name, query);
+    this.#changed();
+    return true;
+  }
+
+  deleteSavedSearch(name: string): boolean {
+    if (!vault.deleteSavedSearch(this.#db, name)) return false;
+    this.#changed();
+    return true;
+  }
+
+  addCustomIcon(png: Uint8Array): string {
+    const id = vault.addCustomIcon(this.#db, png);
+    this.#refresh();
+    return id;
+  }
+
+  // ------------------------------------------------------------ vault settings
+
+  generalSettings(): GeneralSettings {
+    return vault.readGeneralSettings(this.#db);
+  }
+
+  applyGeneralSettings(settings: Partial<GeneralSettings>): void {
+    vault.applyGeneralSettings(this.#db, settings);
+    this.#changed();
+    this.#toast('settings.saved');
+  }
+
+  securitySettings(): SecurityInfo {
+    return vault.readSecurity(this.#db);
+  }
+
+  /** Suggests Argon2 settings that take about a second on this device. */
+  async benchmark(): Promise<KdfSettings> {
+    return this.#kdf();
+  }
+
+  applySecurity(settings: SecuritySettings): string | null {
+    const error = vault.validateSecurity(settings);
+    if (error) return `vault_settings.${error}`;
+    vault.applySecurity(this.#db, settings);
+    this.#changed();
+    this.#toast('settings.saved');
+    return null;
+  }
+
+  upgradeFormat(settings: SecuritySettings): string | null {
+    const error = vault.validateSecurity(settings);
+    if (error) return `vault_settings.${error}`;
+    vault.upgradeFormat(this.#db, settings);
+    this.#changed();
+    this.#toast('vault_settings.upgraded');
+    return null;
+  }
+
+  /**
+   * New master key. The current key must be given again (an unlocked screen
+   * left alone must not be enough to take the vault over). The next upload
+   * tells the server, which bumps `credentials_epoch`.
+   */
+  async changeMasterKey(
+    current: { password: string; keyFile?: ArrayBuffer },
+    next: { password: string; confirm: string; keyFile?: ArrayBuffer | null },
+  ): Promise<string | null> {
+    const session = this.#requireSession();
+    const check = makeCredentials(current.password, current.keyFile);
+    const [given, actual] = await Promise.all([
+      check.getHash(),
+      session.client.db.credentials.getHash(),
+    ]);
+    if (!sameBytes(given, actual)) return 'master_key.wrong_current';
+    if (next.password !== next.confirm) return 'create.mismatch';
+    if (!strengthOf(next.password, this.#labelOf(session.vaultId)).acceptable) {
+      return 'create.too_weak';
+    }
+    this.#set({ busy: 'saving_settings' });
+    try {
+      const credentials = await vault.changeMasterKey(
+        session.client.db,
+        next.password,
+        next.keyFile ?? undefined,
+      );
+      session.client.changeCredentials(credentials);
+      session.transport.credentialsChanged = true;
+      session.credentials = credentials;
+      this.#refresh();
+      await this.flush();
+    } finally {
+      this.#set({ busy: null });
+    }
+    this.#toast('master_key.changed');
+    return null;
+  }
+
+  /** The vault's public label, colour and icon on the server. */
+  async updateVaultMeta(patch: {
+    label?: string;
+    color?: string | null;
+    icon?: string | null;
+  }): Promise<boolean> {
+    const session = this.#requireSession();
+    try {
+      const result = await this.#link.ws('vaults/update', { vault_id: session.vaultId, ...patch });
+      const meta = toVaultMeta(result);
+      if (meta) {
+        this.#set({
+          vaults: this.#state.vaults.map((v) => (v.vault_id === meta.vault_id ? meta : v)),
+        });
+      }
+      this.#toast('settings.saved');
+      return true;
+    } catch (caught) {
+      this.#notice({ key: errorKey(caught), tone: 'error' });
+      return false;
+    }
+  }
+
+  // ------------------------------------------------------------ backups
+
+  async loadBackups(): Promise<void> {
+    const session = this.#requireSession();
+    try {
+      const result = (await this.#link.ws('vaults/backups', { vault_id: session.vaultId })) as {
+        backups?: unknown;
+      };
+      const backups = Array.isArray(result.backups)
+        ? result.backups.map(toBackupInfo).filter((b): b is BackupInfo => b !== null)
+        : [];
+      backups.sort((a, b) => b.revision - a.revision);
+      this.#set({ backups, backupsError: false });
+    } catch {
+      this.#set({ backupsError: true });
+    }
+  }
+
+  /** Saves one backup as an encrypted .kdbx file. */
+  async downloadBackup(revision: number): Promise<boolean> {
+    const session = this.#requireSession();
+    try {
+      const { data } = await this.#link.requestBackup(session.vaultId, revision);
+      this.#download(`${this.#labelOf(session.vaultId)} (revision ${revision}).kdbx`, data);
+      return true;
+    } catch (caught) {
+      this.#notice({ key: errorKey(caught), tone: 'error' });
+      return false;
+    }
+  }
+
+  /** Does a backup open with the current master key? (Asked before restoring.) */
+  async backupUsesCurrentKey(revision: number): Promise<boolean | null> {
+    const session = this.#requireSession();
+    try {
+      const { data } = await this.#link.requestBackup(session.vaultId, revision);
+      await vault.openVault(data, session.credentials);
+      return true;
+    } catch (caught) {
+      if (isKdbxError(caught, ErrorCodes.InvalidKey)) return false;
+      if (isKdbxError(caught)) return null;
+      throw caught;
+    }
+  }
+
+  /**
+   * Makes a backup the newest revision on the server. Local changes are
+   * uploaded first; the restored copy then replaces the open one.
+   */
+  async restoreBackup(revision: number): Promise<boolean> {
+    const session = this.#requireSession();
+    this.#set({ busy: 'restoring' });
+    try {
+      await this.flush();
+      if (session.client.dirty) {
+        this.#notice({ key: 'backups.restore_unsaved', tone: 'warning' });
+        return false;
+      }
+      await this.#link.ws('vaults/restore_backup', {
+        vault_id: session.vaultId,
+        revision,
+        base_revision: session.client.revisionSeen,
+      });
+      await this.#enqueue(() => this.#pull());
+      await this.loadBackups();
+      this.#toast('backups.restored', { revision });
+      return true;
+    } catch (caught) {
+      this.#notice({ key: errorKey(caught), tone: 'error' });
+      return false;
+    } finally {
+      this.#set({ busy: null });
+    }
+  }
+
+  // ------------------------------------------------------------ import, export
+
+  /** Copies an imported database into the open vault as one new group. */
+  importDatabase(source: Kdbx, targetGroupId: string | null, rootName?: string): ImportSummary {
+    const summary = copyIntoVault(this.#db, targetGroupId, source, rootName);
+    const group = vault.findGroup(this.#db, summary.groupId);
+    this.#changed(group ? [...group.allEntries()].map((entry) => entry.uuid.id) : []);
+    return summary;
+  }
+
+  /**
+   * Uploads a KDBX file as a vault of its own, unchanged (it keeps its own
+   * master key). The file is opened first so a typo does not create a vault
+   * nobody can unlock.
+   */
+  async uploadAsNewVault(
+    label: string,
+    data: ArrayBuffer,
+    password: string,
+    keyFile?: ArrayBuffer,
+  ): Promise<string | null> {
+    const cleanLabel = label.replace(/\s+/g, ' ').trim();
+    if (!cleanLabel) return 'create.name_required';
+    try {
+      await importKdbx(data.slice(0), password, keyFile);
+    } catch (caught) {
+      return isKdbxError(caught, ErrorCodes.InvalidKey)
+        ? 'unlock.wrong_password'
+        : 'import.error_invalid_kdbx';
+    }
+    try {
+      const meta = await this.#link.createVault(cleanLabel, data.slice(0));
+      this.#set({ vaults: [...this.#state.vaults, meta] });
+      this.#toast('import.uploaded', { label: cleanLabel });
+      return null;
+    } catch (caught) {
+      return errorKey(caught);
+    }
+  }
+
+  /** Writes an export inside the frame (plaintext never reaches the shell). */
+  async exportVault(format: ExportFormat, htmlLabels?: HtmlLabels): Promise<void> {
+    const session = this.#requireSession();
+    const db = session.client.db;
+    const base = `${this.#labelOf(session.vaultId)} (${isoDate(this.#now())})`;
+    const text = (value: string) => toBuffer(new TextEncoder().encode(value));
+    switch (format) {
+      case 'kdbx':
+        this.#download(`${base}.kdbx`, await saveVault(db));
+        return;
+      case 'csv':
+        this.#download(`${base}.csv`, text(exportCsv(db)), 'text/csv;charset=utf-8');
+        return;
+      case 'xml':
+        this.#download(`${base}.xml`, text(await exportXml(db)), 'application/xml');
+        return;
+      case 'html':
+        this.#download(`${base}.html`, text(exportHtml(db, htmlLabels)), 'text/html;charset=utf-8');
+        return;
+    }
   }
 
   // ------------------------------------------------------------ sync
@@ -504,7 +1111,7 @@ export class FrameController {
     const session = this.#session;
     if (!session || !session.client.dirty) return;
     this.#set({ sync: 'saving' });
-    const before = summarizeEntries(session.client.db);
+    const before = summarizeEntries(session.client.db, { includeRecycleBin: true });
     try {
       await session.client.push();
       this.#retryIndex = 0;
@@ -559,9 +1166,8 @@ export class FrameController {
   #afterRemoteChange(before: EntrySummary[]): void {
     const session = this.#session;
     if (!session) return;
-    const after = summarizeEntries(session.client.db);
-    this.#set({ entries: after });
-    const changes = countChanges(before, after);
+    this.#refresh();
+    const changes = countChanges(before, this.#state.entries);
     if (changes > 0) this.#notice({ key: 'sync.merged', params: { count: changes }, tone: 'info' });
     if (session.client.rescued.length > this.#rescuedSeen) {
       this.#rescuedSeen = session.client.rescued.length;
@@ -574,9 +1180,11 @@ export class FrameController {
       case 'lock_requested':
         await this.lock('remote');
         return;
-      case 'prefs_updated':
-        this.#set({ prefs: event.prefs });
+      case 'prefs_updated': {
+        const prefs = toPrefs(event.prefs);
+        if (prefs) this.#set({ prefs });
         return;
+      }
       case 'vault_deleted': {
         this.#set({ vaults: this.#state.vaults.filter((v) => v.vault_id !== event.vault_id) });
         if (this.#session?.vaultId === event.vault_id) await this.lock('deleted');
@@ -601,11 +1209,11 @@ export class FrameController {
   async #pull(): Promise<void> {
     const session = this.#session;
     if (!session) return;
-    const before = summarizeEntries(session.client.db);
+    const before = summarizeEntries(session.client.db, { includeRecycleBin: true });
     try {
       const outcome = await session.client.pull();
       if (outcome === 'server_rolled_back') {
-        const latest = await this.#transport(session.vaultId).latestRevision();
+        const latest = await session.transport.latestRevision();
         this.#set({ rolledBack: { server: latest, seen: session.client.revisionSeen } });
         return;
       }
@@ -633,12 +1241,9 @@ export class FrameController {
     const session = this.#session;
     if (!session || !this.#state.rolledBack) return;
     try {
-      session.client = await SyncClient.open(
-        this.#transport(session.vaultId),
-        makeCredentials(session.password),
-      );
+      session.client = await SyncClient.open(session.transport, session.credentials);
       this.#set({ rolledBack: null, sync: 'saved' });
-      this.#refreshEntries();
+      this.#refresh();
     } catch (caught) {
       this.#handleSyncError(caught);
     }
@@ -646,11 +1251,12 @@ export class FrameController {
 
   // ------------------------------------------------------------ prefs
 
-  async savePrefs(patch: Partial<Prefs>): Promise<boolean> {
+  async savePrefs(patch: Partial<Prefs>, quiet = false): Promise<boolean> {
     try {
       const result = (await this.#link.ws('prefs/set', { prefs: patch })) as { prefs?: unknown };
-      if (isPrefs(result.prefs)) this.#set({ prefs: result.prefs });
-      this.#toast('settings.saved');
+      const prefs = toPrefs(result.prefs);
+      if (prefs) this.#set({ prefs });
+      if (!quiet) this.#toast('settings.saved');
       return true;
     } catch (caught) {
       this.#notice({ key: errorKey(caught), tone: 'error' });
@@ -798,8 +1404,18 @@ export class FrameController {
     clearTimeout(this.#hiddenTimer);
     this.#session = null;
     this.#retryIndex = 0;
+    this.#qualityCache.clear();
+    this.#iconCache.clear();
     this.#set({
       entries: [],
+      groups: null,
+      tags: [],
+      savedSearches: {},
+      iconUrls: {},
+      commonUserNames: [],
+      vaultVersion: null,
+      expiringCount: 0,
+      backups: null,
       rolledBack: null,
       unsavedPrompt: false,
       sync: 'saved',

@@ -30,6 +30,53 @@ VAULT_ID = vol.All(str, vol.Match(r"^[0-9a-f]{32}$"))
 DEVICE_ID = vol.All(str, vol.Match(r"^[0-9a-f]{32}$"))
 REVISION = vol.All(int, vol.Range(min=1))
 
+# Entry table columns the panel can show (KeePassXC EntryModel).
+TABLE_COLUMNS = (
+    "group",
+    "title",
+    "userName",
+    "password",
+    "url",
+    "notes",
+    "tags",
+    "expires",
+    "created",
+    "modified",
+    "accessed",
+    "attachments",
+    "size",
+    "totp",
+    "strength",
+)
+STRICT_BOOL = vol.All(bool)
+SHORT_TEXT = vol.All(str, vol.Length(max=128))
+
+GENERATOR_SCHEMA = vol.Schema(
+    {
+        vol.Required("type"): vol.In(("password", "passphrase")),
+        vol.Required("length"): vol.All(int, vol.Range(min=1, max=128)),
+        vol.Required("lower"): STRICT_BOOL,
+        vol.Required("upper"): STRICT_BOOL,
+        vol.Required("numbers"): STRICT_BOOL,
+        vol.Required("special"): STRICT_BOOL,
+        vol.Required("eascii"): STRICT_BOOL,
+        vol.Required("advanced"): STRICT_BOOL,
+        vol.Required("braces"): STRICT_BOOL,
+        vol.Required("punctuation"): STRICT_BOOL,
+        vol.Required("quotes"): STRICT_BOOL,
+        vol.Required("dashes"): STRICT_BOOL,
+        vol.Required("math"): STRICT_BOOL,
+        vol.Required("logograms"): STRICT_BOOL,
+        vol.Required("additional"): SHORT_TEXT,
+        vol.Required("excluded"): SHORT_TEXT,
+        vol.Required("exclude_look_alike"): STRICT_BOOL,
+        vol.Required("every_group"): STRICT_BOOL,
+        vol.Required("word_count"): vol.All(int, vol.Range(min=1, max=40)),
+        vol.Required("separator"): vol.All(str, vol.Length(max=8)),
+        vol.Required("word_case"): vol.In(("lower", "upper", "title", "mixed")),
+    }
+)
+
 PREFS_SCHEMA = vol.Schema(
     {
         vol.Optional("language"): vol.In(SUPPORTED_LANGUAGES),
@@ -40,6 +87,23 @@ PREFS_SCHEMA = vol.Schema(
         vol.Optional("clipboard_clear_seconds"): vol.All(
             int, vol.Range(min=0, max=600)
         ),
+        vol.Optional("table_columns"): vol.All(
+            [vol.In(TABLE_COLUMNS)],
+            vol.Length(min=1, max=len(TABLE_COLUMNS)),
+            vol.Unique(),
+        ),
+        vol.Optional("show_preview"): STRICT_BOOL,
+        vol.Optional("hide_usernames"): STRICT_BOOL,
+        vol.Optional("hide_notes"): STRICT_BOOL,
+        vol.Optional("hide_password_preview"): STRICT_BOOL,
+        vol.Optional("hide_totp_preview"): STRICT_BOOL,
+        vol.Optional("copy_on_double_click"): STRICT_BOOL,
+        vol.Optional("confirm_recycle"): STRICT_BOOL,
+        vol.Optional("clear_search_minutes"): vol.All(int, vol.Range(min=0, max=1440)),
+        vol.Optional("expiring_days"): vol.All(int, vol.Range(min=-1, max=365)),
+        vol.Optional("autogenerate_password"): STRICT_BOOL,
+        vol.Optional("autocomplete_usernames"): STRICT_BOOL,
+        vol.Optional("generator"): GENERATOR_SCHEMA,
     }
 )
 
