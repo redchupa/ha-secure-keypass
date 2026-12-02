@@ -12,6 +12,7 @@ import {
   type MatchCandidate,
   type MatchSettings,
 } from '../urlmatch/index';
+import { resolvePlaceholders } from '../placeholders/index';
 import { findEntryById } from './entries';
 import {
   editEntry,
@@ -239,12 +240,19 @@ export function updateLogin(db: Kdbx, entryId: string, fields: Partial<EntryFiel
   return true;
 }
 
-/** Values to type into a page; only the engine calls this, right before filling. */
+/**
+ * Values to type into a page; only the engine calls this, right before
+ * filling. Placeholders and references are resolved (a clone made "with
+ * references" stores `{REF:P@I:…}`), like KeePassXC-Browser get-logins.
+ */
 export function fillValues(
   db: Kdbx,
   entryId: string,
 ): { userName: string; password: string } | null {
   const entry = findEntryById(db, entryId);
   if (!entry) return null;
-  return { userName: fieldText(entry, 'UserName'), password: fieldText(entry, 'Password') };
+  return {
+    userName: resolvePlaceholders(db, entry, fieldText(entry, 'UserName')),
+    password: resolvePlaceholders(db, entry, fieldText(entry, 'Password')),
+  };
 }

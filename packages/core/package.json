@@ -14,7 +14,14 @@
     "./generator": "./src/generator/index.ts",
     "./strength": "./src/strength/index.ts",
     "./urlmatch": "./src/urlmatch/index.ts",
-    "./urlmatch/origin": "./src/urlmatch/origin.ts"
+    "./urlmatch/origin": "./src/urlmatch/origin.ts",
+    "./generator/password": "./src/generator/password.ts",
+    "./generator/passphrase": "./src/generator/passphrase.ts",
+    "./search": "./src/search/index.ts",
+    "./placeholders": "./src/placeholders/index.ts",
+    "./totp": "./src/totp/index.ts",
+    "./totp/qr": "./src/totp/qr.ts",
+    "./io": "./src/io/index.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"
@@ -22,8 +29,10 @@
   "dependencies": {
     "@zxcvbn-ts/core": "4.3.0",
     "@zxcvbn-ts/language-common": "4.2.0",
+    "fflate": "0.8.3",
     "hash-wasm": "4.13.0",
     "kdbxweb": "2.1.1",
+    "qrcode-generator": "2.0.4",
     "tldts": "7.5.4",
     "tldts-core": "7.5.4"
   }

@@ -14,3 +14,6 @@ package-lock.json
 
 # Prose is written by hand (tables with Korean text keep their own layout)
 *.md
+
+# Third-party test vectors kept byte for byte
+packages/core/test/fixtures/

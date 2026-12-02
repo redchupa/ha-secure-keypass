@@ -131,7 +131,8 @@ export function vaultInfo(db: Kdbx): VaultInfo {
     kdf,
   };
   const memory = kdfParam(db, 'M');
-  const iterations = kdfParam(db, 'I');
+  // AES-KDF keeps its rounds in "R"; Argon2 its passes in "I".
+  const iterations = kdfParam(db, kdf === 'aes-kdf' ? 'R' : 'I');
   const parallelism = kdfParam(db, 'P');
   if (memory !== undefined) info.kdfMemoryKiB = memory / 1024;
   if (iterations !== undefined) info.kdfIterations = iterations;

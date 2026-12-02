@@ -12,12 +12,31 @@ This project builds on the following works:
   (compose.yaml, Caddyfile) and the CI workflow layout follow its approach.
   https://github.com/anrolosia/ha-webauthn-mfa
 - KeePassXC (GPL-2.0-or-later / GPL-3.0) — feature specification and behaviour
-  used as the reference for compatibility. Ported code is marked where it is
-  used; so far the browser URL matching rules
-  (packages/core/src/urlmatch, from src/browser/BrowserService.cpp and
-  src/gui/UrlTools.cpp) and test cases rewritten from tests/TestBrowser.cpp
-  and tests/TestUrlTools.cpp. Copyright (C) KeePassXC Team.
+  used as the reference for compatibility. Ported code is marked in each file:
+  browser URL matching (packages/core/src/urlmatch, from
+  src/browser/BrowserService.cpp and src/gui/UrlTools.cpp), entry search
+  (packages/core/src/search, from src/core/EntrySearcher.cpp), placeholders
+  and references (packages/core/src/placeholders, from src/core/Entry.cpp and
+  EntryPlaceholders.cpp), TOTP (packages/core/src/totp, from src/core/Totp.cpp),
+  password and passphrase generators (packages/core/src/generator, from
+  src/core/PasswordGenerator.cpp and PassphraseGenerator.cpp), and the
+  importers and exporters (packages/core/src/io, from src/format/
+  BitwardenReader.cpp, OPUXReader.cpp, ProtonPassReader.cpp, CsvExporter.cpp,
+  HtmlExporter.cpp and src/gui/csvImport/). Test cases are rewritten from
+  tests/TestBrowser.cpp, TestUrlTools.cpp, TestEntrySearcher.cpp, TestEntry.cpp
+  and TestTotp.cpp; two password-protected Bitwarden exports from
+  tests/data are used as test vectors (packages/core/test/fixtures).
+  Copyright (C) KeePassXC Team.
   https://github.com/keepassxreboot/keepassxc
+- EFF Large Wordlist for Passphrases (CC BY 3.0 US), Electronic Frontier
+  Foundation — default passphrase word list
+  (packages/core/src/generator/eff-large-wordlist.ts, taken from KeePassXC
+  share/wordlists/eff_large.wordlist).
+  https://www.eff.org/dice
+- fflate (MIT) — zip reading for 1Password (1PUX) and Proton Pass imports.
+  https://github.com/101arrowz/fflate
+- qrcode-generator (MIT) — QR codes for exporting TOTP settings.
+  https://github.com/kazuhikoarase/qrcode-generator
 - KeePassXC-Browser (GPL-3.0) — behaviour reference for the extension
   (saveDomainOnly default, popup flow). No code or assets copied.
   https://github.com/keepassxreboot/keepassxc-browser
