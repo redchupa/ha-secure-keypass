@@ -206,6 +206,26 @@ test('lock_requested from Home Assistant locks the frame', async ({ page }) => {
   await expect(f.getByRole('heading', { name: 'Unlock vault' })).toBeVisible();
 });
 
+test('a "lock all" missed while disconnected locks the frame on reconnect (M5)', async ({
+  page,
+}) => {
+  type Fake = { __fake: { reconnect(): void; lockAllWhileAway(): void } };
+  const f = await createVault(page);
+  await addLogin(f, LOGIN);
+  // Reconnected with nothing missed: the vault stays open.
+  await page.evaluate(() => (window as unknown as Fake).__fake.reconnect());
+  await page.waitForTimeout(300);
+  await expect(f.getByRole('heading', { name: 'Unlock vault' })).toHaveCount(0);
+  await expect(f.locator('tbody tr').first()).toContainText(LOGIN.title);
+
+  await page.evaluate(() => {
+    const fake = (window as unknown as Fake).__fake;
+    fake.lockAllWhileAway();
+    fake.reconnect();
+  });
+  await expect(f.getByRole('heading', { name: 'Unlock vault' })).toBeVisible();
+});
+
 test('copies a password inside the frame', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: base() });
   const f = await createVault(page);

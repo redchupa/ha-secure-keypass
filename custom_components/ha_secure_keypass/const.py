@@ -94,6 +94,8 @@ EVENT_DEVICE_REVOKED: Final = f"{DOMAIN}_device_revoked"
 WS_EVENT_VAULT_UPDATED: Final = "vault_updated"
 WS_EVENT_VAULT_DELETED: Final = "vault_deleted"
 WS_EVENT_LOCK_REQUESTED: Final = "lock_requested"
+# First event of every subscription: the user's "lock all" count right now.
+WS_EVENT_LOCK_STATE: Final = "lock_state"
 WS_EVENT_PREFS_UPDATED: Final = "prefs_updated"
 WS_EVENT_DEVICE_REVOKED: Final = "device_revoked"
 

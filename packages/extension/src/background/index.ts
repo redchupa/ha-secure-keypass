@@ -22,6 +22,7 @@ import {
   type LoginSummary,
   type QuickPasskey,
   type QuickState,
+  type SealedPin,
   type UiRequest,
   type UiState,
   type UiStatus,
@@ -47,7 +48,6 @@ import {
   pagesEnabled,
   syncContentScripts,
 } from './page-integration';
-import type { SealedBundle } from '@haskp/core/quickunlock/format';
 import { clearPin, failedPinAttempt, loadPin, pinState, savePin } from './pin';
 import { chromeTabs, fillTab, fillTabTotp, readTab, tabLogins, type EngineApi } from './tabs';
 
@@ -169,6 +169,7 @@ async function unlockWithPin(vaultId: string, pin: string): Promise<EngineStatus
       vaultId,
       pin,
       bundle: stored.bundle,
+      lockSeq: stored.lockSeq,
     });
     await savePin({ ...stored, attempts: 0 });
     return await afterUnlock(vaultId, status);
@@ -177,7 +178,12 @@ async function unlockWithPin(vaultId: string, pin: string): Promise<EngineStatus
     if (code === 'pin_wrong') {
       throw new ExtensionError((await failedPinAttempt(stored)) ? 'pin_locked_out' : 'pin_wrong');
     }
-    if (code === 'quick_stale' || code === 'pin_unavailable' || code === 'not_found') {
+    if (
+      code === 'quick_stale' ||
+      code === 'pin_unavailable' ||
+      code === 'pin_lock_all' ||
+      code === 'not_found'
+    ) {
       await clearPin();
     }
     throw error;
@@ -299,8 +305,8 @@ async function handleUi(request: UiRequest): Promise<unknown> {
       });
     case 'pin.set': {
       await requireSignedIn();
-      const bundle = await toEngine<SealedBundle>({ op: 'pin_seal', pin: request.pin });
-      await savePin({ bundle, attempts: 0 });
+      const { bundle, lockSeq } = await toEngine<SealedPin>({ op: 'pin_seal', pin: request.pin });
+      await savePin({ bundle, lockSeq, attempts: 0 });
       return pinState();
     }
     case 'pin.unlock':

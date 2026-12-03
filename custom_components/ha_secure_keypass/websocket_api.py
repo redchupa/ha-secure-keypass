@@ -21,6 +21,7 @@ from .const import (
     PRF_SALT_RE,
     QUICK_UNLOCK_BUNDLE_RE,
     WS_EVENT_LOCK_REQUESTED,
+    WS_EVENT_LOCK_STATE,
     WS_EVENT_PREFS_UPDATED,
 )
 from .http_views import check_rate, info_payload, runtime_data
@@ -350,17 +351,26 @@ async def ws_prefs_set(
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/lock_all"})
-@callback
-def ws_lock_all(
+@websocket_api.async_response
+async def ws_lock_all(
     hass: HomeAssistant,
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
-    """Ask every open panel and extension of this user to lock."""
+    """Ask every open panel and extension of this user to lock.
+
+    Counted in the index as well, for the ones not connected right now.
+    """
     if (data := _data_or_error(hass, connection, msg["id"])) is None:
         return
+    user_id = connection.user.id
+    index = data.manager.index
+    index.count_lock_request(user_id)
     connection.send_result(msg["id"], {})
-    data.hub.publish({connection.user.id}, WS_EVENT_LOCK_REQUESTED, {})
+    data.hub.publish(
+        {user_id}, WS_EVENT_LOCK_REQUESTED, {"lock_seq": index.lock_seq_for(user_id)}
+    )
+    await index.async_save()
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/subscribe"})
@@ -371,10 +381,16 @@ def ws_subscribe(
     msg: dict[str, Any],
 ) -> None:
     """Stream ``vault_updated``, ``vault_deleted``, ``lock_requested`` and
-    ``prefs_updated`` events for the user's vaults."""
+    ``prefs_updated`` events for the user's vaults.
+
+    The first event is ``lock_state``, the user's "lock all" count right
+    now: a client that missed a request while it was not connected sees a
+    count it does not know and locks (docs/PROTOCOL.md §7).
+    """
     if (data := _data_or_error(hass, connection, msg["id"])) is None:
         return
     msg_id = msg["id"]
+    user_id = connection.user.id
 
     @callback
     def forward(event: str, payload: dict[str, Any]) -> None:
@@ -382,8 +398,9 @@ def ws_subscribe(
             websocket_api.event_message(msg_id, {"event": event, **payload})
         )
 
-    connection.subscriptions[msg_id] = data.hub.add(connection.user.id, forward)
+    connection.subscriptions[msg_id] = data.hub.add(user_id, forward)
     connection.send_result(msg_id)
+    forward(WS_EVENT_LOCK_STATE, {"lock_seq": data.manager.index.lock_seq_for(user_id)})
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/devices/list"})

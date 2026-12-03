@@ -3,13 +3,20 @@
  * another device saved (pull), "lock everywhere", vault deleted, this
  * browser revoked. One WebSocket while a vault is unlocked; reconnects with
  * backoff and pings so a dead connection is noticed.
+ *
+ * Every subscription starts with `lock_state`: how many "lock all" requests
+ * reached this user so far. A count that moved since the vault was opened
+ * means one was missed while not subscribed (offline, reconnecting, just
+ * unlocked), and the engine locks then.
  */
 import type { AuthSource } from './ha-api';
 
 export type ServerEvent =
   | { event: 'vault_updated'; vault_id: string; revision: number }
   | { event: 'vault_deleted'; vault_id: string }
-  | { event: 'lock_requested' }
+  /** `lock_seq` is missing from an older Home Assistant integration. */
+  | { event: 'lock_requested'; lock_seq?: number }
+  | { event: 'lock_state'; lock_seq: number }
   | { event: 'device_revoked'; device_id: string };
 
 const RECONNECT_DELAYS_MS = [1_000, 3_000, 10_000, 30_000, 60_000];
@@ -24,6 +31,8 @@ export function parseServerEvent(raw: unknown): ServerEvent | null {
   const event = raw as Record<string, unknown>;
   const id = (key: string) =>
     typeof event[key] === 'string' && ID.test(event[key] as string) ? (event[key] as string) : null;
+  const count = (key: string) =>
+    Number.isSafeInteger(event[key]) && (event[key] as number) >= 0 ? (event[key] as number) : null;
   switch (event.event) {
     case 'vault_updated': {
       const vaultId = id('vault_id');
@@ -35,8 +44,17 @@ export function parseServerEvent(raw: unknown): ServerEvent | null {
       const vaultId = id('vault_id');
       return vaultId ? { event: 'vault_deleted', vault_id: vaultId } : null;
     }
-    case 'lock_requested':
-      return { event: 'lock_requested' };
+    case 'lock_requested': {
+      // A bad count is dropped, never the request: locking is the safe side.
+      const lockSeq = count('lock_seq');
+      return lockSeq === null
+        ? { event: 'lock_requested' }
+        : { event: 'lock_requested', lock_seq: lockSeq };
+    }
+    case 'lock_state': {
+      const lockSeq = count('lock_seq');
+      return lockSeq === null ? null : { event: 'lock_state', lock_seq: lockSeq };
+    }
     case 'device_revoked': {
       const deviceId = id('device_id');
       return deviceId ? { event: 'device_revoked', device_id: deviceId } : null;

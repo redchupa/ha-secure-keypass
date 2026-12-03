@@ -71,6 +71,7 @@ import {
   type LockReason,
   type Notice,
   type QuickPasskey,
+  type SealedPin,
   type SyncState,
   type TotpCode,
   type VaultSummary,
@@ -114,6 +115,11 @@ interface Session {
   credentials: kdbxweb.KdbxCredentials;
   offline: boolean;
   events: EventControl | undefined;
+  /**
+   * The "lock all" count when the vault was opened (null: not known yet,
+   * the first one seen is taken). A different count locks the vault.
+   */
+  lockSeq: number | null;
 }
 
 function entryVersions(db: Kdbx): Map<string, number> {
@@ -176,11 +182,15 @@ export class VaultEngine {
   #retryTimer: ReturnType<typeof setTimeout> | undefined;
   #retryIndex = 0;
   #rescuedSeen = 0;
+  /** The last "lock all" count seen from Home Assistant (kept in the cache). */
+  #lockSeq: number | null = null;
+  #lockSeqLoaded = false;
 
   constructor(deps: EngineDeps) {
     this.#deps = deps;
     this.#now = deps.now ?? Date.now;
     this.#retryDelays = deps.retryDelaysMs ?? RETRY_DELAYS_MS;
+    void this.#knownLockSeq();
   }
 
   // ----------------------------------------------------------- plumbing
@@ -241,7 +251,9 @@ export class VaultEngine {
   }
 
   #transport(vaultId: string): HttpVaultTransport {
-    return new HttpVaultTransport(this.#deps.api, this.#deps.cache, vaultId, this.#now);
+    return new HttpVaultTransport(this.#deps.api, this.#deps.cache, vaultId, this.#now, (lockSeq) =>
+      this.#noteLockSeq(lockSeq),
+    );
   }
 
   // ------------------------------------------------------------- vaults
@@ -250,7 +262,8 @@ export class VaultEngine {
   async vaults(refresh = true): Promise<VaultSummary[]> {
     if (!refresh) return this.#deps.cache.getVaultList();
     try {
-      const vaults = await this.#deps.api.listVaults();
+      const { vaults, lockSeq } = await this.#deps.api.listVaults();
+      if (lockSeq !== null) this.#noteLockSeq(lockSeq);
       await this.#deps.cache.putVaultList(vaults);
       await this.#pruneQuick(vaults);
       return vaults;
@@ -345,7 +358,10 @@ export class VaultEngine {
     }
 
     if (!offline) await this.vaults().catch(() => undefined);
-    this.#session = { vaultId, client, credentials, offline, events: undefined };
+    // Every "lock all" counted so far came before this unlock; a later one
+    // (even one missed while offline) locks it.
+    const lockSeq = await this.#knownLockSeq();
+    this.#session = { vaultId, client, credentials, offline, events: undefined, lockSeq };
     this.#lastVaultId = vaultId;
     this.#rescuedSeen = 0;
     this.#rolledBack = null;
@@ -370,15 +386,55 @@ export class VaultEngine {
   // --------------------------------------------------------------- lock
 
   lock(reason: LockReason): Promise<EngineStatus> {
-    return (async () => {
-      // Let a running save or upload finish first (bounded).
-      await Promise.race([
-        this.#queue,
-        new Promise((resolve) => setTimeout(resolve, LOCK_WAIT_MS)),
-      ]);
-      if (this.#session) await this.#teardown(reason);
-      return this.status();
-    })();
+    return this.#lockAfterWork(reason, null);
+  }
+
+  /** Locks once running work settles; with `only`, just if that session is still open. */
+  async #lockAfterWork(reason: LockReason, only: Session | null): Promise<EngineStatus> {
+    // Let a running save or upload finish first (bounded).
+    await Promise.race([this.#queue, new Promise((resolve) => setTimeout(resolve, LOCK_WAIT_MS))]);
+    if (this.#session && (only === null || this.#session === only)) await this.#teardown(reason);
+    return this.status();
+  }
+
+  // ------------------------------------------------------- "lock all" count
+
+  /** The last count seen from Home Assistant, from the cache after a restart. */
+  async #knownLockSeq(): Promise<number | null> {
+    if (!this.#lockSeqLoaded) {
+      const stored = await this.#deps.cache.getLockSeq().catch(() => undefined);
+      if (!this.#lockSeqLoaded) {
+        this.#lockSeq = stored ?? null;
+        this.#lockSeqLoaded = true;
+      }
+    }
+    return this.#lockSeq;
+  }
+
+  /**
+   * A "lock all" count from Home Assistant (vault list, event stream). It
+   * moves only when "lock all" runs. If it moved since the open vault was
+   * unlocked, a request was missed while this browser was not subscribed
+   * (offline, reconnecting, just unlocked): lock now and drop the session
+   * PIN, as for a live request. While locked, a PIN is left for its next
+   * try, which refuses it and says why (`pin_lock_all`). Never waits for
+   * the lock: this may run inside the queue, which locking waits for.
+   */
+  #noteLockSeq(lockSeq: number): void {
+    this.#lockSeqLoaded = true;
+    if (lockSeq !== this.#lockSeq) {
+      this.#lockSeq = lockSeq;
+      void this.#deps.cache.putLockSeq(lockSeq).catch(() => undefined);
+    }
+    const session = this.#session;
+    if (!session) return;
+    if (session.lockSeq === null) {
+      session.lockSeq = lockSeq;
+      return;
+    }
+    if (session.lockSeq === lockSeq) return;
+    this.#deps.pinVoid?.(null);
+    void this.#lockAfterWork('remote', session);
   }
 
   async #teardown(reason: LockReason): Promise<void> {
@@ -522,34 +578,50 @@ export class VaultEngine {
     });
   }
 
-  /** Seals the open vault's key parts with a PIN for this browser session. */
-  pinSeal(pin: string): Promise<SealedBundle> {
+  /**
+   * Seals the open vault's key parts with a PIN for this browser session.
+   * The "lock all" count goes with it: after another "lock all" the PIN no
+   * longer opens the vault, even if this browser missed the request.
+   */
+  pinSeal(pin: string): Promise<SealedPin> {
     return this.#enqueue(async () => {
       const session = this.#require();
       if (!isValidPin(pin)) throw new ExtensionError('pin_invalid');
+      // A missed "lock all" is about to lock this session.
+      if (session.lockSeq !== this.#lockSeq) throw new ExtensionError('locked');
       const epoch = await this.#epochOf(session.vaultId, false);
       const parts = await keyPartsOf(session.credentials);
       const salt = newPinSalt();
       try {
-        return await sealKeyParts(parts, await pinKey(pin, salt), {
+        const bundle = await sealKeyParts(parts, await pinKey(pin, salt), {
           kind: 'pin',
           vaultId: session.vaultId,
           epoch,
           salt,
         });
+        return { bundle, lockSeq: session.lockSeq };
       } finally {
         wipeKeyParts(parts);
       }
     });
   }
 
-  /** Unlocks with the session PIN bundle the service worker keeps. */
-  pinUnlock(vaultId: string, pin: string, bundle: SealedBundle): Promise<EngineStatus> {
+  /** Unlocks with the session PIN bundle (and its "lock all" count) the service worker keeps. */
+  pinUnlock(
+    vaultId: string,
+    pin: string,
+    bundle: SealedBundle,
+    lockSeq: number | null,
+  ): Promise<EngineStatus> {
     return this.#enqueue(async () => {
       if (!isSealedBundle(bundle) || bundle.kind !== 'pin' || bundle.vault_id !== vaultId) {
         throw new ExtensionError('pin_unavailable');
       }
       const epoch = await this.#epochOf(vaultId, true);
+      // "Lock all" since the PIN was set: the master password (or a passkey)
+      // is needed. Offline, this holds for every request seen so far.
+      const known = await this.#knownLockSeq();
+      if (known !== null && known !== lockSeq) throw new ExtensionError('pin_lock_all');
       let parts: KeyParts;
       try {
         if (!isValidPin(pin)) throw new QuickUnlockError('bad_pin');
@@ -605,6 +677,10 @@ export class VaultEngine {
     await this.#deps.cache.clearSynced();
     await this.#deps.cache.clearKeyFiles();
     await this.#deps.cache.clearQuick();
+    // The count is per Home Assistant user: the next sign-in starts afresh.
+    this.#lockSeq = null;
+    this.#lockSeqLoaded = true;
+    await this.#deps.cache.putLockSeq(null);
     this.#lastVaultId = null;
     this.#notices = [];
     this.#changed();
@@ -995,8 +1071,17 @@ export class VaultEngine {
       case 'lock_requested':
         // "Lock all" (panel, HA service): the next unlock needs the master
         // password or a passkey, not the session PIN.
+        if (event.lock_seq !== undefined) {
+          this.#lockSeq = event.lock_seq;
+          this.#lockSeqLoaded = true;
+          void this.#deps.cache.putLockSeq(event.lock_seq).catch(() => undefined);
+        }
         this.#deps.pinVoid?.(null);
         await this.lock('remote');
+        return;
+      case 'lock_state':
+        // First event of every subscription: catches a request missed meanwhile.
+        this.#noteLockSeq(event.lock_seq);
         return;
       case 'device_revoked':
         if (event.device_id === this.#deps.deviceId?.()) {

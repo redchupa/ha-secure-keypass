@@ -39,8 +39,15 @@ export function isTransient(error: unknown): boolean {
   );
 }
 
+/** The user's vaults and how many "lock all" requests reached the user so far. */
+export interface VaultList {
+  vaults: VaultSummary[];
+  /** Null from an older Home Assistant integration that does not count them. */
+  lockSeq: number | null;
+}
+
 export interface VaultApi {
-  listVaults(): Promise<VaultSummary[]>;
+  listVaults(): Promise<VaultList>;
   download(
     vaultId: string,
     knownRevision?: number,
@@ -151,13 +158,18 @@ export class HaApi implements VaultApi {
     return (await response.json()) as Record<string, unknown>;
   }
 
-  async listVaults(): Promise<VaultSummary[]> {
+  async listVaults(): Promise<VaultList> {
     const response = await this.#request(`${API}/vaults`);
     if (!response.ok) throw await HaApi.#error(response);
-    const body = (await response.json()) as { vaults?: unknown };
-    return Array.isArray(body.vaults)
+    const body = (await response.json()) as { vaults?: unknown; lock_seq?: unknown };
+    const vaults = Array.isArray(body.vaults)
       ? body.vaults.map(toSummary).filter((v): v is VaultSummary => v !== null)
       : [];
+    const lockSeq =
+      Number.isSafeInteger(body.lock_seq) && (body.lock_seq as number) >= 0
+        ? (body.lock_seq as number)
+        : null;
+    return { vaults, lockSeq };
   }
 
   /** Ciphertext and revision; null when `knownRevision` is still current (304). */
@@ -208,22 +220,32 @@ export class HaApi implements VaultApi {
 /**
  * SyncClient transport for one vault: downloads revalidate the cached copy
  * (304 → cache), and every copy that matches a server revision is cached.
+ * The "lock all" count that comes with each vault list goes to `onLockSeq`.
  */
 export class HttpVaultTransport implements VaultTransport {
   readonly #api: VaultApi;
   readonly #cache: VaultCache;
   readonly #vaultId: string;
   readonly #now: () => number;
+  readonly #onLockSeq: ((lockSeq: number) => void) | undefined;
 
-  constructor(api: VaultApi, cache: VaultCache, vaultId: string, now: () => number = Date.now) {
+  constructor(
+    api: VaultApi,
+    cache: VaultCache,
+    vaultId: string,
+    now: () => number = Date.now,
+    onLockSeq?: (lockSeq: number) => void,
+  ) {
     this.#api = api;
     this.#cache = cache;
     this.#vaultId = vaultId;
     this.#now = now;
+    this.#onLockSeq = onLockSeq;
   }
 
   async latestRevision(): Promise<number> {
-    const vaults = await this.#api.listVaults();
+    const { vaults, lockSeq } = await this.#api.listVaults();
+    if (lockSeq !== null) this.#onLockSeq?.(lockSeq);
     await this.#cache.putVaultList(vaults);
     const vault = vaults.find((item) => item.vault_id === this.#vaultId);
     if (!vault) throw new ApiError('not_found', 404);

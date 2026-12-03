@@ -196,6 +196,8 @@ export class FakeHomeAssistant {
     this.uploads = [];
     /** Panel quick-unlock records (opaque bundles, M5). */
     this.quick = [];
+    /** "Lock all" requests counted per user, like the integration's `lock_seq` (M5). */
+    this.lockSeqs = new Map();
     this.sockets = new Set();
     // The panel harness signs in with a long-lived token of the same user.
     const panelRefresh = this.#issueRefresh(
@@ -318,6 +320,23 @@ export class FakeHomeAssistant {
   }
 
   // --------------------------------------------------------------- events
+
+  /** "Lock all" requests counted for a user so far. */
+  lockSeqFor(userId) {
+    return this.lockSeqs.get(userId) ?? 0;
+  }
+
+  /**
+   * "Lock all" like the integration: counted first, then sent live.
+   * `notify: false` loses the event, as for a browser that was not
+   * subscribed at the time (offline, reconnecting, just unlocked).
+   */
+  lockAll(userId = TEST_USER.id, { notify = true } = {}) {
+    this.lockSeqs.set(userId, this.lockSeqFor(userId) + 1);
+    if (notify) {
+      this.publish(userId, { event: 'lock_requested', lock_seq: this.lockSeqFor(userId) });
+    }
+  }
 
   publish(userId, event) {
     for (const session of this.sessions) {
@@ -574,6 +593,7 @@ export class FakeHomeAssistant {
     if (path === '/vaults' && method === 'GET') {
       json(response, 200, {
         vaults: [...this.vaults.values()].map((vault) => this.#record(vault.meta)),
+        lock_seq: this.lockSeqFor(auth.user.id),
       });
       return;
     }
@@ -762,7 +782,14 @@ export class FakeHomeAssistant {
         return ok({ id: user.id, name: user.name, is_owner: true, is_admin: true });
       case 'ha_secure_keypass/subscribe':
         session.subscriptions.add(id);
-        return ok();
+        ok();
+        // Every subscription starts with the user's "lock all" count.
+        session.conn.send({
+          id,
+          type: 'event',
+          event: { event: 'lock_state', lock_seq: this.lockSeqFor(user.id) },
+        });
+        return;
       case 'ha_secure_keypass/vaults/list':
         return ok({ vaults: [...this.vaults.values()].map((vault) => this.#record(vault.meta)) });
       case 'ha_secure_keypass/prefs/get':
@@ -774,7 +801,7 @@ export class FakeHomeAssistant {
         return;
       case 'ha_secure_keypass/lock_all':
         ok({});
-        this.publish(user.id, { event: 'lock_requested' });
+        this.lockAll(user.id);
         return;
       case 'ha_secure_keypass/quick_unlock/list':
         return ok({

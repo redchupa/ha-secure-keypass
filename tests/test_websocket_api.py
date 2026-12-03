@@ -261,6 +261,10 @@ async def test_subscribe_receives_own_events_only(
     assert subscribed["success"]
     other_subscribed = await other_ws.call("subscribe")
     assert other_subscribed["success"]
+    # Every subscription starts with the user's "lock all" count.
+    for client in (ws, other_ws):
+        first = await client.socket.receive_json()
+        assert first["event"] == {"event": "lock_state", "lock_seq": 0}
 
     vault_id = await create_vault(http)
     event = await ws.socket.receive_json()
@@ -276,7 +280,7 @@ async def test_subscribe_receives_own_events_only(
     assert lock["success"]
     # lock_all only reaches the caller's own clients.
     event = await ws.socket.receive_json()
-    assert event["event"] == {"event": "lock_requested"}
+    assert event["event"] == {"event": "lock_requested", "lock_seq": 1}
 
     await put_blob(http, vault_id, VAULT_B, 1)
     event = await ws.socket.receive_json()

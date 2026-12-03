@@ -6,7 +6,9 @@
  * Exposes `window.__fake` so tests can inspect uploads and inject vaults.
  * M5: panel quick-unlock records (opaque bundles, dropped with a new master
  * key) and `rollBack`, which puts an older revision back the way a Home
- * Assistant backup restore does.
+ * Assistant backup restore does. "Lock all" is counted like the integration
+ * counts it: every subscription starts with `lock_state`, and `reconnect`
+ * subscribes again the way the frontend does after the connection dropped.
  */
 const API = '/api/ha_secure_keypass';
 const SIGNATURE = 0x9aa2d903;
@@ -15,6 +17,8 @@ const vaults = new Map();
 /** Backup ring per vault (earlier revisions), like the integration keeps. */
 const backups = new Map();
 const listeners = new Set();
+/** "Lock all" requests counted for the user (`lock_seq`). */
+let lockSeq = 0;
 const uploads = [];
 const wsCalls = [];
 const devices = [];
@@ -87,6 +91,18 @@ function addVault(label, data) {
   vaults.set(vault_id, { meta, data: data.slice(0) });
   emit({ event: 'vault_updated', vault_id, revision: 1, client: 'panel' });
   return meta;
+}
+
+function lockAll() {
+  lockSeq += 1;
+  emit({ event: 'lock_requested', lock_seq: lockSeq });
+}
+
+/** What every new subscription receives first, after the result. */
+function sendLockState(listener) {
+  setTimeout(() => {
+    if (listeners.has(listener)) listener({ event: 'lock_state', lock_seq: lockSeq });
+  }, 0);
 }
 
 function emit(event) {
@@ -212,7 +228,7 @@ async function callWS(message) {
       return record(stored.meta);
     }
     case 'ha_secure_keypass/lock_all':
-      emit({ event: 'lock_requested' });
+      lockAll();
       return {};
     case 'ha_secure_keypass/devices/list':
       return { devices: devices.map((device) => ({ ...device })) };
@@ -284,6 +300,7 @@ function makeHass() {
     connection: {
       async subscribeMessage(callback) {
         listeners.add(callback);
+        sendLockState(callback);
         return async () => listeners.delete(callback);
       },
     },
@@ -330,7 +347,15 @@ window.__fake = {
   setOffline(value) {
     offline = value;
   },
-  lockAll: () => emit({ event: 'lock_requested' }),
+  lockAll,
+  /** "Lock all" while the panel's connection is down: counted, not delivered. */
+  lockAllWhileAway() {
+    lockSeq += 1;
+  },
+  /** The frontend reconnected and subscribed again. */
+  reconnect() {
+    for (const listener of listeners) sendLockState(listener);
+  },
   addDevice(name) {
     const device_id = (nextId++).toString(16).padStart(32, 'd');
     devices.push({

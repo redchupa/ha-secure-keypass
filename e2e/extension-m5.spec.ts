@@ -4,6 +4,8 @@
  *
  * - session PIN: set in the options page, opens the popup, five wrong tries
  *   remove it; kept in `chrome.storage.session` only
+ * - "lock all" this browser missed: the open vault locks once it is back,
+ *   and a PIN set before it stops working even if the vault was locked
  * - passkey (CDP virtual authenticator with PRF): registered in the options
  *   page, opens the vault in the quick unlock window; the popup offers it
  * - M5 acceptance: a new master key set in the panel locks the open vault
@@ -234,6 +236,40 @@ test('session PIN: set in the options page, opens the popup, five wrong tries re
   await popup.locator('#pin').fill('0000');
   await popup.locator('#pin-unlock').click();
   await expect(popup.getByRole('alert')).toContainText('Too many wrong PINs');
+  await expect(popup.locator('#pin')).toHaveCount(0);
+  await expect(popup.locator('#master')).toBeVisible();
+  expect(await sessionKeys()).not.toContain('pin');
+  expect(await engineUnlocked()).toBe(false);
+  await unlockPopupWith(MASTER);
+});
+
+test('"lock all" missed while offline: the open vault locks when the browser is back', async () => {
+  expect(await engineUnlocked()).toBe(true);
+  fake.setClientOffline('extension', true);
+  // The request goes by while this browser cannot hear it.
+  fake.lockAll(TEST_USER.id, { notify: false });
+  await popup.waitForTimeout(300);
+  expect(await engineUnlocked()).toBe(true);
+  fake.setClientOffline('extension', false);
+  await expect.poll(engineUnlocked, { timeout: 15_000 }).toBe(false);
+  // Unlocked after the request: the vault stays open.
+  await unlockPopupWith(MASTER);
+  await popup.waitForTimeout(1_500);
+  expect(await engineUnlocked()).toBe(true);
+});
+
+test('session PIN: a "lock all" while the vault was locked makes it stop working', async () => {
+  await options.reload();
+  await options.locator('#pin-new').fill('2468');
+  await options.locator('#pin-set').click();
+  await expect(options.locator('#pin-state')).toContainText('A PIN is set');
+  await lockVault();
+  // Locked, so no event stream: the request is only counted.
+  fake.lockAll(TEST_USER.id);
+  await openPopup();
+  await popup.locator('#pin').fill('2468');
+  await popup.locator('#pin-unlock').click();
+  await expect(popup.getByRole('alert')).toContainText('"Lock all" was used after the PIN was set');
   await expect(popup.locator('#pin')).toHaveCount(0);
   await expect(popup.locator('#master')).toBeVisible();
   expect(await sessionKeys()).not.toContain('pin');

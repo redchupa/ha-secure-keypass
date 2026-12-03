@@ -13,7 +13,9 @@
  * registered for panel quick unlock behind its warning, stored on the server
  * as an opaque bundle, and opens the vault; a master key change removes it;
  * the emergency kit downloads without secrets; the repairs match the server's
- * URL settings; the `lock_all` service locks the open panel.
+ * URL settings; the `lock_all` service locks the open panel, and also a panel
+ * whose connection was down at the time (suspended the way the frontend does
+ * for a hidden tab): it locks once the frontend reconnects and subscribes.
  *
  *   $env:HASKP_DEV_CREDS  = '\\wsl.localhost\<distro>\home\<user>\haskp-dev\dev-credentials.json'
  *   $env:HASKP_DEV_CONFIG = '\\wsl.localhost\<distro>\home\<user>\haskp-dev\config'
@@ -422,6 +424,49 @@ try {
     'm5_lock_all_service_locks_panel',
     services.includes('lock_all') && lockedByService,
     `services: ${services.join(', ')}`,
+  );
+
+  // A "lock all" the panel misses: the frontend's connection is down at the
+  // time, so the live event is lost. Called over HTTP (callApi), then the
+  // connection comes back and subscribes again: lock_state shows the count.
+  await frame.locator('#password').fill(MASTER);
+  await frame.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await row.waitFor();
+  const suspended = await page.evaluate(() => {
+    const { connection } = document.querySelector('home-assistant').hass;
+    if (typeof connection.suspendReconnectUntil !== 'function') return false;
+    if (typeof connection.suspend !== 'function') return false;
+    connection.suspendReconnectUntil(
+      new Promise((resolve) => {
+        window.__haskpResume = resolve;
+      }),
+    );
+    connection.suspend();
+    return true;
+  });
+  const missedCall = await page.evaluate(() =>
+    document
+      .querySelector('home-assistant')
+      .hass.callApi('POST', 'services/ha_secure_keypass/lock_all', {})
+      .then(
+        () => 'ok',
+        (error) => String(error?.status_code ?? error?.error ?? 'failed'),
+      ),
+  );
+  await sleep(1_500);
+  const openWhileAway = await row.isVisible();
+  await page.evaluate(() => window.__haskpResume?.());
+  const reconnectedAt = Date.now();
+  const lockedOnReconnect = await unlockHeading
+    .waitFor({ timeout: 30_000 })
+    .then(() => true)
+    .catch(() => false);
+  check(
+    'm5_missed_lock_all_locks_panel_on_reconnect',
+    suspended && missedCall === 'ok' && openWhileAway && lockedOnReconnect,
+    `service: ${missedCall}, open while away: ${openWhileAway}, locked ${
+      lockedOnReconnect ? `${Date.now() - reconnectedAt} ms after reconnecting` : 'never'
+    }`,
   );
 
   check(

@@ -71,9 +71,12 @@ class SubscriptionHub:
                 listener(event, data)
 
     @callback
-    def publish_all(self, event: str, data: dict[str, Any]) -> None:
-        """Send ``event`` to every subscription of every user (``lock_all``)."""
-        self.publish(set(self._listeners), event, data)
+    def publish_each(
+        self, event: str, data_for: Callable[[str], dict[str, Any]]
+    ) -> None:
+        """Send ``event`` to every subscription of every user, with data per user."""
+        for user_id in list(self._listeners):
+            self.publish({user_id}, event, data_for(user_id))
 
     def subscriber_count(self) -> int:
         """Number of live subscriptions (for tests and diagnostics)."""

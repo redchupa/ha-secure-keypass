@@ -233,14 +233,18 @@ class VaultListView(_ApiView):
     name = "api:ha_secure_keypass:vaults"
 
     async def get(self, request: web.Request) -> web.Response:
-        """Vault metadata the user may access."""
+        """Vault metadata the user may access, and the user's "lock all" count."""
         try:
             data = runtime_data(self.hass)
         except VaultError as err:
             return error_response(err)
         user_id = self.user_id(request)
-        vaults = [r.as_dict() for r in data.manager.index.vaults_for_user(user_id)]
-        return web.json_response({"vaults": vaults}, headers=NO_STORE)
+        index = data.manager.index
+        vaults = [r.as_dict() for r in index.vaults_for_user(user_id)]
+        return web.json_response(
+            {"vaults": vaults, "lock_seq": index.lock_seq_for(user_id)},
+            headers=NO_STORE,
+        )
 
     async def post(self, request: web.Request) -> web.Response:
         """Create a vault from KDBX bytes; label in ``X-HASKP-Label``."""

@@ -509,6 +509,7 @@
       "pin_wrong": "Wrong PIN.",
       "pin_locked_out": "Too many wrong PINs. The PIN was removed; use the master password.",
       "pin_unavailable": "No PIN is set for this vault. Use the master password.",
+      "pin_lock_all": "\"Lock all\" was used after the PIN was set, so the PIN was removed. Use the master password.",
       "pin_invalid": "The PIN needs at least 4 characters.",
       "quick_stale": "The master key has changed since quick unlock was set up. Use the master password, then set it up again.",
       "quick_failed": "This passkey could not open the vault.",

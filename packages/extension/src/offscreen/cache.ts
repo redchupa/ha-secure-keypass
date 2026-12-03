@@ -1,8 +1,9 @@
 /**
  * Encrypted vault cache in IndexedDB (PLAN.md §4.6): the latest server
- * ciphertext of each vault, the vault list, and "pending" ciphertext with
- * local changes that Home Assistant has not received yet. Everything stored
- * here is KDBX ciphertext or metadata; nothing is ever decrypted at rest.
+ * ciphertext of each vault, the vault list, the last "lock all" count, and
+ * "pending" ciphertext with local changes that Home Assistant has not
+ * received yet. Everything stored here is KDBX ciphertext or metadata;
+ * nothing is ever decrypted at rest.
  *
  * The one exception is chosen by the user: "remember the key file in this
  * browser" keeps the key file's 32-byte part of the composite key (PARITY A,
@@ -49,6 +50,9 @@ export interface VaultCache {
   deletePending(vaultId: string): Promise<void>;
   getVaultList(): Promise<VaultSummary[]>;
   putVaultList(vaults: VaultSummary[]): Promise<void>;
+  /** The last "lock all" count seen from Home Assistant; null forgets it. */
+  getLockSeq(): Promise<number | undefined>;
+  putLockSeq(lockSeq: number | null): Promise<void>;
   /** Drops cached ciphertext of vaults without pending changes (logout). */
   clearSynced(): Promise<void>;
   deleteVault(vaultId: string): Promise<void>;
@@ -152,6 +156,17 @@ export class IndexedDbCache implements VaultCache {
     await request((await this.#store(META, 'readwrite')).put(vaults, 'vaults'));
   }
 
+  async getLockSeq(): Promise<number | undefined> {
+    const value = await request<unknown>((await this.#store(META, 'readonly')).get('lock_seq'));
+    return Number.isSafeInteger(value) && (value as number) >= 0 ? (value as number) : undefined;
+  }
+
+  async putLockSeq(lockSeq: number | null): Promise<void> {
+    const store = await this.#store(META, 'readwrite');
+    if (lockSeq === null) await request(store.delete('lock_seq'));
+    else await request(store.put(lockSeq, 'lock_seq'));
+  }
+
   async clearSynced(): Promise<void> {
     const pendingIds = new Set(
       (await request<IDBValidKey[]>((await this.#store(PENDING, 'readonly')).getAllKeys())).map(
@@ -239,6 +254,7 @@ export class MemoryCache implements VaultCache {
   readonly keyFiles = new Map<string, ArrayBuffer>();
   readonly quick = new Map<string, QuickRecord>();
   list: VaultSummary[] = [];
+  lockSeq: number | undefined;
 
   async getVault(vaultId: string) {
     const entry = this.vaults.get(vaultId);
@@ -265,6 +281,12 @@ export class MemoryCache implements VaultCache {
   }
   async putVaultList(vaults: VaultSummary[]) {
     this.list = [...vaults];
+  }
+  async getLockSeq() {
+    return this.lockSeq;
+  }
+  async putLockSeq(lockSeq: number | null) {
+    this.lockSeq = lockSeq ?? undefined;
   }
   async clearSynced() {
     for (const id of [...this.vaults.keys()]) if (!this.pending.has(id)) this.vaults.delete(id);

@@ -4,6 +4,10 @@
 lock, for example from an automation when everyone has left home. The
 extensions also forget their session PIN, so the next unlock needs the
 master password or a passkey.
+
+The request is counted in the index, not only sent live: a panel or
+extension that is not connected at that moment sees the count move when it
+connects again (``lock_state``) and locks then (docs/PROTOCOL.md §7).
 """
 
 from __future__ import annotations
@@ -25,6 +29,14 @@ def async_setup_services(hass: HomeAssistant) -> None:
             raise ServiceValidationError(
                 translation_domain=DOMAIN, translation_key=ERR_NOT_LOADED
             )
-        entries[0].runtime_data.hub.publish_all(WS_EVENT_LOCK_REQUESTED, {})
+        data = entries[0].runtime_data
+        index = data.manager.index
+        index.count_lock_request()
+        # Live first: locking must not wait for the disk.
+        data.hub.publish_each(
+            WS_EVENT_LOCK_REQUESTED,
+            lambda user_id: {"lock_seq": index.lock_seq_for(user_id)},
+        )
+        await index.async_save()
 
     async_register_admin_service(hass, DOMAIN, SERVICE_LOCK_ALL, lock_all)

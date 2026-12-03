@@ -9,8 +9,10 @@
  * 3. popup: unlock → the page's login → filled; a login typed on the page is
  *    saved → uploaded as ciphertext, `updated_by` names the device
  *    (M5) a session PIN set in the options page reopens the vault; the
- *    `ha_secure_keypass.lock_all` service locks it over the live event stream
- *    and the PIN is gone
+ *    `ha_secure_keypass.lock_all` service, called the moment it is open (the
+ *    new event stream may not be subscribed yet), still locks it and the PIN
+ *    is gone; a PIN set again stops working after a "lock all" that ran
+ *    while the vault was locked
  * 4. ha_secure_keypass/devices/revoke (as the panel does) locks the open
  *    vault at once through the live `device_revoked` event, before the
  *    server deletes the refresh token; the extension ends up signed out and
@@ -356,7 +358,7 @@ try {
   );
 
   // 3c. M5: a session PIN reopens the vault; the lock_all service (every
-  // user, over the live event stream) locks it and drops the PIN.
+  // user) locks it and drops the PIN.
   const isUnlocked = () =>
     options.evaluate(async () => {
       const state = await chrome.runtime.sendMessage({ to: 'background', kind: 'state' });
@@ -383,9 +385,8 @@ try {
       () => false,
     );
   check('m5_session_pin_unlock', openedWithPin && (await sessionHasPin()));
-  // "Lock all" reaches the clients subscribed at that moment, and the
-  // unlock has just started a new event stream: let it subscribe first.
-  await new Promise((done) => setTimeout(done, 3_000));
+  // No waiting for the new event stream: a request it was too late for is
+  // counted, and the subscription's first event (lock_state) shows it.
   const lockAllStarted = Date.now();
   const lockAll = await socket.call('call_service', {
     domain: 'ha_secure_keypass',
@@ -410,6 +411,42 @@ try {
     if (pinKept) await new Promise((done) => setTimeout(done, 250));
   }
   check('m5_lock_all_drops_session_pin', !pinKept);
+  // A PIN set again, then "lock all" while the vault is locked (no event
+  // stream to hear it): the PIN no longer opens the vault.
+  await popup.reload();
+  await popup.locator('#master').fill(MASTER);
+  await popup.locator('#unlock').click();
+  await popup.locator('#site-logins li').first().waitFor({ timeout: 30_000 });
+  await options.reload();
+  await options.locator('#pin-new').fill('2468');
+  await options.locator('#pin-set').click();
+  await options.locator('#pin-state', { hasText: 'A PIN is set' }).waitFor({ timeout: 15_000 });
+  await options.evaluate(() =>
+    chrome.runtime.sendMessage({ to: 'background', kind: 'vault.lock' }),
+  );
+  const lockAllWhileLocked = await socket.call('call_service', {
+    domain: 'ha_secure_keypass',
+    service: 'lock_all',
+    service_data: {},
+  });
+  await popup.reload();
+  await popup.locator('#pin').fill('2468');
+  await popup.locator('#pin-unlock').click();
+  const pinRefused = await popup
+    .getByRole('alert')
+    .filter({ hasText: '"Lock all" was used after the PIN was set' })
+    .waitFor({ timeout: 30_000 })
+    .then(
+      () => true,
+      () => false,
+    );
+  check(
+    'm5_pin_refused_after_lock_all_while_locked',
+    lockAllWhileLocked.success === true &&
+      pinRefused &&
+      !(await sessionHasPin()) &&
+      !(await isUnlocked()),
+  );
   await popup.reload();
   await popup.locator('#master').fill(MASTER);
   await popup.locator('#unlock').click();

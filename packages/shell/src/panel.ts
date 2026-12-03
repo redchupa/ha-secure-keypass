@@ -33,6 +33,7 @@ import { Translator, type Catalog } from '@haskp/core/i18n';
 import { evaluatePrf, registerPrfPasskey, WebAuthnError } from '@haskp/core/quickunlock/webauthn';
 import en from '../../../locales/en.json';
 import ko from '../../../locales/ko.json';
+import { LockCount, lockSeqOf } from './lock-count';
 import { deleteStash, loadStashes, saveStash } from './pending-store';
 import { acceptRevision, forgetSeen, highestSeen, noteSeen } from './seen-store';
 
@@ -116,6 +117,7 @@ export class SecureKeyPassPanel extends HTMLElement {
   #frame: HTMLIFrameElement | undefined;
   #port: MessagePort | undefined;
   #unsubscribe: (() => Promise<void>) | undefined;
+  readonly #lockCount = new LockCount();
   #menuButton: HTMLElement | undefined;
   #readyTimer: ReturnType<typeof setTimeout> | undefined;
   #language = '';
@@ -153,6 +155,7 @@ export class SecureKeyPassPanel extends HTMLElement {
     clearTimeout(this.#readyTimer);
     void this.#unsubscribe?.();
     this.#unsubscribe = undefined;
+    this.#lockCount.reset();
     this.#port?.close();
     this.#port = undefined;
     this.#frame = undefined;
@@ -296,7 +299,19 @@ export class SecureKeyPassPanel extends HTMLElement {
     try {
       this.#unsubscribe = await hass.connection.subscribeMessage<unknown>(
         (raw) => {
+          // First event of every subscription, also after a reconnect: a
+          // "lock all" missed while the connection was down locks too.
+          const state = lockSeqOf(raw, 'lock_state');
+          if (state !== null) {
+            if (this.#lockCount.state(state)) {
+              this.#post({ type: 'event', data: { event: 'lock_requested' } });
+            }
+            return;
+          }
           const data = cleanEvent(raw);
+          if (data?.event === 'lock_requested') {
+            this.#lockCount.requested(lockSeqOf(raw, 'lock_requested'));
+          }
           if (data?.event === 'vault_deleted') forgetSeen(data.vault_id);
           if (data) this.#post({ type: 'event', data });
         },

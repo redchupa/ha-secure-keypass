@@ -63,6 +63,11 @@ DEFAULT_PREFS: dict[str, Any] = {
 }
 
 
+def _count(value: Any) -> int:
+    """A stored counter; anything else reads as zero."""
+    return value if type(value) is int and value >= 0 else 0
+
+
 @dataclass(slots=True)
 class VaultRecord:
     """Metadata of one vault."""
@@ -174,6 +179,11 @@ class IndexStore:
         self.prefs: dict[str, dict[str, Any]] = {}
         self.devices: dict[str, DeviceRecord] = {}
         self.quick_unlock: list[QuickUnlockRecord] = []
+        # "Lock all" requests: one count for the admin service (every user)
+        # and one per user for their own. A panel or extension that was not
+        # listening when one came sees the sum move and locks (docs/PROTOCOL.md §7).
+        self.lock_seq_all = 0
+        self.lock_seq_users: dict[str, int] = {}
 
     async def async_load(self) -> None:
         """Load the index from disk."""
@@ -193,6 +203,11 @@ class IndexStore:
             QuickUnlockRecord.from_dict(record)
             for record in data.get("quick_unlock", [])
         ]
+        self.lock_seq_all = _count(data.get("lock_seq_all"))
+        self.lock_seq_users = {
+            user_id: _count(count)
+            for user_id, count in data.get("lock_seq_users", {}).items()
+        }
 
     async def async_save(self) -> None:
         """Write the index to disk now (atomic)."""
@@ -208,8 +223,21 @@ class IndexStore:
                     for device_id, record in self.devices.items()
                 },
                 "quick_unlock": [record.as_dict() for record in self.quick_unlock],
+                "lock_seq_all": self.lock_seq_all,
+                "lock_seq_users": self.lock_seq_users,
             }
         )
+
+    def lock_seq_for(self, user_id: str) -> int:
+        """Lock requests that reached the user so far; it only ever grows."""
+        return self.lock_seq_all + self.lock_seq_users.get(user_id, 0)
+
+    def count_lock_request(self, user_id: str | None = None) -> None:
+        """Count a lock request: of every user (the service) or of one user."""
+        if user_id is None:
+            self.lock_seq_all += 1
+        else:
+            self.lock_seq_users[user_id] = self.lock_seq_users.get(user_id, 0) + 1
 
     def quick_unlock_for(
         self, user_id: str, vault_id: str | None = None

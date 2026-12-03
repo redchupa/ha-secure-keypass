@@ -344,6 +344,7 @@ async def test_revoke_deletes_the_refresh_token(
 
     watcher = Ws(await hass_ws_client())
     assert (await watcher.call("subscribe"))["success"]
+    assert (await watcher.socket.receive_json())["event"]["event"] == "lock_state"
     bus_events: list[dict[str, Any]] = []
     hass.bus.async_listen(EVENT_DEVICE_REVOKED, lambda e: bus_events.append(e.data))
 
@@ -388,6 +389,7 @@ async def test_revoked_browser_hears_the_event_before_its_socket_closes(
     device = await (await browser.register("Lost laptop")).json()
     own = Ws(await hass_ws_client(hass, browser.access))
     assert (await own.call("subscribe"))["success"]
+    assert (await own.socket.receive_json())["event"]["event"] == "lock_state"
 
     response = await ws.call("devices/revoke", device_id=device["device_id"])
     assert response["success"]

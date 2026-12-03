@@ -75,7 +75,10 @@ const ENGINE_SAMPLES: Record<string, unknown>[] = [
     request: { op: 'quick_unlock', vaultId: VAULT, credentialId: CREDENTIAL, prfOutput: B64_32 },
   },
   { to: 'offscreen', request: { op: 'pin_seal', pin: '2468' } },
-  { to: 'offscreen', request: { op: 'pin_unlock', vaultId: VAULT, pin: '2468', bundle: BUNDLE } },
+  {
+    to: 'offscreen',
+    request: { op: 'pin_unlock', vaultId: VAULT, pin: '2468', bundle: BUNDLE, lockSeq: 3 },
+  },
 ];
 
 const ENGINE_EVENT_SAMPLES: Record<string, unknown>[] = [
@@ -103,6 +106,7 @@ const SERVER_EVENT_SAMPLES: Record<string, unknown>[] = [
   { event: 'vault_updated', vault_id: VAULT, revision: 3 },
   { event: 'vault_deleted', vault_id: VAULT },
   { event: 'lock_requested' },
+  { event: 'lock_state', lock_seq: 3 },
   { event: 'device_revoked', device_id: VAULT },
 ];
 

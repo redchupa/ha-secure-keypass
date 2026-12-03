@@ -65,6 +65,13 @@ export interface QuickState {
   passkeyVaults: string[];
 }
 
+/** A session PIN as the engine seals it: the bundle and the "lock all" count then. */
+export interface SealedPin {
+  bundle: SealedBundle;
+  /** Null when Home Assistant does not count "lock all" requests (older integration). */
+  lockSeq: number | null;
+}
+
 export interface EngineStatus {
   unlocked: boolean;
   vaultId: string | null;
@@ -243,7 +250,13 @@ export type EngineRequest =
   | { op: 'quick_unlock'; vaultId: string; credentialId: string; prfOutput: string }
   | { op: 'quick_remove'; vaultId: string; credentialId: string }
   | { op: 'pin_seal'; pin: string }
-  | { op: 'pin_unlock'; vaultId: string; pin: string; bundle: SealedBundle };
+  | {
+      op: 'pin_unlock';
+      vaultId: string;
+      pin: string;
+      bundle: SealedBundle;
+      lockSeq: number | null;
+    };
 
 /** offscreen engine → service worker */
 export type EngineEvent =
@@ -287,6 +300,8 @@ const isBoolean: Check = (value) => typeof value === 'boolean';
 const isPasskeyLabel: Check = nonEmpty(64);
 /** PIN text as typed; strength rules are checked where it is used. */
 const isPin: Check = nonEmpty(64);
+const isLockSeq: Check = (value) =>
+  value === null || (Number.isSafeInteger(value) && (value as number) >= 0);
 
 /**
  * Largest key file accepted. KeePassXC takes any file as a key file; real
@@ -473,7 +488,7 @@ const ENGINE_SHAPES: Record<EngineRequest['op'], [Record<string, Check>, Record<
     quick_unlock: [{ vaultId: isVaultId, credentialId: isCredentialId, prfOutput: isBase64Of32 }],
     quick_remove: [{ vaultId: isVaultId, credentialId: isCredentialId }],
     pin_seal: [{ pin: isPin }],
-    pin_unlock: [{ vaultId: isVaultId, pin: isPin, bundle: isSealedBundle }],
+    pin_unlock: [{ vaultId: isVaultId, pin: isPin, bundle: isSealedBundle, lockSeq: isLockSeq }],
   };
 
 /** Offscreen side: a well-formed engine request, else null. */

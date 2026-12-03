@@ -179,7 +179,7 @@ async function handle(request: EngineRequest): Promise<unknown> {
     case 'pin_seal':
       return engine.pinSeal(request.pin);
     case 'pin_unlock':
-      return engine.pinUnlock(request.vaultId, request.pin, request.bundle);
+      return engine.pinUnlock(request.vaultId, request.pin, request.bundle, request.lockSeq);
   }
 }
 

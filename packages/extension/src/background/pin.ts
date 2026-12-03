@@ -4,7 +4,9 @@
  * keeps that bundle in `chrome.storage.session`: memory only, gone when the
  * browser closes, readable by extension pages and this worker only (the
  * access level is fixed to trusted contexts at start-up). Five wrong tries,
- * a remote "lock all", a new master key or signing out drop it.
+ * a remote "lock all", a new master key or signing out drop it. The "lock
+ * all" count it was sealed under is kept with it: the engine refuses the PIN
+ * once Home Assistant shows another "lock all", even one this browser missed.
  */
 import {
   isSealedBundle,
@@ -17,16 +19,19 @@ const PIN_KEY = 'pin';
 
 export interface StoredPin {
   bundle: SealedBundle;
+  /** "Lock all" count when the PIN was set (null: Home Assistant does not count). */
+  lockSeq: number | null;
   attempts: number;
 }
 
 export async function loadPin(): Promise<StoredPin | null> {
   const stored: unknown = (await chrome.storage.session.get(PIN_KEY))[PIN_KEY];
   if (typeof stored !== 'object' || stored === null) return null;
-  const { bundle, attempts } = stored as Record<string, unknown>;
+  const { bundle, lockSeq, attempts } = stored as Record<string, unknown>;
   if (!isSealedBundle(bundle) || bundle.kind !== 'pin') return null;
   if (!Number.isSafeInteger(attempts) || (attempts as number) < 0) return null;
-  return { bundle, attempts: attempts as number };
+  if (lockSeq !== null && !(Number.isSafeInteger(lockSeq) && (lockSeq as number) >= 0)) return null;
+  return { bundle, lockSeq: lockSeq as number | null, attempts: attempts as number };
 }
 
 export async function savePin(pin: StoredPin): Promise<void> {

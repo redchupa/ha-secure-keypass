@@ -385,16 +385,87 @@ async def test_unload_clears_issues(
 # ---------------------------------------------------------------- lock_all
 
 
+async def subscribe(ws: Ws) -> int:
+    """Subscribe; returns the "lock all" count the first event carries."""
+    assert (await ws.call("subscribe"))["success"]
+    first = await ws.socket.receive_json()
+    assert first["type"] == "event"
+    assert first["event"]["event"] == "lock_state"
+    assert set(first["event"]) == {"event", "lock_seq"}
+    return first["event"]["lock_seq"]
+
+
+async def listed_lock_seq(http: TestClient) -> int:
+    """The count in the vault list (what the extension reads when it unlocks)."""
+    response = await http.get(f"{API_BASE}/vaults")
+    assert response.status == 200
+    return (await response.json())["lock_seq"]
+
+
 async def test_lock_all_service_reaches_every_user(
     hass: HomeAssistant, ws: Ws, other_ws: Ws
 ) -> None:
     """The admin service locks the open clients of all users."""
-    assert (await ws.call("subscribe"))["success"]
-    assert (await other_ws.call("subscribe"))["success"]
+    assert await subscribe(ws) == 0
+    assert await subscribe(other_ws) == 0
     await hass.services.async_call(DOMAIN, "lock_all", {}, blocking=True)
     for client in (ws, other_ws):
         event = await client.socket.receive_json()
-        assert event["event"] == {"event": "lock_requested"}
+        assert event["event"] == {"event": "lock_requested", "lock_seq": 1}
+
+
+async def test_lock_all_missed_while_away_shows_on_return(
+    hass: HomeAssistant,
+    setup_entry: MockConfigEntry,
+    hass_ws_client: WsFactory,
+    http: TestClient,
+) -> None:
+    """A client that was not connected sees the count move when it is back."""
+    away = Ws(await hass_ws_client())
+    assert await subscribe(away) == 0
+    assert await listed_lock_seq(http) == 0
+    await away.socket.close()
+    await hass.async_block_till_done()
+
+    await hass.services.async_call(DOMAIN, "lock_all", {}, blocking=True)
+
+    back = Ws(await hass_ws_client())
+    assert await subscribe(back) == 1
+    assert await listed_lock_seq(http) == 1
+
+
+async def test_own_lock_all_counts_for_that_user_only(
+    hass: HomeAssistant,
+    ws: Ws,
+    hass_ws_client: WsFactory,
+    hass_read_only_access_token: str,
+) -> None:
+    """The WebSocket command counts for its user, the service for everyone."""
+    other = Ws(await hass_ws_client(hass, hass_read_only_access_token))
+    assert (await ws.call("lock_all"))["success"]
+    assert await subscribe(ws) == 1
+    assert await subscribe(other) == 0
+
+    await hass.services.async_call(DOMAIN, "lock_all", {}, blocking=True)
+    mine = await ws.socket.receive_json()
+    theirs = await other.socket.receive_json()
+    assert mine["event"] == {"event": "lock_requested", "lock_seq": 2}
+    assert theirs["event"] == {"event": "lock_requested", "lock_seq": 1}
+
+
+async def test_lock_count_survives_a_restart(
+    hass: HomeAssistant,
+    ws: Ws,
+    setup_entry: MockConfigEntry,
+    hass_ws_client: WsFactory,
+) -> None:
+    """The count is kept in the index file: a restart does not reset it."""
+    assert (await ws.call("lock_all"))["success"]
+    await hass.services.async_call(DOMAIN, "lock_all", {}, blocking=True)
+    await hass.async_block_till_done()
+    assert await hass.config_entries.async_reload(setup_entry.entry_id)
+    await hass.async_block_till_done()
+    assert await subscribe(Ws(await hass_ws_client())) == 2
 
 
 async def test_lock_all_service_is_admin_only(

@@ -1,10 +1,12 @@
 /**
  * Live event stream of the offscreen engine: a token Home Assistant refuses
  * on the WebSocket is refreshed before the next try, so a revoked browser
- * ends its sign-in (and locks) instead of retrying with a dead token.
+ * ends its sign-in (and locks) instead of retrying with a dead token. Every
+ * subscription, the first and each one after a reconnect, passes on the
+ * "lock all" count, so the engine can lock for a request it missed (M5).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { EventStream } from '../src/offscreen/events';
+import { EventStream, parseServerEvent, type ServerEvent } from '../src/offscreen/events';
 import type { AuthSource } from '../src/offscreen/ha-api';
 import type { AuthGrant } from '../src/shared/messages';
 
@@ -104,5 +106,53 @@ describe('event stream', () => {
     await vi.advanceTimersByTimeAsync(1_000);
     expect(auth.forced).toEqual([false, false]);
     expect(FakeSocket.all).toHaveLength(2);
+  });
+});
+
+describe('"lock all" count (M5)', () => {
+  it('passes on the count that follows every subscription, also after a reconnect', async () => {
+    const auth = authSource();
+    const events: ServerEvent[] = [];
+    const stream = new EventStream(auth, {
+      onEvent: (event) => events.push(event),
+      onConnected: () => undefined,
+    });
+    streams.push(stream);
+    stream.start();
+    for (const [index, count] of [
+      [0, 2],
+      [1, 3],
+    ] as const) {
+      await vi.advanceTimersByTimeAsync(index === 0 ? 0 : 1_000);
+      const socket = FakeSocket.all[index]!;
+      socket.receive({ type: 'auth_required' });
+      socket.receive({ type: 'auth_ok', ha_version: '2026.11.3' });
+      const subscribe = socket.sent.at(-1)!;
+      socket.receive({ id: subscribe.id, type: 'result', success: true, result: null });
+      socket.receive({
+        id: subscribe.id,
+        type: 'event',
+        event: { event: 'lock_state', lock_seq: count },
+      });
+      // Home Assistant restarts: the connection drops.
+      socket.onclose?.();
+    }
+    expect(events).toEqual([
+      { event: 'lock_state', lock_seq: 2 },
+      { event: 'lock_state', lock_seq: 3 },
+    ]);
+  });
+
+  it('keeps a lock request with a missing or bad count, and drops a bad lock_state', () => {
+    expect(parseServerEvent({ event: 'lock_requested', lock_seq: 4 })).toEqual({
+      event: 'lock_requested',
+      lock_seq: 4,
+    });
+    for (const bad of [undefined, -1, 1.5, '4', null, 2 ** 53]) {
+      expect(parseServerEvent({ event: 'lock_requested', lock_seq: bad })).toEqual({
+        event: 'lock_requested',
+      });
+      expect(parseServerEvent({ event: 'lock_state', lock_seq: bad })).toBeNull();
+    }
   });
 });

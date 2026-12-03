@@ -23,7 +23,7 @@ import {
 import { MemoryCache } from '../src/offscreen/cache';
 import { VaultEngine, type EventControl } from '../src/offscreen/engine';
 import type { ServerEvent } from '../src/offscreen/events';
-import { ApiError, type VaultApi } from '../src/offscreen/ha-api';
+import { ApiError, type VaultApi, type VaultList } from '../src/offscreen/ha-api';
 import { ExtensionError, type EngineStatus, type VaultSummary } from '../src/shared/messages';
 
 const PASSWORD = 'correct horse battery staple 테스트';
@@ -38,6 +38,8 @@ class FakeServer implements VaultApi {
   revisions: ArrayBuffer[] = [];
   /** `credentials_epoch`: Home Assistant bumps it when the master key changes. */
   epoch = 0;
+  /** "Lock all" requests counted for the user (null: an older integration). */
+  lockSeq: number | null = 0;
   uploads = 0;
   downloads = 0;
 
@@ -50,9 +52,9 @@ class FakeServer implements VaultApi {
     if (!this.online) throw new ApiError('offline', 0);
   }
 
-  async listVaults(): Promise<VaultSummary[]> {
+  async listVaults(): Promise<VaultList> {
     this.#check();
-    return this.revisions.length
+    const vaults: VaultSummary[] = this.revisions.length
       ? [
           {
             vault_id: VAULT_ID,
@@ -62,6 +64,7 @@ class FakeServer implements VaultApi {
           },
         ]
       : [];
+    return { vaults, lockSeq: this.lockSeq };
   }
 
   async download(vaultId: string, known?: number) {
@@ -738,10 +741,10 @@ describe('quick unlock ends with the master key (M5 acceptance)', () => {
 
   it('refuses a session PIN sealed under the old master key', async () => {
     const h = await registered();
-    const bundle = await h.engine.pinSeal('2468');
+    const { bundle, lockSeq } = await h.engine.pinSeal('2468');
     await h.engine.lock('manual');
     await h.server.otherClientChangesMasterKey(NEW_PASSWORD);
-    await expect(h.engine.pinUnlock(VAULT_ID, '2468', bundle)).rejects.toMatchObject({
+    await expect(h.engine.pinUnlock(VAULT_ID, '2468', bundle, lockSeq)).rejects.toMatchObject({
       code: 'quick_stale',
     });
   });
@@ -754,36 +757,39 @@ describe('session PIN (M5, PLAN.md §4.10)', () => {
     await expect(h.engine.pinSeal('2468')).rejects.toMatchObject({ code: 'locked' });
     await h.engine.unlock(VAULT_ID, PASSWORD);
     await expect(h.engine.pinSeal('12')).rejects.toMatchObject({ code: 'pin_invalid' });
-    const bundle = await h.engine.pinSeal('2468');
+    const { bundle, lockSeq } = await h.engine.pinSeal('2468');
     expect(bundle).toMatchObject({ v: 1, kind: 'pin', vault_id: VAULT_ID, epoch: 0 });
+    expect(lockSeq).toBe(0);
     expect(JSON.stringify(bundle)).not.toContain('2468');
     await h.engine.lock('manual');
 
-    await expect(h.engine.pinUnlock(VAULT_ID, '1357', bundle)).rejects.toMatchObject({
+    await expect(h.engine.pinUnlock(VAULT_ID, '1357', bundle, lockSeq)).rejects.toMatchObject({
       code: 'pin_wrong',
     });
-    await expect(h.engine.pinUnlock(VAULT_ID, '', bundle)).rejects.toMatchObject({
+    await expect(h.engine.pinUnlock(VAULT_ID, '', bundle, lockSeq)).rejects.toMatchObject({
       code: 'pin_wrong',
     });
     expect(h.engine.status().unlocked).toBe(false);
-    expect(await h.engine.pinUnlock(VAULT_ID, '2468', bundle)).toMatchObject({ unlocked: true });
+    expect(await h.engine.pinUnlock(VAULT_ID, '2468', bundle, lockSeq)).toMatchObject({
+      unlocked: true,
+    });
   });
 
   it('accepts only a PIN bundle of the vault it is asked to open', async () => {
     const h = await harness();
     engines.push(h.engine);
     await h.engine.unlock(VAULT_ID, PASSWORD);
-    const bundle = await h.engine.pinSeal('2468');
+    const { bundle, lockSeq } = await h.engine.pinSeal('2468');
     await h.engine.lock('manual');
     const other = 'b'.repeat(32);
-    await expect(h.engine.pinUnlock(other, '2468', bundle)).rejects.toMatchObject({
+    await expect(h.engine.pinUnlock(other, '2468', bundle, lockSeq)).rejects.toMatchObject({
       code: 'pin_unavailable',
     });
     await expect(
-      h.engine.pinUnlock(VAULT_ID, '2468', { ...bundle, kind: 'prf' }),
+      h.engine.pinUnlock(VAULT_ID, '2468', { ...bundle, kind: 'prf' }, lockSeq),
     ).rejects.toMatchObject({ code: 'pin_unavailable' });
     await expect(
-      h.engine.pinUnlock(VAULT_ID, '2468', { ...bundle, epoch: 1 } as typeof bundle),
+      h.engine.pinUnlock(VAULT_ID, '2468', { ...bundle, epoch: 1 } as typeof bundle, lockSeq),
     ).rejects.toMatchObject({ code: 'quick_stale' });
   });
 
@@ -803,6 +809,137 @@ describe('session PIN (M5, PLAN.md §4.10)', () => {
     await until(() => !h.engine.status().unlocked);
     expect(await h.engine.quickList()).toEqual([]);
     expect(h.pinVoids).toContain(VAULT_ID);
+  });
+});
+
+describe('"lock all" missed while not listening (M5)', () => {
+  it('locks when the new subscription shows a "lock all" it missed', async () => {
+    const h = await harness();
+    await h.engine.unlock(VAULT_ID, PASSWORD);
+    // Unlocked at count 0; the request ran before the subscription was up.
+    h.server.lockSeq = 1;
+    h.events[0]!.handlers.onEvent({ event: 'lock_state', lock_seq: 1 });
+    await until(() => !h.engine.status().unlocked);
+    expect(h.pinVoids).toContain(null);
+    expect(h.cache.lockSeq).toBe(1);
+  });
+
+  it('stays open when the count is the one it was unlocked with', async () => {
+    const h = await harness();
+    engines.push(h.engine);
+    // Requests before the unlock do not matter: the password came after them.
+    h.server.lockSeq = 4;
+    await h.engine.unlock(VAULT_ID, PASSWORD);
+    h.events[0]!.handlers.onEvent({ event: 'lock_state', lock_seq: 4 });
+    // Reconnected later: the same count again.
+    h.events[0]!.handlers.onEvent({ event: 'lock_state', lock_seq: 4 });
+    await h.engine.sync();
+    expect(h.engine.status().unlocked).toBe(true);
+    expect(h.pinVoids).toEqual([]);
+  });
+
+  it('locks when a sync shows the count moved, without the event stream', async () => {
+    const h = await harness();
+    await h.engine.unlock(VAULT_ID, PASSWORD);
+    h.server.lockSeq = 1;
+    await h.engine.sync();
+    await until(() => !h.engine.status().unlocked);
+    expect(h.pinVoids).toContain(null);
+  });
+
+  it('opened offline after a restart, it locks on reconnect if "lock all" ran meanwhile', async () => {
+    const server = await seededServer();
+    const cache = new MemoryCache();
+    const first = await harness(server, cache);
+    await first.engine.unlock(VAULT_ID, PASSWORD);
+    await first.engine.lock('manual');
+    // A new offscreen document with Home Assistant out of reach: only the cache is left.
+    server.online = false;
+    const h = await harness(server, cache);
+    expect(await h.engine.unlock(VAULT_ID, PASSWORD)).toMatchObject({
+      unlocked: true,
+      offline: true,
+    });
+    server.lockSeq = 1;
+    server.online = true;
+    h.events[0]!.handlers.onEvent({ event: 'lock_state', lock_seq: 1 });
+    await until(() => !h.engine.status().unlocked);
+  });
+
+  it('refuses the session PIN after a "lock all" while the vault was locked', async () => {
+    const h = await harness();
+    engines.push(h.engine);
+    await h.engine.unlock(VAULT_ID, PASSWORD);
+    const { bundle, lockSeq } = await h.engine.pinSeal('2468');
+    // Locked: no event stream to hear the request.
+    await h.engine.lock('manual');
+    h.server.lockSeq = 1;
+    await expect(h.engine.pinUnlock(VAULT_ID, '2468', bundle, lockSeq)).rejects.toMatchObject({
+      code: 'pin_lock_all',
+    });
+    expect(h.engine.status().unlocked).toBe(false);
+    // The master password still opens it, and a PIN set now works again.
+    await h.engine.unlock(VAULT_ID, PASSWORD);
+    const again = await h.engine.pinSeal('2468');
+    expect(again.lockSeq).toBe(1);
+    await h.engine.lock('manual');
+    expect(await h.engine.pinUnlock(VAULT_ID, '2468', again.bundle, again.lockSeq)).toMatchObject({
+      unlocked: true,
+    });
+  });
+
+  it('refuses the PIN offline once it has seen the count move', async () => {
+    const h = await harness();
+    engines.push(h.engine);
+    await h.engine.unlock(VAULT_ID, PASSWORD);
+    const { bundle, lockSeq } = await h.engine.pinSeal('2468');
+    await h.engine.lock('manual');
+    h.server.lockSeq = 1;
+    // Any vault list will do (the popup and the options page refresh it).
+    await h.engine.vaults();
+    // The PIN stays until it is tried: the refusal then says why.
+    expect(h.pinVoids).toEqual([]);
+    h.server.online = false;
+    await expect(h.engine.pinUnlock(VAULT_ID, '2468', bundle, lockSeq)).rejects.toMatchObject({
+      code: 'pin_lock_all',
+    });
+  });
+
+  it('keeps the count of a live "lock all", so the next unlock stays open', async () => {
+    const h = await harness();
+    engines.push(h.engine);
+    await h.engine.unlock(VAULT_ID, PASSWORD);
+    h.server.lockSeq = 1;
+    h.events[0]!.handlers.onEvent({ event: 'lock_requested', lock_seq: 1 });
+    await until(() => !h.engine.status().unlocked);
+    expect(h.cache.lockSeq).toBe(1);
+    await h.engine.unlock(VAULT_ID, PASSWORD);
+    h.events[1]!.handlers.onEvent({ event: 'lock_state', lock_seq: 1 });
+    await h.engine.sync();
+    expect(h.engine.status().unlocked).toBe(true);
+  });
+
+  it('works as before with an older integration that does not count', async () => {
+    const server = await seededServer();
+    server.lockSeq = null;
+    const h = await harness(server);
+    await h.engine.unlock(VAULT_ID, PASSWORD);
+    const { bundle, lockSeq } = await h.engine.pinSeal('2468');
+    expect(lockSeq).toBeNull();
+    await h.engine.lock('manual');
+    expect(await h.engine.pinUnlock(VAULT_ID, '2468', bundle, lockSeq)).toMatchObject({
+      unlocked: true,
+    });
+    h.events[1]!.handlers.onEvent({ event: 'lock_requested' });
+    await until(() => !h.engine.status().unlocked);
+  });
+
+  it('forgets the count at sign-out (it is per Home Assistant user)', async () => {
+    const h = await harness();
+    await h.engine.unlock(VAULT_ID, PASSWORD);
+    expect(h.cache.lockSeq).toBe(0);
+    await h.engine.forget();
+    expect(h.cache.lockSeq).toBeUndefined();
   });
 });
 
