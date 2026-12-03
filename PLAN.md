@@ -284,7 +284,7 @@ HTTP에서는 브라우저가 WebCrypto를 주지 않고, 같은 네트워크의
 
 `info` · `vaults/list` · `vaults/update` · `vaults/delete` · `vaults/backups` · `vaults/restore_backup` · `devices/list` · `devices/rename` · `devices/revoke` · `quick_unlock/list|put|delete` · `prefs/get|set` · `stats/report` · `lock_all` · `subscribe`
 
-`subscribe`가 보내는 이벤트: `vault_updated`, `vault_deleted`, `lock_requested`, `device_revoked`, `prefs_updated`
+`subscribe`가 보내는 이벤트: `lock_state`(M5, 첫 이벤트), `vault_updated`, `vault_deleted`, `lock_requested`, `device_revoked`, `prefs_updated`
 
 M1에서 구현: `info`, `vaults/list|update|delete|backups|restore_backup`, `prefs/get|set`, `lock_all`, `subscribe`. M2에서 구현: `devices/list|rename|revoke`, 이벤트 `device_revoked`. `quick_unlock/*`는 M5, `stats/report`는 M6.
 
@@ -662,6 +662,7 @@ ha-secure-keypass/
 - 롤백 감지: 셸이 HA 출처 localStorage(`haskp:seen:<vault_id>`)에 본 최신 리비전을 둔다(프레임은 잠글 때 모두 잊고 서버는 믿지 않으므로). 그보다 낮은 리비전을 받으면 `blob.seen` → 사용자가 받아들일 때까지(`accept_revision`) 경고한다. 열린 동안 되감기면 업로드를 멈추고 "내 버전 유지 / 서버 버전 사용"을 고르게 한다. 확장은 캐시 리비전과 비교한다. 패널의 백업 되돌리기는 새 리비전이라 경고가 없다
 - 비상 키트: 금고 만들기의 마지막 모달(나중에·내려받기·인쇄)과 금고 설정 › 마스터 키. 비밀은 넣지 않는다(손으로 채울 빈칸만). 인쇄는 프레임의 `window.print()`와 인쇄 CSS, 내려받기는 값을 모두 이스케이프한 HTML(CSP `default-src 'none'`)
 - 수리 항목 모듈 이름은 `issues.py`다(HA는 `repairs.py`를 고칠 흐름이 있는 플랫폼으로 불러온다). 개수만 넣는다(I6). `lock_all` 서비스는 관리자 전용이고 모든 사용자를 잠근다. WebSocket `lock_all`은 그대로 자기 것만
+- "모두 잠그기"는 이벤트만 보내지 않고 인덱스에 센다(서비스는 모든 사용자, WebSocket `lock_all`은 그 사용자. 늘기만 한다). 모든 `subscribe`의 첫 이벤트 `lock_state{lock_seq}`와 `GET /vaults`의 `lock_seq`로, 그 순간 연결돼 있지 않던 패널(HA 프런트엔드가 다시 구독할 때)과 확장(마지막으로 본 값을 IndexedDB에 둔다)도 다시 연결하면 잠근다. 세션 PIN은 정할 때의 횟수에 묶여 금고가 잠긴 동안의 "모두 잠그기"에도 무효가 된다. 처음엔 실시간 이벤트만 보내 오프라인·재연결 중·구독 전인 곳이 놓쳤다(M5 뒤 수정, `docs/PROTOCOL.md` §7)
 - 보안 점검: 불변식 점검표(`packages/core/test/invariant-coverage.test.ts`: 불변식마다 테스트 2개 이상, PLAN의 목록과 같은지까지), 소스 검사에 `console.*`(I6)·`Math.random`(I7)·WebCrypto 사용 파일과 알고리즘 허용 목록·암호 라이브러리 금지(I7) 추가, 공급망 테스트(`supply-chain.test.ts`), 서버는 엔티티·진단이 없음(I6)과 간편 잠금 값이 로그에 없음. 메시지 퍼징으로 `toString` 같은 상속된 이름이 메시지 종류 검사를 통과하거나(셸 ↔ 프레임) 예외를 던지던(확장) 문제를 찾아 고쳤다(`Object.hasOwn`)
 - e2e의 WebAuthn은 CDP 가상 인증기(`hasPrf: true`)로 한다. RP ID는 도메인이어야 해서 패널 간편 잠금 시험은 `localhost`로 연다(`127.0.0.1`은 안 됨). 크롬은 포커스된 탭에서만 WebAuthn에 답한다(`bringToFront`). 가상 인증기는 사용자 확인을 한 번 실패시키면 계속 실패하므로 "확인 창을 닫음"은 자격 증명을 지워서 확인한다
 

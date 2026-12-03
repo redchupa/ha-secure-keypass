@@ -102,10 +102,12 @@ Argon2id (19 MiB, 2 passes) and AES-GCM. The bundle is kept in
 browser closes, and is readable only by the extension's own pages.
 
 Five wrong PINs delete it, and so do "lock all", signing out, a revoked
-browser and a new master key. The five-try limit is enforced by the extension.
-Code that can already read the extension's memory could try every short PIN
-offline. A PIN protects against someone at the keyboard, not against malware
-on the computer.
+browser and a new master key. The PIN keeps the "lock all" count from when
+it was set, so a "lock all" that ran while the vault was locked voids it too:
+the extension refuses the PIN and deletes it. The five-try limit is enforced
+by the extension. Code that can already read the extension's memory could try
+every short PIN offline. A PIN protects against someone at the keyboard, not
+against malware on the computer.
 
 ## Rollback detection
 
@@ -164,10 +166,12 @@ open vault in every panel and connected extension, for all users. Extensions
 also forget their session PIN. It can run from an automation, for example
 when everyone leaves home.
 
-It is a live event and nothing remembers it. A panel or extension that is
-not connected when it runs does not get it: offline, reconnecting, or
-unlocked a moment earlier and still connecting. Such a vault stays open
-until its own auto-lock (idle time, screen lock) or until you lock it.
+Home Assistant also counts every "lock all" and keeps the count, which only
+ever grows. A panel or extension that was not connected when it ran (offline,
+reconnecting, or unlocked a moment earlier and still connecting) sees the
+count has moved as soon as it connects again, and locks. Until then such a
+vault stays open under its own auto-lock (idle time, screen lock). The count
+is a plain number, not a secret.
 
 ### Connected browsers and backups
 

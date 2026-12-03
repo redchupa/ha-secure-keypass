@@ -12,7 +12,7 @@ M1–M5 기준 구현 명세. 설계 배경은 [PLAN.md](../PLAN.md) §4.5–§4
 | 메서드 | 경로 | 요청 | 응답 |
 |---|---|---|---|
 | GET | `/api/ha_secure_keypass/info` | — | `api_version`, `version`, `min_client_version`, `limits{max_vault_bytes, max_vaults_per_user, writes_per_minute}`, `features` |
-| GET | `/api/ha_secure_keypass/vaults` | — | `{vaults: [레코드]}` (내가 소유하거나 구성원인 금고) |
+| GET | `/api/ha_secure_keypass/vaults` | — | `{vaults: [레코드], lock_seq}` (내가 소유하거나 구성원인 금고. `lock_seq`는 M5 "모두 잠그기" 횟수, §7) |
 | POST | `/api/ha_secure_keypass/vaults` | 본문 = KDBX, `X-HASKP-Label`(퍼센트 인코딩 UTF-8), 선택 `X-HASKP-SHA256`·`X-HASKP-Client` | 201 + 레코드, `ETag: "1"` |
 | GET | `/api/ha_secure_keypass/vaults/{id}/blob` | 선택 `If-None-Match: "N"` | 200 KDBX, `ETag`, `X-HASKP-Revision`, `X-HASKP-SHA256`, `Cache-Control: no-store` · 304 |
 | PUT | `/api/ha_secure_keypass/vaults/{id}/blob` | 본문 = KDBX, **`If-Match: "N"` 필수**, 선택 `X-HASKP-SHA256`·`X-HASKP-Client`·`X-HASKP-Credentials-Changed: 1`(M3, 마스터 키를 바꾼 업로드) | 200 + 레코드 · 412 `{code, current_revision}` · 428 |
@@ -54,14 +54,14 @@ M1–M5 기준 구현 명세. 설계 배경은 [PLAN.md](../PLAN.md) §4.5–§4
 | `vaults/backups` | `vault_id` | `{backups: [{revision, size, created_at}]}` |
 | `vaults/restore_backup` | `vault_id`, `revision`, `base_revision` | 백업을 새 리비전으로(현재 파일은 먼저 백업) |
 | `prefs/get` · `prefs/set` | `prefs{language, auto_lock_minutes, lock_on_hidden_minutes, clipboard_clear_seconds}` + M3 `table_columns`, `show_preview`, `hide_usernames`, `hide_notes`, `hide_password_preview`, `hide_totp_preview`, `copy_on_double_click`, `confirm_recycle`, `clear_search_minutes`, `expiring_days`, `autogenerate_password`, `autocomplete_usernames`, `generator{type, length, 글자 묶음 9개, additional, excluded, exclude_look_alike, every_group, word_count, separator, word_case}` | 사용자별 패널 설정(KeePassXC 응용 프로그램 설정에 해당). `set`은 일부만 보내도 되고 `generator`는 합친다. 비밀이 아니며, 이름에 비밀처럼 보이는 단어가 든 키(`hide_password_preview` 등)는 참·거짓만 받는다(`tests/test_invariants.py`) |
-| `lock_all` | — | 내 패널·확장 모두에 `lock_requested` |
+| `lock_all` | — | 내 "모두 잠그기" 횟수를 1 올려 저장하고 내 패널·확장 모두에 `lock_requested{lock_seq}`(§7) |
 | `devices/list` | — | `{devices: [기기 레코드]}`(내 기기만) |
 | `devices/rename` | `device_id`, `name` | 기기 레코드 |
 | `devices/revoke` | `device_id` | `{device_id}`. 기록을 지우고 `device_revoked`를 보낸 뒤 **1초 뒤에 HA 리프레시 토큰을 지운다**(`hass.auth.async_remove_refresh_token`, `REVOKE_EVENT_GRACE_SECONDS`). HA는 토큰을 지우는 순간 그 토큰의 WebSocket을 닫고 아직 못 보낸 메시지를 버리므로, 해지되는 브라우저가 이벤트를 먼저 받게 하려는 순서다. 그 뒤로는 액세스 토큰도 받지 않는다. 답은 토큰을 지운 뒤에 온다. 자기 기기를 해지하면 먼저 답한 뒤 끊긴다 |
 | `quick_unlock/list` | 선택 `vault_id` | `{passkeys: [{vault_id, credential_id, label, prf_salt, epoch, bundle, created_at}]}`(M5). 내 기록 중 **지금 `credentials_epoch`와 같은 것만** |
 | `quick_unlock/put` | `vault_id`, `credential_id`(base64url, 16–1400자), `label`(64자 이하), `prf_salt`(base64 32바이트), `epoch`, `bundle`(base64, 2048자 이하) | 기록(같은 패스키면 바꾼다). 409 `stale_epoch`(+`credentials_epoch`) · 403 `quota_exceeded`(+`max_passkeys`, 사용자·금고당 10개) |
 | `quick_unlock/delete` | `vault_id`, `credential_id` | `{}`(없어도 오류 아님) |
-| `subscribe` | — | 이벤트 `vault_updated{vault_id, revision, client}`, `vault_deleted{vault_id}`, `lock_requested`, `prefs_updated{prefs}`, `device_revoked{device_id}`(M2) — 금고 소유자·구성원에게만 |
+| `subscribe` | — | 결과 다음 첫 이벤트는 `lock_state{lock_seq}`(M5, 지금의 "모두 잠그기" 횟수, §7). 그 뒤 이벤트 `vault_updated{vault_id, revision, client}`, `vault_deleted{vault_id}`, `lock_requested{lock_seq}`, `prefs_updated{prefs}`, `device_revoked{device_id}`(M2) — 금고 소유자·구성원에게만 |
 
 허용 필드 이름은 `tests/test_invariants.py`가 고정한다(M2에서 `device_id`, `name`, M5에서 `credential_id`, `prf_salt`, `epoch`, `bundle` 추가. 앞의 둘은 비밀처럼 보이는 이름이지만 공개 WebAuthn 값이라 정해진 base64 모양만 받는다). 통계(`stats/report`)는 M6.
 HA 버스 이벤트에는 id만 들어간다(I6): `ha_secure_keypass_vault_updated{vault_id, revision, user_id, client}`, `ha_secure_keypass_device_registered{device_id, user_id, client}`, `ha_secure_keypass_device_revoked{device_id, user_id}`. 기기 이름은 넣지 않는다.
@@ -174,7 +174,7 @@ offscreen 문서에는 `chrome.runtime`의 메시지 기능만 있다(`getURL`·
 
 - 잠금 해제: 남겨 둔 변경(pending)이 있으면 그것부터 연다 → 없으면 서버에서(캐시 리비전으로 `If-None-Match`, 304면 캐시) → HA에 닿지 않으면 캐시로 연다(`offline`). 변경은 같은 비밀번호로 열려야 쓰고, 금고는 열리는데 남은 변경이 안 열리면(다른 기기에서 마스터 키 변경) 내려받기·버리기를 고르게 한다
 - 편집마다 KDBX로 저장해 IndexedDB `pending`에 둔다(암호문 + 리비전·편집 id 스냅숏) → 300 ms 뒤 `If-Match` 업로드(같은 바이트를 다시 쓰므로 KDF는 한 번) → 412면 받아서 병합 후 재시도 → 오프라인·5xx는 5 s, 15 s, 30 s, 60 s, 5 min 간격 재시도. 잠가도 pending은 남고 다음 잠금 해제·재연결 때 합쳐 올린다
-- 잠금 해제 중에는 WebSocket `subscribe`: `vault_updated`(리비전이 다르면 pull), `lock_requested`(잠금), `vault_deleted`(잠금, 캐시 삭제), `device_revoked`(이 기기면 로그아웃). 다시 연결되면 놓친 변경을 받는다. WebSocket이 토큰을 거부하면(`auth_invalid`) 다음 연결 전에 토큰을 갱신한다
+- 잠금 해제 중에는 WebSocket `subscribe`: `vault_updated`(리비전이 다르면 pull), `lock_requested`(잠금), `lock_state`(M5, 횟수가 이 세션을 열 때 알던 것과 다르면 잠금, §7), `vault_deleted`(잠금, 캐시 삭제), `device_revoked`(이 기기면 로그아웃). 다시 연결되면 놓친 변경을 받는다. WebSocket이 토큰을 거부하면(`auth_invalid`) 다음 연결 전에 토큰을 갱신한다
 - 액세스 토큰은 서비스워커가 만료 1분 전에 갱신한다. HA가 갱신을 거부하면(400 `invalid_grant`·`invalid_request`, 403 `access_denied`: 해지·로그아웃·만료·비활성 사용자) 로그인 정보를 지운다. HA에 닿지 않거나 그 밖의 응답(시작 중인 HA 앞 프록시의 404, 429, 5xx)이면 지우지 않는다
 - **금고는 로그인보다 오래 열려 있지 않는다**: 로그인이 어떤 이유로 끝나든(로그아웃, 패널에서 해지, 토큰 거부) 서비스워커가 엔진을 잠그고 로그아웃처럼 캐시를 정리한다. 엔진도 로그인이 없으면 저장된 사본을 열지 않고, 동기화 중 로그인이 사라지면 스스로 잠근다. 아직 올리지 못한 변경은 pending에 남아 다시 로그인한 뒤 합쳐진다
 - 로그아웃: OAuth는 `/auth/revoke`, 붙여넣은 장기 토큰은 `devices/revoke`로 자기 기기를 지운다. 캐시 중 아직 올리지 못한 변경이 없는 금고의 암호문은 지운다. 기억한 키 파일도 모두 잊는다
@@ -260,9 +260,9 @@ offscreen 문서에는 `chrome.runtime`의 메시지 기능만 있다(`getURL`·
 
 **세션 PIN**(확장만)
 
-- `pin.set{pin}`(4–64자, 금고가 열려 있을 때) → 엔진 `pin_seal` → 서비스워커가 `chrome.storage.session['pin'] = {bundle, attempts: 0}`에 둔다. 메모리 전용이고 브라우저를 닫으면 사라지며, 접근 수준은 신뢰 컨텍스트로 고정돼 콘텐츠 스크립트가 읽지 못한다. PIN 하나가 금고 하나에 묶인다
-- `pin.unlock{vaultId, pin}` → 엔진 `pin_unlock{vaultId, pin, bundle}`. 틀리면 `attempts` + 1, 5번째에 PIN을 지운다(`pin_locked_out`). 팝업은 남은 횟수를 보인다
-- 엔진의 `engine.pin_void{vaultId | null}`: `lock_requested`(모두 잠금), 마스터 키 변경, 금고 삭제. 로그아웃·해지·`pin.clear`도 지운다. `pinState`는 금고 목록과 비교해 epoch가 지난 PIN을 미리 버린다
+- `pin.set{pin}`(4–64자, 금고가 열려 있을 때) → 엔진 `pin_seal` → `{bundle, lockSeq}` → 서비스워커가 `chrome.storage.session['pin'] = {bundle, lockSeq, attempts: 0}`에 둔다. `lockSeq`는 PIN을 정할 때의 "모두 잠그기" 횟수다(옛 통합이면 null). 메모리 전용이고 브라우저를 닫으면 사라지며, 접근 수준은 신뢰 컨텍스트로 고정돼 콘텐츠 스크립트가 읽지 못한다. PIN 하나가 금고 하나에 묶인다
+- `pin.unlock{vaultId, pin}` → 엔진 `pin_unlock{vaultId, pin, bundle, lockSeq}`. 엔진은 금고 목록을 새로 받고(HA에 닿지 않으면 마지막으로 본 값으로), 아는 횟수가 PIN의 것과 다르면 `pin_lock_all`로 거부하며 서비스워커가 PIN을 지운다. 금고가 잠겨 있는 동안 실행된 "모두 잠그기"도 이렇게 PIN을 무효로 한다. 틀리면 `attempts` + 1, 5번째에 PIN을 지운다(`pin_locked_out`). 팝업은 남은 횟수를 보인다
+- 엔진의 `engine.pin_void{vaultId | null}`: `lock_requested`(모두 잠금), 금고가 열린 동안 바뀐 "모두 잠그기" 횟수, 마스터 키 변경, 금고 삭제. 로그아웃·해지·`pin.clear`도 지운다. `pinState`는 금고 목록과 비교해 epoch가 지난 PIN을 미리 버린다
 
 **롤백 감지**
 
@@ -273,7 +273,13 @@ offscreen 문서에는 `chrome.runtime`의 메시지 기능만 있다(`getURL`·
 
 **비상 키트**: 금고 만들기의 마지막 단계(`#kit-dialog`: 나중에 / 내려받기 / 인쇄)와 금고 설정 › 마스터 키(`#kit-section`). 프레임 안에서 만든다. 비밀은 없다: 금고 이름·id, 만든 날짜, 키 파일 필요 여부, 서버 파일 경로 `ha_secure_keypass/vaults/<id>/current.kdbx`, 손으로 채울 빈칸(HA 주소, 마스터 비밀번호, 키 파일이 있으면 그 보관 위치). 인쇄는 프레임의 `window.print()`와 인쇄 CSS(`html.printing-kit`이면 앱을 숨기고 키트만), 내려받기는 모든 값을 이스케이프한 HTML(CSP `default-src 'none'; style-src 'unsafe-inline'`, 스크립트 없음)이다.
 
-**`lock_all` 서비스**: `ha_secure_keypass.lock_all`(관리자 전용, 필드 없음)이 **모든 사용자**의 구독에 `lock_requested`를 보낸다. 패널은 잠그고, 확장은 잠그고 세션 PIN을 지운다. WebSocket `lock_all`(§2)은 자기 패널·확장만 잠근다. 이벤트는 그 순간 구독 중인 곳에만 가고 서버가 기억하지 않는다. 오프라인이거나 다시 연결하는 중인 패널·확장, 막 잠금을 풀어 아직 구독 전인 확장은 받지 못하고, 자체 자동 잠금이나 사용자가 잠글 때까지 열려 있다(실제 HA 확인 스크립트는 잠금 해제 뒤 3초 기다린 다음 서비스를 부른다).
+**`lock_all` 서비스**: `ha_secure_keypass.lock_all`(관리자 전용, 필드 없음)이 **모든 사용자**의 구독에 `lock_requested{lock_seq}`를 보낸다. 패널은 잠그고, 확장은 잠그고 세션 PIN을 지운다. WebSocket `lock_all`(§2)은 자기 패널·확장만 잠근다.
+
+**놓친 "모두 잠그기"**: 요청은 이벤트로 보내기만 하지 않고 인덱스(`.storage/ha_secure_keypass`)에 센다. 서비스는 `lock_seq_all`을, WebSocket `lock_all`은 그 사용자의 `lock_seq_users[user_id]`를 1 올린다. 사용자의 횟수 `lock_seq`는 둘의 합이고, 늘기만 하며 HA를 다시 시작해도 남는다. 이벤트를 먼저 보내고 디스크에 쓴다. 모든 `subscribe`는 결과 다음 첫 이벤트로 `lock_state{lock_seq}`를 보내고 `GET /vaults`도 `lock_seq`를 준다. 그래서 그 순간 구독 중이 아니던 곳(오프라인, 다시 연결하는 중, 막 잠금을 풀어 아직 구독 전)도 다시 연결하면 횟수가 바뀐 것을 보고 잠근다. 다시 연결하기 전까지는 자체 자동 잠금이 지킨다.
+
+- 패널: 셸이 패널을 연 뒤 첫 `lock_state`를 기준으로 삼는다(`lock-count.ts`). HA 프런트엔드는 다시 연결하면 구독을 스스로 다시 하므로, 그때 온 `lock_state`의 횟수가 다르면 프레임에 `lock_requested`를 보낸다(프레임 프로토콜은 그대로). 실시간 `lock_requested`의 횟수는 새 기준이 되고, 패널 요소가 페이지에서 빠지면 기준을 버린다(새 프레임은 잠긴 채 시작한다)
+- 확장: 엔진이 마지막으로 본 횟수를 IndexedDB META `lock_seq`에 두고(offscreen 문서가 다시 떠도, 캐시로 열어도 남는다) 금고를 열 때 그 값을 세션의 기준으로 삼는다. `lock_state`, 금고 목록, 동기화 중 목록 조회에서 다른 횟수를 보면 그 세션을 잠그고 PIN을 지운다. 금고가 잠겨 있을 때는 횟수만 적어 두고, 세션 PIN은 쓰려 할 때 거부된다(위 세션 PIN). 로그아웃하면 횟수도 잊는다
+- 횟수를 보내지 않는 옛 통합에서는 전과 같다(횟수 없는 `lock_requested`도 잠근다)
 
 **수리 항목**(`issues.py`, 고칠 흐름 없음, 개수만 넣는다 I6): `insecure_connection`(HA가 HTTPS를 직접 제공하지 않고 HTTPS 주소도 모른다), `weak_kdf`(Argon2 메모리 16 MiB 미만 또는 반복 2 미만, AES-KDF 1,000,000회 미만), `storage_near_limit`(옵션 크기 한도의 80% 초과), `frontend_missing`(프레임 HTML 없음, 오류). 설정 항목을 불러올 때, 금고가 바뀔 때마다, HA URL 설정이 바뀔 때 다시 계산하고, 언로드하면 지운다. 앞의 둘은 [SECURITY.md](../SECURITY.md)로 안내한다. HA는 `repairs.py`를 고칠 흐름이 있는 플랫폼으로 불러오므로 이름을 `issues.py`로 했다.
 

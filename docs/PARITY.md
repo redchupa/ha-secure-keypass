@@ -151,7 +151,7 @@
 | 계정 조회 | `get-logins` | 🔁 | M2 | 확장프로그램이 금고를 직접 열어 찾는다(offscreen 엔진) · `packages/extension/test/engine.test.ts` |
 | 계정 저장·갱신 | `set-login` | ✅ | M2 | 팝업 저장, 같은 주소·아이디면 갱신 확인 · `packages/core/test/logins.test.ts`, `e2e/extension.spec.ts` |
 | 비밀번호 생성 | `generate-password` | ✅ | M2 | 팝업 생성기(`@haskp/core/generator`) · `packages/core/test/generator-strength.test.ts` |
-| 데이터베이스 잠금 | `lock-database` | ✅ | M2 | 팝업 잠금, 자동 잠금, `lock_all`(M5: 관리자용 서비스 `ha_secure_keypass.lock_all`은 모든 사용자, 세션 PIN도 지움) · `packages/extension/test/engine.test.ts`, `tests/test_m5_server.py` |
+| 데이터베이스 잠금 | `lock-database` | ✅ | M2 | 팝업 잠금, 자동 잠금, `lock_all`(M5: 관리자용 서비스 `ha_secure_keypass.lock_all`은 모든 사용자, 세션 PIN도 지움. 서버가 횟수를 세어 그때 연결돼 있지 않던 패널·확장도 다시 연결하면 잠금) · `packages/extension/test/engine.test.ts`, `tests/test_m5_server.py` |
 | 잠긴 데이터베이스 잠금 해제 요청 | `Config::Browser_UnlockDatabase` | ✅ | M2 | 팝업 잠금 해제 화면 · `e2e/extension.spec.ts` |
 | 그룹 조회·생성 | `get-database-groups`, `create-new-group` | ✅ | M2, M4 | M2: 저장 그룹 `HA Secure KeyPass`를 자동으로 만든다. M4: 팝업 추가·저장 제안에서 그룹 고르기, 기본 그룹·매번 묻기 · `packages/extension/test/page-integration.test.ts` |
 | TOTP 조회 | `get-totp` | ✅ | M4 | 엔진 `totp`(주소에 맞는 항목만) · `e2e/extension-m4.spec.ts` |
