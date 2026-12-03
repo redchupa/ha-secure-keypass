@@ -26,6 +26,7 @@ import {
   clampIcon,
   ICON_KEY,
 } from './groups';
+import { isExcludedFromReports, setExcludedFromReports } from '../reports/flags';
 import { pushHistory, type Kdbx, type KdbxEntry, type KdbxGroup } from './kdbx';
 
 export const STANDARD_FIELDS = ['Title', 'UserName', 'Password', 'URL', 'Notes'] as const;
@@ -65,6 +66,8 @@ export interface EntryEdit {
   attributes: AttributeData[];
   /** KeePassXC browser integration options (M4); left as they are when missing. */
   browser?: EntryBrowserOptions;
+  /** "Exclude from database reports" (M6); left as it is when missing. */
+  excludeFromReports?: boolean;
 }
 
 export interface EntryData extends EntryEdit {
@@ -180,6 +183,7 @@ function editOf(entry: KdbxEntry): EntryEdit {
     bgColor: entry.bgColor ?? '',
     attributes: customAttributes(entry),
     browser: entryBrowserOptions(entry),
+    excludeFromReports: isExcludedFromReports(entry),
   };
 }
 
@@ -285,6 +289,9 @@ function applyEdit(db: Kdbx, entry: KdbxEntry, edit: Partial<EntryEdit>): void {
   if (edit.fgColor !== undefined) entry.fgColor = edit.fgColor || undefined;
   if (edit.bgColor !== undefined) entry.bgColor = edit.bgColor || undefined;
   if (edit.browser) applyEntryBrowserOptions(entry, edit.browser);
+  if (edit.excludeFromReports !== undefined) {
+    setExcludedFromReports(db, entry, edit.excludeFromReports);
+  }
 }
 
 async function applyAttachments(

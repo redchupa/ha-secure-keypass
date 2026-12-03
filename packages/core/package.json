@@ -24,7 +24,9 @@
     "./io": "./src/io/index.ts",
     "./quickunlock": "./src/quickunlock/index.ts",
     "./quickunlock/webauthn": "./src/quickunlock/webauthn.ts",
-    "./quickunlock/format": "./src/quickunlock/format.ts"
+    "./quickunlock/format": "./src/quickunlock/format.ts",
+    "./reports": "./src/reports/index.ts",
+    "./reports/hibp-range": "./src/reports/hibp-range.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"

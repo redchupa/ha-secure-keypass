@@ -9,6 +9,9 @@
  * Assistant backup restore does. "Lock all" is counted like the integration
  * counts it: every subscription starts with `lock_state`, and `reconnect`
  * subscribes again the way the frontend does after the connection dropped.
+ * M6: the owner's statistics switch (`publish_stats`), the `stats/report`
+ * command, and `startCard`, which shows the Lovelace card instead of the
+ * panel.
  */
 const API = '/api/ha_secure_keypass';
 const SIGNATURE = 0x9aa2d903;
@@ -22,6 +25,8 @@ let lockSeq = 0;
 const uploads = [];
 const wsCalls = [];
 const devices = [];
+/** `stats/report` messages the integration accepted (M6). */
+const statsReports = [];
 /** Panel quick-unlock records, like the integration's index keeps them (M5). */
 let quick = [];
 const MAX_QUICK_PER_VAULT = 10;
@@ -40,6 +45,7 @@ function record(meta) {
     color: null,
     icon: null,
     credentials_epoch: 0,
+    publish_stats: false,
     ...meta,
     owner_user_id: 'test-user',
     sha256: '',
@@ -194,10 +200,20 @@ async function callWS(message) {
     case 'ha_secure_keypass/vaults/update': {
       const stored = vaults.get(message.vault_id);
       if (!stored) throw { code: 'not_found', message: 'not_found' };
-      for (const key of ['label', 'color', 'icon']) {
+      for (const key of ['label', 'color', 'icon', 'publish_stats']) {
         if (key in message) stored.meta[key] = message[key];
       }
       return record(stored.meta);
+    }
+    case 'ha_secure_keypass/stats/report': {
+      const stored = vaults.get(message.vault_id);
+      if (!stored) throw { code: 'not_found', message: 'not_found' };
+      if (!stored.meta.publish_stats) throw { code: 'forbidden', message: 'forbidden' };
+      if (message.revision > stored.meta.revision) {
+        throw { code: 'invalid_request', message: 'invalid_request' };
+      }
+      statsReports.push(structuredClone(message));
+      return { accepted: true };
     }
     case 'ha_secure_keypass/vaults/backups':
       return {
@@ -319,6 +335,27 @@ async function startPanel() {
   document.body.append(panel);
 }
 
+/** The Lovelace card (M6) with a configuration, as a dashboard shows it. */
+async function startCard(config = {}) {
+  await import('/card.js');
+  const card = document.createElement('ha-secure-keypass-card');
+  card.setConfig({ type: 'custom:ha-secure-keypass-card', ...config });
+  card.hass = makeHass();
+  document.body.append(card);
+}
+
+/** The card editor, answering with the configuration it would save. */
+async function startCardEditor(config = {}) {
+  await import('/card.js');
+  const editor = document.createElement('ha-secure-keypass-card-editor');
+  editor.addEventListener('config-changed', (event) => {
+    window.__editorConfig = event.detail.config;
+  });
+  editor.setConfig({ type: 'custom:ha-secure-keypass-card', ...config });
+  editor.hass = makeHass();
+  document.body.append(editor);
+}
+
 function toBase64(buffer) {
   let text = '';
   for (const byte of new Uint8Array(buffer)) text += String.fromCharCode(byte);
@@ -332,6 +369,12 @@ function fromBase64(text) {
 
 window.__fake = {
   startPanel,
+  startCard,
+  startCardEditor,
+  statsReports: () => statsReports.map((item) => ({ ...item })),
+  setPublishStats(id, value) {
+    vaults.get(id).meta.publish_stats = value;
+  },
   vaultIds: () => [...vaults.keys()],
   revisions: () => [...vaults.values()].map((vault) => vault.meta.revision),
   epochs: () => [...vaults.values()].map((vault) => vault.meta.credentials_epoch ?? 0),

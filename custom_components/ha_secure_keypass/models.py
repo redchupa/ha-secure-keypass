@@ -11,8 +11,9 @@ from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import callback
+from homeassistant.util.hass_dict import HassKey
 
-from .const import WRITES_PER_MINUTE
+from .const import DOMAIN, WRITES_PER_MINUTE
 from .devices import DeviceRegistry
 from .vault_manager import VaultManager
 
@@ -83,6 +84,12 @@ class SubscriptionHub:
         return sum(len(listeners) for listeners in self._listeners.values())
 
 
+# The hub belongs to the run, like the WebSocket commands: open panels and
+# extensions keep their live events (``lock_requested`` among them) when the
+# entry reloads after an options change.
+DATA_HUB: HassKey[SubscriptionHub] = HassKey(f"{DOMAIN}_hub")
+
+
 @dataclass(slots=True)
 class HaSecureKeyPassData:
     """State kept on ``entry.runtime_data``.
@@ -99,6 +106,8 @@ class HaSecureKeyPassData:
     integration_version: str = "0.0.0"
     frame_html: str | None = None
     shell_version: str = "0"
+    # Cache-busting version of the Lovelace card module; "0" when missing.
+    card_version: str = "0"
 
 
 type HaSecureKeyPassConfigEntry = ConfigEntry[HaSecureKeyPassData]

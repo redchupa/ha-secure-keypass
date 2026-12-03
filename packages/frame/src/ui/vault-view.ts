@@ -2,7 +2,8 @@
  * Unlocked vault (KeePassXC DatabaseWidget): sidebar (groups, tags, saved
  * searches, recycle bin), toolbar with KeePassXC search, the entry table with
  * selectable columns, the preview pane, and the dialogs for entries, groups,
- * clone, move, TOTP, generator, vault settings, import, export and settings.
+ * clone, move, TOTP, generator, reports, vault settings, import, export and
+ * settings.
  */
 import { css, html, LitElement, nothing, type PropertyValues } from 'lit';
 import {
@@ -35,6 +36,7 @@ import {
   mdiPlus,
   mdiQrcode,
   mdiRestore,
+  mdiShieldCheckOutline,
   mdiViewColumnOutline,
 } from '@mdi/js';
 import { TABLE_COLUMNS, type GeneratorPrefs, type TableColumn } from '@haskp/core/frame-protocol';
@@ -58,6 +60,7 @@ import './generator';
 import { iconGrid, itemIcon } from './icons';
 import './import-export';
 import { cssProps } from './css-props';
+import './reports';
 import { baseStyles, formatDate, formatDateTime, icon, onEnter, svgPath, type T } from './shared';
 import type { SidebarSelection } from './sidebar';
 import './sidebar';
@@ -67,7 +70,14 @@ const REVEAL_MS = 30_000;
 const SEARCH_DEBOUNCE_MS = 150;
 
 type Dialog =
-  null | 'generator' | 'vault-settings' | 'import' | 'export' | 'app-settings' | 'save-search';
+  | null
+  | 'generator'
+  | 'reports'
+  | 'vault-settings'
+  | 'import'
+  | 'export'
+  | 'app-settings'
+  | 'save-search';
 
 interface GroupEditing {
   id: string | null;
@@ -1082,6 +1092,14 @@ export class VaultView extends LitElement {
           <button
             type="button"
             role="menuitem"
+            id="open-reports"
+            @click=${() => (this.dialog = 'reports')}
+          >
+            ${icon(mdiShieldCheckOutline)} ${t('tools.reports')}
+          </button>
+          <button
+            type="button"
+            role="menuitem"
             id="open-import"
             @click=${() => (this.dialog = 'import')}
           >
@@ -2035,6 +2053,15 @@ export class VaultView extends LitElement {
     const { t, state, controller } = this;
     const close = () => (this.dialog = null);
     switch (this.dialog) {
+      case 'reports':
+        return html`<haskp-reports
+          .controller=${controller}
+          .state=${state}
+          .t=${t}
+          .language=${this.language}
+          @edit-entry=${(e: CustomEvent<string>) => (this.editing = { id: e.detail, groupId: null })}
+          @closed=${close}
+        ></haskp-reports>`;
       case 'vault-settings':
         return html`<haskp-vault-settings
           .controller=${controller}

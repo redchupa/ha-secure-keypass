@@ -20,19 +20,52 @@
           "backup_keep_recent": "Recent backups to keep",
           "backup_keep_days": "Daily backups to keep (days)",
           "show_in_sidebar": "Show in sidebar",
-          "sidebar_title": "Sidebar title"
+          "sidebar_title": "Sidebar title",
+          "stats_sensors": "Statistics sensors"
         },
         "data_description": {
           "max_vault_mb": "Uploads larger than this are rejected. Attachments make vaults grow.",
           "backup_keep_recent": "The newest backups are always kept.",
           "backup_keep_days": "In addition, the newest backup of each day is kept for this many days. 0 turns this off.",
           "show_in_sidebar": "When off, the panel is still reachable at its address.",
-          "sidebar_title": "Name shown in the sidebar."
+          "sidebar_title": "Name shown in the sidebar.",
+          "stats_sensors": "Lets vault owners publish a vault's numbers (entries, weak, reused and expired passwords, next expiry) as sensors. Each owner still turns it on per vault in the panel. Sensor names show the vault name, and every user can see them."
         }
       }
     },
     "error": {
       "invalid_title": "Enter a title of 1 to 50 characters."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "vault_count": {
+        "name": "Vaults"
+      },
+      "entries": {
+        "name": "Entries"
+      },
+      "weak": {
+        "name": "Weak passwords"
+      },
+      "reused": {
+        "name": "Reused passwords"
+      },
+      "expired": {
+        "name": "Expired entries"
+      },
+      "next_expiry": {
+        "name": "Next expiry"
+      },
+      "last_modified": {
+        "name": "Last modified"
+      },
+      "revision": {
+        "name": "Revision"
+      },
+      "size": {
+        "name": "Size"
+      }
     }
   },
   "issues": {
@@ -51,12 +84,39 @@
     "storage_near_limit": {
       "title": "Vaults close to the size limit",
       "description": "{count} vault(s) use more than 80% of the {limit_mb} MB limit. Uploads above the limit are refused. Remove large attachments or raise the limit in the integration options."
+    },
+    "new_device": {
+      "title": "New browser connected to HA Secure KeyPass",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "New browser connected",
+            "description": "{user} connected a browser named \"{device}\" to HA Secure KeyPass on {date}. That browser can download {user}'s encrypted vaults; opening them still takes the master password.\n\nIf nobody recognises it, disconnect it here and ask {user} to change their Home Assistant password.",
+            "menu_options": {
+              "confirm": "I know this browser",
+              "revoke": "Disconnect this browser"
+            }
+          }
+        },
+        "abort": {
+          "not_loaded": "HA Secure KeyPass is not loaded.",
+          "device_gone": "This browser is no longer connected."
+        }
+      }
     }
   },
   "services": {
     "lock_all": {
       "name": "Lock all vaults",
       "description": "Locks every open vault in the panel and in connected browser extensions, for all users. Extensions also forget their session PIN."
+    },
+    "backup_now": {
+      "name": "Back up vaults now",
+      "description": "Copies the current file of every vault into its backup ring, then applies the retention policy. Returns the number of vaults backed up."
+    },
+    "prune_backups": {
+      "name": "Prune vault backups",
+      "description": "Deletes the backups that the retention policy in the integration options no longer keeps. Returns the number of backups deleted."
     }
   },
   "exceptions": {

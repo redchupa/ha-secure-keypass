@@ -12,14 +12,17 @@ from typing import Any
 
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.util import dt as dt_util
 import voluptuous as vol
 
 from .const import (
     CREDENTIAL_ID_RE,
     DOMAIN,
     ERR_NOT_LOADED,
+    MAX_STAT_COUNT,
     PRF_SALT_RE,
     QUICK_UNLOCK_BUNDLE_RE,
+    STAT_COUNTS,
     WS_EVENT_LOCK_REQUESTED,
     WS_EVENT_LOCK_STATE,
     WS_EVENT_PREFS_UPDATED,
@@ -37,6 +40,29 @@ CREDENTIAL_ID = vol.All(str, vol.Match(CREDENTIAL_ID_RE))
 PRF_SALT = vol.All(str, vol.Match(PRF_SALT_RE))
 QUICK_UNLOCK_BUNDLE = vol.All(str, vol.Match(QUICK_UNLOCK_BUNDLE_RE))
 EPOCH = vol.All(int, vol.Range(min=0, max=0xFFFFFFFF))
+# Longest ISO 8601 time the statistics report accepts (with microseconds and
+# a zone it is 32 characters).
+MAX_TIME_LENGTH = 40
+
+
+def stat_count(value: Any) -> int:
+    """A statistics count (M6): a whole number, never a boolean or text."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise vol.Invalid("expected a whole number")
+    if not 0 <= value <= MAX_STAT_COUNT:
+        raise vol.Invalid("count out of range")
+    return value
+
+
+def utc_time(value: Any) -> str:
+    """An ISO 8601 time with a zone, returned in UTC."""
+    if not isinstance(value, str) or len(value) > MAX_TIME_LENGTH:
+        raise vol.Invalid("expected an ISO 8601 time")
+    parsed = dt_util.parse_datetime(value)
+    if parsed is None or parsed.tzinfo is None:
+        raise vol.Invalid("expected an ISO 8601 time with a zone")
+    return dt_util.as_utc(parsed).isoformat()
+
 
 # Entry table columns the panel can show (KeePassXC EntryModel).
 TABLE_COLUMNS = (
@@ -136,6 +162,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
         ws_quick_unlock_list,
         ws_quick_unlock_put,
         ws_quick_unlock_delete,
+        ws_stats_report,
     ):
         websocket_api.async_register_command(hass, command)
 
@@ -189,7 +216,7 @@ def ws_vaults_list(
         return
     vaults = data.manager.index.vaults_for_user(connection.user.id)
     connection.send_result(
-        msg["id"], {"vaults": [record.as_dict() for record in vaults]}
+        msg["id"], {"vaults": [record.public() for record in vaults]}
     )
 
 
@@ -200,6 +227,7 @@ def ws_vaults_list(
         vol.Optional("label"): str,
         vol.Optional("color"): vol.Any(None, str),
         vol.Optional("icon"): vol.Any(None, str),
+        vol.Optional("publish_stats"): STRICT_BOOL,
     }
 )
 @websocket_api.async_response
@@ -208,7 +236,7 @@ async def ws_vaults_update(
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
-    """Rename a vault or change its color/icon (owner only)."""
+    """Rename a vault, change its color/icon or publish its statistics (owner)."""
     if (data := _data_or_error(hass, connection, msg["id"])) is None:
         return
     try:
@@ -219,11 +247,12 @@ async def ws_vaults_update(
             label=msg.get("label"),
             color=_clearable(msg, "color"),
             icon=_clearable(msg, "icon"),
+            publish_stats=msg.get("publish_stats"),
         )
     except VaultError as err:
         _send_vault_error(connection, msg["id"], err)
         return
-    connection.send_result(msg["id"], record.as_dict())
+    connection.send_result(msg["id"], record.public())
 
 
 @websocket_api.websocket_command(
@@ -303,7 +332,7 @@ async def ws_vaults_restore_backup(
     except VaultError as err:
         _send_vault_error(connection, msg["id"], err)
         return
-    connection.send_result(msg["id"], record.as_dict())
+    connection.send_result(msg["id"], record.public())
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/prefs/get"})
@@ -579,3 +608,40 @@ async def ws_quick_unlock_delete(
         _send_vault_error(connection, msg["id"], err)
         return
     connection.send_result(msg["id"], {})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/stats/report",
+        vol.Required("vault_id"): VAULT_ID,
+        vol.Required("revision"): REVISION,
+        **{vol.Required(key): stat_count for key in STAT_COUNTS},
+        vol.Required("next_expiry"): vol.Any(None, utc_time),
+    }
+)
+@websocket_api.async_response
+async def ws_stats_report(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Statistics the panel computed from a vault it opened, for the sensors.
+
+    Counts and the next expiry only; nothing names an entry (invariant I6).
+    Accepted while the owner publishes the vault's statistics (M6).
+    """
+    if (data := _data_or_error(hass, connection, msg["id"])) is None:
+        return
+    try:
+        check_rate(data, connection.user.id)
+        accepted = await data.manager.report_stats(
+            connection.user.id,
+            msg["vault_id"],
+            revision=msg["revision"],
+            counts={key: msg[key] for key in STAT_COUNTS},
+            next_expiry=msg["next_expiry"],
+        )
+    except VaultError as err:
+        _send_vault_error(connection, msg["id"], err)
+        return
+    connection.send_result(msg["id"], {"accepted": accepted})

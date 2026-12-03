@@ -49,6 +49,8 @@ QUICK_UNLOCK_BUNDLE_RE: Final = re.compile(r"^[A-Za-z0-9+/]{4,2048}={0,2}$")
 
 # Services.
 SERVICE_LOCK_ALL: Final = "lock_all"
+SERVICE_BACKUP_NOW: Final = "backup_now"
+SERVICE_PRUNE_BACKUPS: Final = "prune_backups"
 
 # Options flow.
 CONF_MAX_VAULT_MB: Final = "max_vault_mb"
@@ -56,12 +58,30 @@ CONF_BACKUP_KEEP_RECENT: Final = "backup_keep_recent"
 CONF_BACKUP_KEEP_DAYS: Final = "backup_keep_days"
 CONF_SHOW_IN_SIDEBAR: Final = "show_in_sidebar"
 CONF_SIDEBAR_TITLE: Final = "sidebar_title"
+# Per-vault statistics sensors (M6). Off by default: entity names carry the
+# vault label, and every Home Assistant user sees entities (I10).
+CONF_STATS_SENSORS: Final = "stats_sensors"
 
 DEFAULT_MAX_VAULT_MB: Final = 32
 DEFAULT_BACKUP_KEEP_RECENT: Final = 20
 DEFAULT_BACKUP_KEEP_DAYS: Final = 30
 DEFAULT_SHOW_IN_SIDEBAR: Final = True
 DEFAULT_SIDEBAR_TITLE: Final = "KeyPass"
+DEFAULT_STATS_SENSORS: Final = False
+
+# Statistics a client reports for a vault whose owner publishes them (M6):
+# counts and the next expiry only, never titles, URLs or values (I6).
+STAT_COUNTS: Final = ("entries", "weak", "reused", "expired")
+MAX_STAT_COUNT: Final = 10_000_000
+
+# Dispatcher signal: the vault index changed (sensors read it again).
+SIGNAL_VAULTS_CHANGED: Final = f"{DOMAIN}_vaults_changed"
+
+# Device entries carry the author's sponsor details on purpose
+# (MASTER_PLAN.md, "후원 메타"). They are public, not secrets.
+DEVICE_MANUFACTURER: Final = "우*만"
+DEVICE_MODEL: Final = "토스 1000-1261-7813"
+DEVICE_SW_VERSION: Final = "커피 한잔은 사랑입니다"
 
 # HTTP paths.
 API_BASE: Final = "/api/ha_secure_keypass"

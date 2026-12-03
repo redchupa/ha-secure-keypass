@@ -12,7 +12,7 @@ import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.typing import MockHAClientWebSocket
 
-from custom_components.ha_secure_keypass.const import API_BASE
+from custom_components.ha_secure_keypass.const import API_BASE, DOMAIN
 from custom_components.ha_secure_keypass.index_store import (
     DEFAULT_GENERATOR_PREFS,
     DEFAULT_PREFS,
@@ -301,3 +301,24 @@ async def test_subscription_cleanup(
     await ws.socket.close()
     await hass.async_block_till_done()
     assert hub.subscriber_count() == 0
+
+
+async def test_subscription_outlives_a_reload(
+    hass: HomeAssistant, setup_entry: MockConfigEntry, ws: Ws, http: TestClient
+) -> None:
+    """Open panels and browsers keep their live events when the entry
+    reloads (an options change); "lock all" still reaches them."""
+    assert (await ws.call("subscribe"))["success"]
+    first = await ws.socket.receive_json()
+    assert first["event"] == {"event": "lock_state", "lock_seq": 0}
+
+    assert await hass.config_entries.async_reload(setup_entry.entry_id)
+    await hass.async_block_till_done()
+
+    vault_id = await create_vault(http)
+    event = await ws.socket.receive_json()
+    assert event["event"]["event"] == "vault_updated"
+    assert event["event"]["vault_id"] == vault_id
+    await hass.services.async_call(DOMAIN, "lock_all", {}, blocking=True)
+    event = await ws.socket.receive_json()
+    assert event["event"] == {"event": "lock_requested", "lock_seq": 1}

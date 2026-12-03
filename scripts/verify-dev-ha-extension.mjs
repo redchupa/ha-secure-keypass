@@ -6,6 +6,9 @@
  * 2. the extension signs in through Home Assistant's own login page
  *    (chrome.identity.launchWebAuthFlow, PKCE) and registers itself; the
  *    device is listed by ha_secure_keypass/devices/list
+ *    (M6) the `ha_secure_keypass_device_registered` event names ids only;
+ *    administrators get a "new browser" repair notice that stores no names,
+ *    whose fix flow names the browser and closes on "I know this browser"
  * 3. popup: unlock → the page's login → filled; a login typed on the page is
  *    saved → uploaded as ciphertext, `updated_by` names the device
  *    (M5) a session PIN set in the options page reopens the vault; the
@@ -114,6 +117,7 @@ function ws(accessToken) {
   const socket = new WebSocket(`${base.replace(/^http/, 'ws')}/api/websocket`);
   let nextId = 1;
   const pending = new Map();
+  const listeners = new Map();
   const ready = new Promise((resolveReady, rejectReady) => {
     socket.onmessage = (event) => {
       const message = JSON.parse(event.data);
@@ -124,7 +128,7 @@ function ws(accessToken) {
       else if (message.type === 'result') {
         pending.get(message.id)?.(message);
         pending.delete(message.id);
-      }
+      } else if (message.type === 'event') listeners.get(message.id)?.(message.event);
     };
   });
   return {
@@ -134,6 +138,16 @@ function ws(accessToken) {
       return new Promise((resolveCall) => {
         pending.set(id, resolveCall);
         socket.send(JSON.stringify({ id, type, ...payload }));
+      });
+    },
+    /** Home Assistant bus events of one type (`subscribe_events`). */
+    async subscribe(eventType, callback) {
+      await ready;
+      const id = nextId++;
+      listeners.set(id, callback);
+      return new Promise((resolveCall) => {
+        pending.set(id, resolveCall);
+        socket.send(JSON.stringify({ id, type: 'subscribe_events', event_type: eventType }));
       });
     },
     close: () => socket.close(),
@@ -198,6 +212,10 @@ try {
   });
   vaultId = (await created.json()).vault_id;
   check('vault_created', created.status === 201, vaultId);
+  const registeredEvents = [];
+  await socket.subscribe('ha_secure_keypass_device_registered', (event) =>
+    registeredEvents.push(event),
+  );
 
   // 2. The extension (test build) signs in through HA's login page.
   execFileSync(
@@ -261,6 +279,55 @@ try {
   check(
     'device_has_no_token_fields',
     !JSON.stringify(listed.result).match(/refresh_token|token_id/),
+  );
+
+  // M6: the bus event names ids only; administrators get a notice to confirm.
+  const registeredEvent = registeredEvents.find(
+    (event) => event.data?.device_id === device?.device_id,
+  );
+  check(
+    'm6_device_registered_event_ids_only',
+    Boolean(registeredEvent) &&
+      Object.keys(registeredEvent.data).sort().join(',') === 'client,device_id,user_id' &&
+      !JSON.stringify(registeredEvent).includes(`M2 check ${stamp}`),
+    registeredEvent ? Object.keys(registeredEvent.data).sort().join(', ') : 'no event',
+  );
+  const repairsApi = (path, body) =>
+    fetch(`${base}/api/repairs/${path}`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${tokens.access_token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    }).then((response) => response.json());
+  const issueId = `new_device_${device?.device_id}`;
+  const notice = (await socket.call('repairs/list_issues')).result?.issues?.find(
+    (issue) => issue.domain === 'ha_secure_keypass' && issue.issue_id === issueId,
+  );
+  const fix = notice
+    ? await repairsApi('issues/fix', { handler: 'ha_secure_keypass', issue_id: issueId })
+    : null;
+  const confirmed = fix?.flow_id
+    ? await repairsApi(`issues/fix/${fix.flow_id}`, { next_step_id: 'confirm' })
+    : null;
+  const noticeAfter = (await socket.call('repairs/list_issues')).result?.issues?.some(
+    (issue) => issue.issue_id === issueId,
+  );
+  check(
+    'm6_new_browser_notice',
+    Boolean(notice) &&
+      notice.is_fixable === true &&
+      notice.severity === 'warning' &&
+      Object.keys(notice.translation_placeholders ?? {}).length === 0 &&
+      fix?.type === 'menu' &&
+      String(fix.menu_options) === 'confirm,revoke' &&
+      String(fix.description_placeholders?.device ?? '').includes('M2 check') &&
+      confirmed?.type === 'create_entry' &&
+      noticeAfter === false,
+    notice
+      ? `menu ${fix?.menu_options}, placeholders stored: ${JSON.stringify(notice.translation_placeholders)}`
+      : 'no notice',
   );
 
   // 3. Choose the vault, unlock in the popup, fill the test page.

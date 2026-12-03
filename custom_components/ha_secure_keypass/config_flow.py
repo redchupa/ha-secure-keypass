@@ -20,11 +20,13 @@ from .const import (
     CONF_MAX_VAULT_MB,
     CONF_SHOW_IN_SIDEBAR,
     CONF_SIDEBAR_TITLE,
+    CONF_STATS_SENSORS,
     DEFAULT_BACKUP_KEEP_DAYS,
     DEFAULT_BACKUP_KEEP_RECENT,
     DEFAULT_MAX_VAULT_MB,
     DEFAULT_SHOW_IN_SIDEBAR,
     DEFAULT_SIDEBAR_TITLE,
+    DEFAULT_STATS_SENSORS,
     DOMAIN,
     NAME,
     SIDEBAR_TITLE_MAX_LENGTH,
@@ -66,6 +68,10 @@ def options_schema(options: dict[str, Any]) -> vol.Schema:
                 CONF_SIDEBAR_TITLE,
                 default=options.get(CONF_SIDEBAR_TITLE, DEFAULT_SIDEBAR_TITLE),
             ): selector.TextSelector(),
+            vol.Required(
+                CONF_STATS_SENSORS,
+                default=options.get(CONF_STATS_SENSORS, DEFAULT_STATS_SENSORS),
+            ): selector.BooleanSelector(),
         }
     )
 
@@ -95,7 +101,7 @@ class HaSecureKeyPassConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class OptionsFlowHandler(OptionsFlowWithReload):
-    """Limits, backup retention and sidebar settings; reloads the entry."""
+    """Limits, backups, sidebar and statistics sensors; reloads the entry."""
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
@@ -116,6 +122,7 @@ class OptionsFlowHandler(OptionsFlowWithReload):
                         CONF_BACKUP_KEEP_DAYS: int(user_input[CONF_BACKUP_KEEP_DAYS]),
                         CONF_SHOW_IN_SIDEBAR: bool(user_input[CONF_SHOW_IN_SIDEBAR]),
                         CONF_SIDEBAR_TITLE: title,
+                        CONF_STATS_SENSORS: bool(user_input[CONF_STATS_SENSORS]),
                     }
                 )
         current = user_input if user_input is not None else self.config_entry.options

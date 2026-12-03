@@ -25,6 +25,7 @@ const COVERAGE: Record<string, { rule: string; tests: Row[] }> = {
         'packages/frame/test/controller-m5.test.ts',
         'never sends a PRF output, key part or password to the shell (I1)',
       ],
+      ['tests/test_invariants.py', 'def test_stats_fields_accept_counts_and_times_only'],
     ],
   },
   I2: {
@@ -35,6 +36,14 @@ const COVERAGE: Record<string, { rule: string; tests: Row[] }> = {
       ['packages/core/test/frame-protocol.test.ts', "describe('shell → frame'"],
       ['packages/core/test/frame-protocol-fuzz.test.ts', 'shell ↔ frame schema fuzzing (M5)'],
       ['e2e/panel.spec.ts', 'I2 end to end'],
+      [
+        'packages/frame/test/controller-m6.test.ts',
+        'sends only five-character SHA-1 prefixes and finds the breached passwords',
+      ],
+      [
+        'packages/shell/test/m6.test.ts',
+        'asks for the prefix alone, padded, without cookies, referrer or redirects',
+      ],
     ],
   },
   I3: {
@@ -66,7 +75,9 @@ const COVERAGE: Record<string, { rule: string; tests: Row[] }> = {
     rule: 'Secrets never reach logs, diagnostics, events or entity attributes.',
     tests: [
       ['tests/test_invariants.py', 'def test_nothing_secret_in_logs'],
-      ['tests/test_invariants.py', 'def test_no_entities_attributes_or_diagnostics'],
+      ['tests/test_invariants.py', 'def test_entities_and_diagnostics_reviewed_for_i6'],
+      ['tests/test_m6_server.py', 'def test_diagnostics_hold_counts_and_versions'],
+      ['tests/test_m6_server.py', 'def test_vault_sensors_show_reported_counts'],
       ['tests/test_devices.py', 'I6: the bus event carries ids only.'],
       ['tests/test_m5_server.py', 'def test_quick_unlock_bundles_are_not_logged'],
       ['tests/test_m5_server.py', 'def test_weak_kdf_issue_counts_only'],
@@ -121,6 +132,7 @@ const COVERAGE: Record<string, { rule: string; tests: Row[] }> = {
       ],
       ['e2e/extension-m4.spec.ts', 'automatic one-time code: off by default (I10)'],
       ['e2e/panel.spec.ts', 'does not start the vault frame over plain HTTP'],
+      ['tests/test_m6_server.py', 'def test_vault_sensors_need_both_switches'],
     ],
   },
 };

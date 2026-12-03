@@ -1,5 +1,5 @@
 /**
- * Copies the built frame and shell into the integration's frontend/ folder
+ * Copies the built frame, shell and card into the integration's frontend/ folder
  * (git-ignored; CI puts it into the release zip, PLAN.md D10).
  */
 import { copyFileSync, mkdirSync, statSync } from 'node:fs';
@@ -11,6 +11,7 @@ const TARGET = resolve(ROOT, 'custom_components', 'ha_secure_keypass', 'frontend
 const FILES = [
   ['packages/frame/dist/frame.html', 'frame.html'],
   ['packages/shell/dist/shell.js', 'shell.js'],
+  ['packages/shell/dist/card.js', 'card.js'],
 ];
 
 mkdirSync(TARGET, { recursive: true });

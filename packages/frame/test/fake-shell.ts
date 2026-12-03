@@ -6,6 +6,9 @@
  * M5: quick unlock records on the "server", a simulated passkey
  * authenticator (PRF = HMAC-SHA256 per credential), and the shell's memory of
  * the highest revision seen (rollback warnings).
+ *
+ * M6: statistics reports, the HIBP range proxy (canned ranges, errors,
+ * delays) and the card policy of the real shell (card-policy.ts).
  */
 import {
   DEFAULT_PREFS,
@@ -19,6 +22,7 @@ import {
   type ShellToFrame,
   type VaultMeta,
 } from '../../core/src/frame-protocol';
+import { allowedInMode, refusal } from '../../shell/src/card-policy';
 
 interface StoredVault {
   meta: VaultMeta;
@@ -78,6 +82,25 @@ export class FakeShell {
   readonly prfOutputs: string[] = [];
   /** WebAuthn error code to answer with instead of a result. */
   webauthnError: string | null = null;
+  /** `stats/report` payloads, in order (M6). */
+  readonly statsReports: Record<string, unknown>[] = [];
+  /** Answer `stats/report` with this error code instead (e.g. "not_published"). */
+  statsError: string | null = null;
+  /** HIBP: every prefix the frame asked for, and the canned range per prefix. */
+  readonly hibpPrefixes: string[] = [];
+  readonly hibpRanges = new Map<string, string>();
+  /** HIBP: prefixes answered with `hibpErrorCode` instead of a range. */
+  readonly hibpFailOn = new Set<string>();
+  hibpErrorCode = 'network';
+  /** HIBP: delay before each answer (ms), to stop a running check. */
+  hibpDelayMs = 0;
+  /** HIBP: the most range requests open at once. */
+  hibpMaxInFlight = 0;
+  #hibpInFlight = 0;
+  /** Apply the real shell's card policy (the frame was started as a card). */
+  cardPolicy = false;
+  /** Messages the card policy refused. */
+  readonly refused: FrameToShell[] = [];
   #nextId = 1;
 
   constructor() {
@@ -87,7 +110,7 @@ export class FakeShell {
     this.#port.onmessage = (event: MessageEvent) => this.#handle(event.data);
   }
 
-  init(pending: PendingStash[] = []): InitMessage {
+  init(pending: PendingStash[] = [], extra: Partial<InitMessage> = {}): InitMessage {
     return {
       type: 'haskp:init',
       v: 1,
@@ -95,7 +118,14 @@ export class FakeShell {
       theme: { dark: false, vars: {} },
       vaults: [...this.vaults.values()].map((vault) => vault.meta),
       pending,
+      ...extra,
     };
+  }
+
+  /** The init a Lovelace card's shell sends: card mode, no pending stashes. */
+  cardInit(vaultId?: string): InitMessage {
+    this.cardPolicy = true;
+    return this.init([], { mode: 'card', ...(vaultId ? { vault_id: vaultId } : {}) });
   }
 
   close(): void {
@@ -166,6 +196,12 @@ export class FakeShell {
     const message = parseFrameMessage(raw);
     if (!message) {
       this.invalid.push(raw);
+      return;
+    }
+    if (this.cardPolicy && !allowedInMode('card', message)) {
+      this.refused.push(message);
+      const reply = refusal(message);
+      if (reply) this.post(reply);
       return;
     }
     this.#route(message);
@@ -381,6 +417,14 @@ export class FakeShell {
             reply(saved);
             return;
           }
+          case 'stats/report':
+            if (this.statsError) {
+              this.post({ type: 'ws_result', req: message.req, ok: false, code: this.statsError });
+              return;
+            }
+            this.statsReports.push({ ...message.payload });
+            reply({});
+            return;
           case 'quick_unlock/delete':
             this.quick = this.quick.filter(
               (item) =>
@@ -406,6 +450,9 @@ export class FakeShell {
       case 'webauthn_get':
         void this.#webauthnGet(message.req, message.passkeys);
         return;
+      case 'hibp_range':
+        void this.#hibpRange(message.req, message.prefix);
+        return;
       case 'accept_revision':
         this.seen.set(message.vault_id, message.revision);
         this.accepted.push({ vault_id: message.vault_id, revision: message.revision });
@@ -413,6 +460,22 @@ export class FakeShell {
       case 'pong':
         return;
     }
+  }
+
+  async #hibpRange(req: number, prefix: string): Promise<void> {
+    this.hibpPrefixes.push(prefix);
+    this.hibpMaxInFlight = Math.max(this.hibpMaxInFlight, ++this.#hibpInFlight);
+    if (this.hibpDelayMs > 0) await new Promise((resolve) => setTimeout(resolve, this.hibpDelayMs));
+    this.#hibpInFlight--;
+    if (this.hibpFailOn.has(prefix)) {
+      this.post({ type: 'hibp_range_result', req, ok: false, code: this.hibpErrorCode });
+      return;
+    }
+    // Like the real API: padding lines with count 0 among the real ones.
+    const body = [this.hibpRanges.get(prefix) ?? '', 'FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF:0']
+      .filter(Boolean)
+      .join('\n');
+    this.post({ type: 'hibp_range_result', req, ok: true, body });
   }
 
   #noteSeen(vaultId: string, revision: number): void {

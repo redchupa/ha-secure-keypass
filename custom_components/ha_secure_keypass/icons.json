@@ -1,7 +1,44 @@
 {
+  "entity": {
+    "sensor": {
+      "vault_count": {
+        "default": "mdi:shield-key-outline"
+      },
+      "entries": {
+        "default": "mdi:key-chain-variant"
+      },
+      "weak": {
+        "default": "mdi:shield-alert-outline"
+      },
+      "reused": {
+        "default": "mdi:content-duplicate"
+      },
+      "expired": {
+        "default": "mdi:clock-alert-outline"
+      },
+      "next_expiry": {
+        "default": "mdi:calendar-clock"
+      },
+      "last_modified": {
+        "default": "mdi:clock-edit-outline"
+      },
+      "revision": {
+        "default": "mdi:counter"
+      },
+      "size": {
+        "default": "mdi:database-outline"
+      }
+    }
+  },
   "services": {
     "lock_all": {
       "service": "mdi:lock-alert-outline"
+    },
+    "backup_now": {
+      "service": "mdi:backup-restore"
+    },
+    "prune_backups": {
+      "service": "mdi:delete-sweep-outline"
     }
   }
 }

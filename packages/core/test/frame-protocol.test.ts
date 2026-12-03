@@ -209,11 +209,23 @@ describe('shell → frame', () => {
     };
     expect(isInitMessage(init)).toBe(true);
     expect(isInitMessage({ ...init, v: 2 })).toBe(false);
-    const plain = { ...meta, color: null, icon: null, credentials_epoch: 0 };
+    const plain = { ...meta, color: null, icon: null, credentials_epoch: 0, publish_stats: false };
     expect(toVaultMeta({ ...meta, owner_user_id: 'u1', sha256: 'abc' })).toEqual(plain);
     expect(
       toVaultMeta({ ...meta, color: '#112233', icon: 'mdi:home-lock', credentials_epoch: 2 }),
-    ).toEqual({ ...meta, color: '#112233', icon: 'mdi:home-lock', credentials_epoch: 2 });
+    ).toEqual({
+      ...meta,
+      color: '#112233',
+      icon: 'mdi:home-lock',
+      credentials_epoch: 2,
+      publish_stats: false,
+    });
+    // The server's stored statistics never reach the frame through the metadata.
+    expect(toVaultMeta({ ...meta, publish_stats: true, stats: { entries: 3 } } as never)).toEqual({
+      ...plain,
+      publish_stats: true,
+    });
+    expect(toVaultMeta({ ...meta, publish_stats: 'yes' })).toEqual(plain);
     // Unsafe public metadata is dropped, not passed on.
     expect(toVaultMeta({ ...meta, color: 'url(x)', icon: '<svg>' })).toEqual(plain);
     expect(toVaultMeta({ ...meta, vault_id: 'nope' })).toBeNull();
@@ -416,5 +428,85 @@ describe('M5 messages', () => {
     expect(toQuickUnlockInfo({ ...record, epoch: 1.5 })).toBeNull();
     expect(toQuickUnlockInfo({ ...record, created_at: 'x'.repeat(41) })).toBeNull();
     expect(toQuickUnlockInfo([])).toBeNull();
+  });
+});
+
+describe('M6 messages', () => {
+  const VAULT = 'a'.repeat(32);
+  const ws = (command: string, payload: Record<string, unknown>) =>
+    parseFrameMessage({ type: 'ws_call', req: 9, command, payload });
+  const report = {
+    vault_id: VAULT,
+    revision: 4,
+    entries: 120,
+    weak: 3,
+    reused: 5,
+    expired: 1,
+    next_expiry: '2027-01-10T09:00:00.000Z',
+  };
+
+  it('sends only a five-digit SHA-1 prefix to the shell (HIBP k-anonymity)', () => {
+    const hibp = (prefix: unknown) => parseFrameMessage({ type: 'hibp_range', req: 1, prefix });
+    expect(hibp('0BEEC')).not.toBeNull();
+    expect(hibp('0beec')).toBeNull();
+    expect(hibp('0BEEC7')).toBeNull();
+    expect(hibp('0BEE')).toBeNull();
+    expect(hibp('0BEEC7B5EA3F0FDBC95D0DD47F3C5BC275DA8A33')).toBeNull();
+    expect(hibp('hunter2')).toBeNull();
+    expect(hibp(12345)).toBeNull();
+    expect(
+      parseFrameMessage({ type: 'hibp_range', req: 1, prefix: '0BEEC', password: 'x' }),
+    ).toBeNull();
+    expect(
+      parseFrameMessage({ type: 'hibp_range', req: 1, prefix: '0BEEC', hash: 'x' }),
+    ).toBeNull();
+  });
+
+  it('accepts a range body up to the size limit', () => {
+    const ok = { type: 'hibp_range_result', req: 1, ok: true, body: 'A'.repeat(35) + ':1' };
+    expect(parseShellMessage(ok)).not.toBeNull();
+    expect(parseShellMessage({ ...ok, body: 'x'.repeat(3 * 1024 * 1024) })).toBeNull();
+    expect(parseShellMessage({ ...ok, body: 5 })).toBeNull();
+    expect(
+      parseShellMessage({ type: 'hibp_range_result', req: 1, ok: false, code: 'rate_limited' }),
+    ).not.toBeNull();
+    expect(
+      parseShellMessage({ type: 'hibp_range_result', req: 1, ok: false, body: 'x' }),
+    ).toBeNull();
+  });
+
+  it('reports counts and the next expiry only', () => {
+    expect(ws('stats/report', report)).not.toBeNull();
+    expect(ws('stats/report', { ...report, next_expiry: null })).not.toBeNull();
+    expect(ws('stats/report', { ...report, next_expiry: '2027-01-10' })).toBeNull();
+    expect(ws('stats/report', { ...report, next_expiry: 'tomorrow' })).toBeNull();
+    expect(ws('stats/report', { ...report, weak: -1 })).toBeNull();
+    expect(ws('stats/report', { ...report, entries: 1.5 })).toBeNull();
+    expect(ws('stats/report', { ...report, revision: 0 })).toBeNull();
+    expect(ws('stats/report', { ...report, titles: ['Bank'] })).toBeNull();
+    const { expired: _expired, ...missing } = report;
+    expect(ws('stats/report', missing)).toBeNull();
+  });
+
+  it('lets the owner turn statistics publishing on and off', () => {
+    expect(ws('vaults/update', { vault_id: VAULT, publish_stats: true })).not.toBeNull();
+    expect(ws('vaults/update', { vault_id: VAULT, publish_stats: false })).not.toBeNull();
+    expect(ws('vaults/update', { vault_id: VAULT, publish_stats: 'yes' })).toBeNull();
+  });
+
+  it('starts the frame in panel or card mode', () => {
+    const init = {
+      type: 'haskp:init',
+      v: 1,
+      language: 'en',
+      theme: { dark: false, vars: {} },
+      vaults: [],
+      pending: [],
+    };
+    expect(isInitMessage(init)).toBe(true);
+    expect(isInitMessage({ ...init, mode: 'card', vault_id: VAULT })).toBe(true);
+    expect(isInitMessage({ ...init, mode: 'panel' })).toBe(true);
+    expect(isInitMessage({ ...init, mode: 'editor' })).toBe(false);
+    expect(isInitMessage({ ...init, mode: 'card', vault_id: '../x' })).toBe(false);
   });
 });

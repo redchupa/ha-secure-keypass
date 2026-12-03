@@ -350,6 +350,7 @@ export class EntryEditor extends LitElement {
           bgColor: rest.bgColor,
           attributes: rest.attributes.map((attribute) => ({ ...attribute })),
           ...(rest.browser ? { browser: { ...rest.browser } } : {}),
+          excludeFromReports: rest.excludeFromReports ?? false,
         };
         this.history = this.controller.history(this.entryId);
       }
@@ -987,6 +988,17 @@ export class EntryEditor extends LitElement {
             </div>`
           : nothing
       }
+
+      <label class="inline" title=${t('entry.exclude_reports_hint')}>
+        <input
+          type="checkbox"
+          name="exclude-reports"
+          .checked=${Boolean(edit.excludeFromReports)}
+          @change=${(e: Event) =>
+            this.#patch({ excludeFromReports: (e.target as HTMLInputElement).checked })}
+        />
+        ${t('entry.exclude_reports')}
+      </label>
 
       <h3>${t('entry.colors')}</h3>
       <div class="grid2">

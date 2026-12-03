@@ -86,14 +86,25 @@ class VaultRecord:
     updated_by: dict[str, str | None] = field(default_factory=dict)
     credentials_epoch: int = 0
     members: list[str] = field(default_factory=list)
+    # M6: the owner publishes the vault's statistics as sensors.
+    publish_stats: bool = False
+    # The last counts a client reported (``stats/report``): the revision they
+    # describe, the counts and the next expiry. Kept for the sensors only.
+    stats: dict[str, Any] | None = None
 
     def can_access(self, user_id: str) -> bool:
         """Owner and members may read and write the vault body."""
         return user_id == self.owner_user_id or user_id in self.members
 
     def as_dict(self) -> dict[str, Any]:
-        """Serialisable form for storage and the APIs."""
+        """Serialisable form for storage."""
         return asdict(self)
+
+    def public(self) -> dict[str, Any]:
+        """What the APIs return: the metadata without the stored statistics."""
+        data = asdict(self)
+        data.pop("stats")
+        return data
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> VaultRecord:

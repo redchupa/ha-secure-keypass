@@ -1,6 +1,8 @@
 /**
  * Root element: picks the screen, shows notices and toasts, tracks activity
- * and visibility for auto-lock, and keeps the UI language in sync.
+ * and visibility for auto-lock, and keeps the UI language in sync. In card
+ * mode (the Lovelace card, M6) it shows the compact unlock form and the
+ * read-only card view, never the editing screens.
  */
 import { css, html, LitElement, nothing } from 'lit';
 import { mdiAlertOutline, mdiClose, mdiFileDownloadOutline, mdiPrinterOutline } from '@mdi/js';
@@ -8,6 +10,7 @@ import type { Translator } from '@haskp/core/i18n';
 import type { FrameController, FrameState, Toast } from '../controller';
 import { downloadKit, kitSheet, printKit } from './kit';
 import { baseStyles, icon } from './shared';
+import './card-view';
 import './create-view';
 import './unlock-view';
 import './vault-view';
@@ -65,6 +68,13 @@ export class FrameApp extends LitElement {
         margin: 0;
         flex: 1;
       }
+      .card-message {
+        max-width: 440px;
+        margin: 32px auto;
+        padding: 0 16px;
+        text-align: center;
+        color: var(--muted);
+      }
       .toast {
         position: fixed;
         inset-inline: 0;
@@ -119,9 +129,37 @@ export class FrameApp extends LitElement {
   readonly #t = (key: string, params?: Record<string, string | number>) =>
     this.translator.t(key, params);
 
+  /** The Lovelace card: one vault, unlock and read only. */
+  #cardScreen() {
+    const { state, controller } = this;
+    const t = this.#t;
+    if (state.cardVaultMissing) {
+      return html`<p class="card-message" id="card-vault-missing">${t('card.vault_missing')}</p>`;
+    }
+    switch (state.screen) {
+      case 'create':
+        return html`<p class="card-message" id="card-no-vault">${t('card.no_vault')}</p>`;
+      case 'unlock':
+        return html`<haskp-unlock
+          compact
+          .controller=${controller}
+          .state=${state}
+          .t=${t}
+        ></haskp-unlock>`;
+      case 'unlocked':
+        return html`<haskp-card-view
+          .controller=${controller}
+          .state=${state}
+          .t=${t}
+          .language=${this.translator.language}
+        ></haskp-card-view>`;
+    }
+  }
+
   #screen() {
     const { state, controller } = this;
     const t = this.#t;
+    if (state.mode === 'card') return this.#cardScreen();
     switch (state.screen) {
       case 'create':
         return html`<haskp-create
@@ -148,6 +186,8 @@ export class FrameApp extends LitElement {
   #notices() {
     const t = this.#t;
     const { state } = this;
+    // The card never uploads: it shows the warnings, the panel offers the choices.
+    const panel = state.mode === 'panel';
     const rolledBack = state.screen === 'unlocked' ? state.rolledBack : null;
     // The in-session choice comes first; the cross-session warning waits for it.
     const older = state.screen === 'unlocked' && !rolledBack ? state.olderServerCopy : null;
@@ -158,9 +198,13 @@ export class FrameApp extends LitElement {
           ? html`<div class="notice" data-tone="warning" id="older-server-copy">
               ${icon(mdiAlertOutline)}
               <p>${t('sync.older_server', { server: older.server, seen: older.seen })}</p>
-              <button type="button" @click=${() => this.controller.acceptOlderCopy()}>
-                ${t('sync.accept_older')}
-              </button>
+              ${
+                panel
+                  ? html`<button type="button" @click=${() => this.controller.acceptOlderCopy()}>
+                      ${t('sync.accept_older')}
+                    </button>`
+                  : nothing
+              }
             </div>`
           : nothing
       }
@@ -169,12 +213,20 @@ export class FrameApp extends LitElement {
           ? html`<div class="notice" data-tone="warning">
               ${icon(mdiAlertOutline)}
               <p>${t('sync.rolled_back', { server: rolledBack.server, seen: rolledBack.seen })}</p>
-              <button type="button" @click=${() => void this.controller.useServer()}>
-                ${t('sync.use_server')}
-              </button>
-              <button type="button" class="primary" @click=${() => void this.controller.keepMine()}>
-                ${t('sync.keep_mine')}
-              </button>
+              ${
+                panel
+                  ? html`<button type="button" @click=${() => void this.controller.useServer()}>
+                        ${t('sync.use_server')}
+                      </button>
+                      <button
+                        type="button"
+                        class="primary"
+                        @click=${() => void this.controller.keepMine()}
+                      >
+                        ${t('sync.keep_mine')}
+                      </button>`
+                  : nothing
+              }
             </div>`
           : nothing
       }

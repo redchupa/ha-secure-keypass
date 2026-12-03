@@ -3,13 +3,21 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
+from datetime import timedelta
 from pathlib import Path
 import re
 
 from aiohttp.test_utils import TestClient
-from homeassistant.core import HomeAssistant
+from homeassistant.components import frontend
+from homeassistant.const import EVENT_PANELS_UPDATED
+from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.util import dt as dt_util
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_capture_events,
+    async_fire_time_changed,
+)
 
 from custom_components.ha_secure_keypass import panel
 from custom_components.ha_secure_keypass.const import (
@@ -23,6 +31,20 @@ from custom_components.ha_secure_keypass.const import (
 )
 
 type ClientFactory = Callable[..., Awaitable[TestClient]]
+
+
+def card_urls(hass: HomeAssistant) -> list[str]:
+    """Card modules the frontend loads on every page."""
+    urls = hass.data[frontend.DATA_EXTRA_MODULE_URL].urls
+    return sorted(url for url in urls if url.startswith(f"{STATIC_BASE}/card.js"))
+
+
+async def wait_past_unregister_delay(hass: HomeAssistant) -> None:
+    """Let the time an unloaded entry keeps its panel and card run out."""
+    async_fire_time_changed(
+        hass, dt_util.utcnow() + timedelta(seconds=panel.UNREGISTER_DELAY + 1)
+    )
+    await hass.async_block_till_done()
 
 
 async def test_frame_served_with_fresh_nonce(
@@ -98,8 +120,107 @@ async def test_panel_registered_for_all_users(
     assert config["module_url"].startswith(f"{STATIC_BASE}/shell.js?v=")
     assert config["module_url"] != f"{STATIC_BASE}/shell.js?v=0"
 
+
+async def test_reload_keeps_the_panel_and_card(
+    hass: HomeAssistant, setup_entry: MockConfigEntry
+) -> None:
+    """An options change reloads the entry; open panels must not notice.
+
+    Removing the panel even for a moment makes the frontend send every open
+    panel to the default dashboard, which closes its vault.
+    """
+    panels = hass.data["frontend_panels"]
+    before = panels[PANEL_URL_PATH]
+    cards = card_urls(hass)
+    assert len(cards) == 1
+    updates = async_capture_events(hass, EVENT_PANELS_UPDATED)
+
+    assert await hass.config_entries.async_reload(setup_entry.entry_id)
+    await hass.async_block_till_done()
+    await wait_past_unregister_delay(hass)
+
+    assert panels[PANEL_URL_PATH] is before
+    assert card_urls(hass) == cards
+    assert updates == []
+
+
+async def test_changed_options_replace_the_panel_in_place(
+    hass: HomeAssistant, setup_entry: MockConfigEntry
+) -> None:
+    """A new sidebar title replaces the panel with no gap the frontend sees."""
+    found: list[bool] = []
+
+    @callback
+    def panels_updated(_event: Event) -> None:
+        # The frontend asks for the panels once this event reaches it: on a
+        # later turn of the event loop at the earliest.
+        hass.loop.call_soon(
+            lambda: found.append(PANEL_URL_PATH in hass.data["frontend_panels"])
+        )
+
+    hass.bus.async_listen(EVENT_PANELS_UPDATED, panels_updated)
+    hass.config_entries.async_update_entry(
+        setup_entry, options={**setup_entry.options, CONF_SIDEBAR_TITLE: "Vault"}
+    )
+    assert await hass.config_entries.async_reload(setup_entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert found
+    assert all(found)
+    assert hass.data["frontend_panels"][PANEL_URL_PATH].sidebar_title == "Vault"
+
+
+async def test_rebuilt_frontend_replaces_the_modules(
+    hass: HomeAssistant, setup_entry: MockConfigEntry, frontend_dir: Path
+) -> None:
+    """New files after a reload get new versions; the old card goes."""
+    shell_before = hass.data["frontend_panels"][PANEL_URL_PATH].config["_panel_custom"][
+        "module_url"
+    ]
+    cards_before = card_urls(hass)
+    (frontend_dir / "shell.js").write_text("export const v2 = 1;\n", encoding="utf-8")
+    (frontend_dir / "card.js").write_text("export const v2 = 1;\n", encoding="utf-8")
+
+    assert await hass.config_entries.async_reload(setup_entry.entry_id)
+    await hass.async_block_till_done()
+
+    shell = hass.data["frontend_panels"][PANEL_URL_PATH].config["_panel_custom"][
+        "module_url"
+    ]
+    assert shell != shell_before
+    cards = card_urls(hass)
+    assert len(cards) == 1
+    assert cards != cards_before
+
+
+async def test_unloaded_entry_unregisters_after_a_delay(
+    hass: HomeAssistant, setup_entry: MockConfigEntry
+) -> None:
+    """An entry that stays unloaded (disabled) takes the panel and card away."""
     assert await hass.config_entries.async_unload(setup_entry.entry_id)
+    await hass.async_block_till_done()
+    # Still there: a reload sets the entry up again within milliseconds.
+    assert PANEL_URL_PATH in hass.data["frontend_panels"]
+    assert len(card_urls(hass)) == 1
+
+    await wait_past_unregister_delay(hass)
     assert PANEL_URL_PATH not in hass.data["frontend_panels"]
+    assert card_urls(hass) == []
+
+    assert await hass.config_entries.async_setup(setup_entry.entry_id)
+    await hass.async_block_till_done()
+    assert PANEL_URL_PATH in hass.data["frontend_panels"]
+    assert len(card_urls(hass)) == 1
+
+
+async def test_removed_entry_unregisters_at_once(
+    hass: HomeAssistant, setup_entry: MockConfigEntry
+) -> None:
+    """Deleting the integration takes the panel and card away immediately."""
+    await hass.config_entries.async_remove(setup_entry.entry_id)
+    await hass.async_block_till_done()
+    assert PANEL_URL_PATH not in hass.data["frontend_panels"]
+    assert card_urls(hass) == []
 
 
 async def test_options_hide_panel_from_sidebar(

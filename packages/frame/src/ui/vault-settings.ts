@@ -1,12 +1,14 @@
 /**
  * Vault settings (KeePassXC DatabaseSettingsDialog): General, public metadata
- * on the server, Security (cipher, KDF, format), Master key with the
- * emergency kit, panel quick unlock with passkeys (M5), and the server's
- * backup ring (list, download, restore).
+ * on the server and statistics publishing (M6), Security (cipher, KDF,
+ * format), Master key with the emergency kit, panel quick unlock with
+ * passkeys (M5), the server's backup ring (list, download, restore) and
+ * Maintenance (custom icons, M6).
  */
 import { css, html, LitElement, nothing } from 'lit';
 import {
   mdiBackupRestore,
+  mdiBroom,
   mdiDelete,
   mdiDownload,
   mdiFileDownloadOutline,
@@ -17,6 +19,7 @@ import {
 import {
   generateKeyFile,
   type GeneralSettings,
+  type IconUsage,
   type SecurityInfo,
   type SecuritySettings,
 } from '@haskp/core/vault';
@@ -25,7 +28,7 @@ import { formatSize } from './entry-editor';
 import { downloadKit, kitSheet, printKit } from './kit';
 import { baseStyles, formatDateTime, icon, readFile, type T } from './shared';
 
-type Tab = 'general' | 'public' | 'security' | 'master' | 'quick' | 'backups';
+type Tab = 'general' | 'public' | 'security' | 'master' | 'quick' | 'backups' | 'maintenance';
 
 const ICON_CHOICES = [
   'mdi:shield-key-outline',
@@ -53,7 +56,10 @@ export class VaultSettingsDialog extends LitElement {
     label: { state: true },
     color: { state: true },
     vaultIcon: { state: true },
+    publishStats: { state: true },
     passkeyLabel: { state: true },
+    icons: { state: true },
+    iconSelection: { state: true },
   };
 
   declare controller: FrameController;
@@ -74,7 +80,10 @@ export class VaultSettingsDialog extends LitElement {
   declare label: string;
   declare color: string;
   declare vaultIcon: string;
+  declare publishStats: boolean;
   declare passkeyLabel: string;
+  declare icons: IconUsage[];
+  declare iconSelection: Set<string>;
 
   constructor() {
     super();
@@ -86,7 +95,10 @@ export class VaultSettingsDialog extends LitElement {
     this.label = '';
     this.color = '';
     this.vaultIcon = '';
+    this.publishStats = false;
     this.passkeyLabel = '';
+    this.icons = [];
+    this.iconSelection = new Set();
   }
 
   static override styles = [
@@ -134,6 +146,15 @@ export class VaultSettingsDialog extends LitElement {
       .info {
         color: var(--success);
       }
+      .list li img.custom-icon {
+        width: 24px;
+        height: 24px;
+        image-rendering: pixelated;
+      }
+      .list li input[type='checkbox'] {
+        width: auto;
+        min-height: 0;
+      }
       .warning-box {
         border-inline-start: 4px solid var(--warning);
         padding: 8px 12px;
@@ -152,6 +173,7 @@ export class VaultSettingsDialog extends LitElement {
     this.label = meta?.label ?? '';
     this.color = meta?.color ?? '';
     this.vaultIcon = meta?.icon ?? '';
+    this.publishStats = meta?.publish_stats ?? false;
   }
 
   override firstUpdated(): void {
@@ -170,6 +192,10 @@ export class VaultSettingsDialog extends LitElement {
     this.tab = tab;
     this.message = null;
     if (tab === 'backups') void this.controller.loadBackups();
+    if (tab === 'maintenance') {
+      this.icons = this.controller.customIconUsage();
+      this.iconSelection = new Set();
+    }
     if (tab === 'quick') {
       if (!this.passkeyLabel) this.passkeyLabel = this.t('quick.default_label');
       void this.controller.loadPasskeys();
@@ -297,16 +323,28 @@ export class VaultSettingsDialog extends LitElement {
           </select>
         </label>
       </div>
+      <label class="inline">
+        <input
+          type="checkbox"
+          id="publish-stats"
+          .checked=${this.publishStats}
+          @change=${(e: Event) => (this.publishStats = (e.target as HTMLInputElement).checked)}
+        />
+        ${t('vault_settings.publish_stats')}
+      </label>
+      <p class="hint">${t('vault_settings.publish_stats_hint')}</p>
       <div class="actions">
         <button
           type="button"
           class="primary"
+          id="save-public"
           ?disabled=${!this.label.trim()}
           @click=${() =>
             void this.controller.updateVaultMeta({
               label: this.label.trim(),
               color: this.color || null,
               icon: this.vaultIcon || null,
+              publish_stats: this.publishStats,
             })}
         >
           ${t('common.save')}
@@ -764,6 +802,96 @@ export class VaultSettingsDialog extends LitElement {
     `;
   }
 
+  // ------------------------------------------------------------- maintenance
+
+  #deleteIcons(): void {
+    const ids = [...this.iconSelection];
+    if (ids.length === 0) return;
+    if (!confirm(this.t('maintenance.delete_confirm', { count: ids.length }))) return;
+    const count = this.controller.removeCustomIcons(ids);
+    this.icons = this.controller.customIconUsage();
+    this.iconSelection = new Set();
+    this.message = { key: 'maintenance.deleted', tone: 'info', params: { count } };
+  }
+
+  #purgeIcons(): void {
+    const count = this.controller.purgeUnusedIcons();
+    this.icons = this.controller.customIconUsage();
+    this.iconSelection = new Set();
+    this.message =
+      count > 0
+        ? { key: 'maintenance.deleted', tone: 'info', params: { count } }
+        : { key: 'maintenance.none_unused', tone: 'info' };
+  }
+
+  #maintenanceTab() {
+    const { t } = this;
+    const icons = this.icons;
+    const anyUnused = icons.some((usage) => usage.entries === 0 && usage.groups === 0);
+    return html`
+      <h3>${t('maintenance.icons')}</h3>
+      <p class="hint">${t('maintenance.icons_hint')}</p>
+      ${
+        icons.length === 0
+          ? html`<p class="hint" id="icons-empty">${t('maintenance.icons_empty')}</p>`
+          : html`<ul class="list" id="icon-list">
+              ${icons.map(
+                (usage, index) =>
+                  html`<li data-icon=${usage.id}>
+                    <input
+                      type="checkbox"
+                      aria-label=${t('maintenance.icon_select', { number: index + 1 })}
+                      .checked=${this.iconSelection.has(usage.id)}
+                      @change=${(e: Event) => {
+                        const next = new Set(this.iconSelection);
+                        if ((e.target as HTMLInputElement).checked) next.add(usage.id);
+                        else next.delete(usage.id);
+                        this.iconSelection = next;
+                      }}
+                    />
+                    ${
+                      this.state.iconUrls[usage.id]
+                        ? html`<img
+                            class="custom-icon"
+                            alt=""
+                            src=${this.state.iconUrls[usage.id]!}
+                          />`
+                        : nothing
+                    }
+                    <span class="grow">
+                      ${t('maintenance.icon_uses', {
+                        entries: usage.entries,
+                        groups: usage.groups,
+                        history: usage.history,
+                      })}
+                    </span>
+                  </li>`,
+              )}
+            </ul>`
+      }
+      <div class="actions">
+        <button
+          type="button"
+          class="outlined"
+          id="purge-icons"
+          ?disabled=${!anyUnused}
+          @click=${() => this.#purgeIcons()}
+        >
+          ${icon(mdiBroom)} ${t('maintenance.purge')}
+        </button>
+        <button
+          type="button"
+          class="outlined danger"
+          id="delete-icons"
+          ?disabled=${this.iconSelection.size === 0}
+          @click=${() => this.#deleteIcons()}
+        >
+          ${icon(mdiDelete)} ${t('maintenance.delete_selected')}
+        </button>
+      </div>
+    `;
+  }
+
   override render() {
     const { t } = this;
     if (!this.general) return nothing;
@@ -774,6 +902,7 @@ export class VaultSettingsDialog extends LitElement {
       ['master', t('vault_settings.tab_master')],
       ['quick', t('vault_settings.tab_quick')],
       ['backups', t('vault_settings.tab_backups')],
+      ['maintenance', t('vault_settings.tab_maintenance')],
     ];
     let body;
     switch (this.tab) {
@@ -791,6 +920,9 @@ export class VaultSettingsDialog extends LitElement {
         break;
       case 'backups':
         body = this.#backupsTab();
+        break;
+      case 'maintenance':
+        body = this.#maintenanceTab();
         break;
       default:
         body = this.#generalTab();

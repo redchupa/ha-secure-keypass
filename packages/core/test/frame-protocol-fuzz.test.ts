@@ -86,6 +86,7 @@ const FRAME_SAMPLES: Record<string, unknown>[] = [
     passkeys: [{ credential_id: CREDENTIAL, prf_salt: B64_32 }],
   },
   { type: 'accept_revision', vault_id: VAULT, revision: 2 },
+  { type: 'hibp_range', req: 8, prefix: '0BEEC' },
   { type: 'pong' },
 ];
 
@@ -111,6 +112,15 @@ const WS_SAMPLES: Record<string, Record<string, unknown>> = {
     bundle: 'AAAA',
   },
   'quick_unlock/delete': { vault_id: VAULT, credential_id: CREDENTIAL },
+  'stats/report': {
+    vault_id: VAULT,
+    revision: 3,
+    entries: 10,
+    weak: 1,
+    reused: 2,
+    expired: 0,
+    next_expiry: null,
+  },
 };
 
 /** One sample per shell → frame type (and per ok/error branch). */
@@ -133,6 +143,13 @@ const SHELL_SAMPLES: Record<string, unknown>[] = [
     prf_output: B64_32,
   },
   { type: 'webauthn_result', req: 4, ok: false, code: 'not_allowed' },
+  {
+    type: 'hibp_range_result',
+    req: 5,
+    ok: true,
+    body: `${'7B5EA3F0FDBC95D0DD47F3C5BC275DA8A33'}:9`,
+  },
+  { type: 'hibp_range_result', req: 5, ok: false, code: 'network' },
   { type: 'ping' },
 ];
 
@@ -227,7 +244,7 @@ const PARSERS: Parser[] = [
 function allowedKeys(parser: Parser): Set<string> {
   const keys = new Set(parser.samples.flatMap((sample) => Object.keys(sample)));
   if (parser.name === 'toVaultMeta')
-    ['color', 'icon', 'credentials_epoch'].forEach((k) => keys.add(k));
+    ['color', 'icon', 'credentials_epoch', 'publish_stats'].forEach((k) => keys.add(k));
   if (parser.name === 'toPrefs') Object.keys(DEFAULT_PREFS).forEach((k) => keys.add(k));
   return keys;
 }

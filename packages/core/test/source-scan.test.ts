@@ -71,8 +71,9 @@ describe('source scan', () => {
     ['packages/core/src/quickunlock/index.ts', 'quick unlock bundles: HKDF + AES-GCM'],
     ['packages/core/src/totp/index.ts', 'RFC 6238: HMAC-SHA-1/256/512'],
     ['packages/core/src/io/bitwarden.ts', 'Bitwarden import: PBKDF2, HKDF, AES-CBC + HMAC'],
+    ['packages/core/src/reports/hibp.ts', 'HIBP k-anonymity: SHA-1'],
     ['packages/extension/src/shared/oauth.ts', 'OAuth PKCE: SHA-256'],
-    ['packages/shell/src/panel.ts', 'upload checksum: SHA-256'],
+    ['packages/shell/src/frame-host.ts', 'upload checksum: SHA-256'],
   ]);
   const ALGORITHMS = new Set([
     'AES-GCM',

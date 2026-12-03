@@ -18,6 +18,7 @@
  *   origin to run it), so the PRF output reaches the frame through the shell.
  */
 import { isBase64Of32, isCredentialId } from './quickunlock/webauthn';
+import { isHibpPrefix, MAX_RANGE_BYTES } from './reports/hibp-range';
 
 export const PROTOCOL_VERSION = 1;
 
@@ -57,6 +58,8 @@ export interface VaultMeta {
   icon: string | null;
   /** Bumped by the server whenever an upload carries a new master key. */
   credentials_epoch: number;
+  /** The owner publishes the vault's statistics as Home Assistant sensors (M6). */
+  publish_stats?: boolean;
 }
 
 /** A passkey registered for panel quick unlock (`quick_unlock/list`, M5). */
@@ -238,6 +241,9 @@ export interface ReadyMessage {
   v: typeof PROTOCOL_VERSION;
 }
 
+/** `card`: the Lovelace card's read-only view of one vault (M6). */
+export type FrameMode = 'panel' | 'card';
+
 export interface InitMessage {
   type: 'haskp:init';
   v: typeof PROTOCOL_VERSION;
@@ -245,6 +251,10 @@ export interface InitMessage {
   theme: ThemeInfo;
   vaults: VaultMeta[];
   pending: PendingStash[];
+  /** Missing means `panel` (M1–M5 shells). */
+  mode?: FrameMode;
+  /** Card mode: the vault the card shows (the first one when missing). */
+  vault_id?: string;
 }
 
 // ------------------------------------------------------- frame → shell
@@ -264,6 +274,7 @@ export const FRAME_WS_COMMANDS = [
   'quick_unlock/list',
   'quick_unlock/put',
   'quick_unlock/delete',
+  'stats/report',
 ] as const;
 export type FrameWsCommand = (typeof FRAME_WS_COMMANDS)[number];
 
@@ -294,6 +305,8 @@ export type FrameToShell =
     }
   /** The user accepted an older server copy: this browser forgets the newer revision (M5). */
   | { type: 'accept_revision'; vault_id: string; revision: number }
+  /** HIBP k-anonymity: the first five hex digits of a password's SHA-1, nothing else (M6). */
+  | { type: 'hibp_range'; req: number; prefix: string }
   | { type: 'pong' };
 
 export type FrameToShellType = FrameToShell['type'];
@@ -308,6 +321,7 @@ export const FRAME_TO_SHELL: readonly FrameToShellType[] = [
   'webauthn_create',
   'webauthn_get',
   'accept_revision',
+  'hibp_range',
   'pong',
 ];
 
@@ -355,6 +369,9 @@ export type ShellToFrame =
       prf_output: string;
     }
   | { type: 'webauthn_result'; req: number; ok: false; code: string }
+  /** The public suffix list of one HIBP range, well-formed lines only (M6). */
+  | { type: 'hibp_range_result'; req: number; ok: true; body: string }
+  | { type: 'hibp_range_result'; req: number; ok: false; code: string }
   | { type: 'ping' };
 
 export type ShellToFrameType = ShellToFrame['type'];
@@ -366,6 +383,7 @@ export const SHELL_TO_FRAME: readonly ShellToFrameType[] = [
   'theme_changed',
   'language_changed',
   'webauthn_result',
+  'hibp_range_result',
   'ping',
 ];
 
@@ -378,7 +396,8 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 const isInt = (value: unknown): boolean => Number.isSafeInteger(value) && (value as number) >= 0;
 const isPositiveInt = (value: unknown): boolean => isInt(value) && (value as number) >= 1;
 const isTime = (value: unknown): boolean => typeof value === 'number' && Number.isFinite(value);
-const isVaultId = (value: unknown): boolean => typeof value === 'string' && VAULT_ID.test(value);
+export const isVaultId = (value: unknown): boolean =>
+  typeof value === 'string' && VAULT_ID.test(value);
 const isBuffer = (value: unknown): boolean => value instanceof ArrayBuffer;
 const isBool = (value: unknown): boolean => typeof value === 'boolean';
 const isString = (max: number) => (value: unknown) =>
@@ -401,6 +420,12 @@ const isQuickBundle = (value: unknown): boolean =>
   typeof value === 'string' && QUICK_BUNDLE.test(value);
 const isLanguage = (value: unknown): boolean =>
   typeof value === 'string' && /^(auto|[a-z]{2,3}(-[a-z0-9]{2,8})*)$/i.test(value);
+/** A statistics count (M6): a whole number, far above any real vault. */
+const isCount = (value: unknown): boolean =>
+  Number.isSafeInteger(value) && (value as number) >= 0 && (value as number) <= 10_000_000;
+/** `Date.prototype.toISOString()` output (UTC). */
+const isIsoTime = (value: unknown): boolean =>
+  typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?Z$/.test(value);
 
 export function isHttpUrlString(value: unknown): value is string {
   if (typeof value !== 'string' || value.length > MAX_URL) return false;
@@ -510,7 +535,7 @@ const WS_PAYLOADS: Record<FrameWsCommand, (payload: unknown) => boolean> = {
     matches(
       p,
       { vault_id: isVaultId },
-      { label: isLabel, color: isOptionalColor, icon: isOptionalIcon },
+      { label: isLabel, color: isOptionalColor, icon: isOptionalIcon, publish_stats: isBool },
     ),
   'vaults/backups': (p) => matches(p, { vault_id: isVaultId }),
   'vaults/restore_backup': (p) =>
@@ -532,6 +557,17 @@ const WS_PAYLOADS: Record<FrameWsCommand, (payload: unknown) => boolean> = {
       bundle: isQuickBundle,
     }),
   'quick_unlock/delete': (p) => matches(p, { vault_id: isVaultId, credential_id: isCredentialId }),
+  // Counts and the next expiry only: never titles, URLs or values (I6).
+  'stats/report': (p) =>
+    matches(p, {
+      vault_id: isVaultId,
+      revision: isPositiveInt,
+      entries: isCount,
+      weak: isCount,
+      reused: isCount,
+      expired: isCount,
+      next_expiry: (v) => v === null || isIsoTime(v),
+    }),
 };
 
 const isPasskeyRef = (value: unknown): boolean =>
@@ -580,6 +616,7 @@ const FRAME_SHAPES: Record<FrameToShellType, (message: unknown) => boolean> = {
     }),
   accept_revision: (m) =>
     matches(m, { type: isString(20), vault_id: isVaultId, revision: isPositiveInt }),
+  hibp_range: (m) => matches(m, { type: isString(20), req: isInt, prefix: isHibpPrefix }),
   pong: (m) => matches(m, { type: isString(20) }),
 };
 
@@ -630,6 +667,7 @@ export function toVaultMeta(value: unknown): VaultMeta | null {
     color: isOptionalColor(raw.color) && raw.color ? (raw.color as string) : null,
     icon: isOptionalIcon(raw.icon) && raw.icon ? (raw.icon as string) : null,
     credentials_epoch: isInt(raw.credentials_epoch) ? (raw.credentials_epoch as number) : 0,
+    publish_stats: raw.publish_stats === true,
   };
 }
 
@@ -801,6 +839,10 @@ const SHELL_SHAPES: Record<ShellToFrameType, (message: Record<string, unknown>) 
           prf_output: isBase64Of32,
         })
       : matches(m, { type: isString(20), req: isInt, ok: isBool, code: isString(40) }),
+  hibp_range_result: (m) =>
+    m.ok === true
+      ? matches(m, { type: isString(20), req: isInt, ok: isBool, body: isString(MAX_RANGE_BYTES) })
+      : matches(m, { type: isString(20), req: isInt, ok: isBool, code: isString(40) }),
   ping: (m) => matches(m, { type: isString(20) }),
 };
 
@@ -821,12 +863,16 @@ export function isReadyMessage(data: unknown): data is ReadyMessage {
 }
 
 export function isInitMessage(data: unknown): data is InitMessage {
-  return matches(data, {
-    type: (t) => t === 'haskp:init',
-    v: (v) => v === PROTOCOL_VERSION,
-    language: isString(MAX_LANGUAGE),
-    theme: isThemeInfo,
-    vaults: (list) => Array.isArray(list) && list.every(isVaultMeta),
-    pending: (list) => Array.isArray(list) && list.every(isPending),
-  });
+  return matches(
+    data,
+    {
+      type: (t) => t === 'haskp:init',
+      v: (v) => v === PROTOCOL_VERSION,
+      language: isString(MAX_LANGUAGE),
+      theme: isThemeInfo,
+      vaults: (list) => Array.isArray(list) && list.every(isVaultMeta),
+      pending: (list) => Array.isArray(list) && list.every(isPending),
+    },
+    { mode: (m) => m === 'panel' || m === 'card', vault_id: isVaultId },
+  );
 }

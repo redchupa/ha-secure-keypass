@@ -86,6 +86,14 @@ ALLOWED_WS_FIELDS = {
     "prf_salt",
     "epoch",
     "bundle",
+    # M6 statistics: the owner's publishing switch, then counts and the next
+    # expiry the panel computed (whole numbers and a time, checked below).
+    "publish_stats",
+    "entries",
+    "weak",
+    "reused",
+    "expired",
+    "next_expiry",
 }
 SECRET_LOOKING = re.compile(
     r"pass|secret|key|plain|master|token|seed|salt|otp|cred|hash", re.IGNORECASE
@@ -224,24 +232,51 @@ async def test_stored_bytes_are_exactly_the_upload(
         assert not SECRET_LOOKING.search(key) or key == "credentials_epoch", key
 
 
-def test_no_entities_attributes_or_diagnostics() -> None:
-    """I6: no entity, state attribute or diagnostics dump can carry vault data.
+def test_entities_and_diagnostics_reviewed_for_i6() -> None:
+    """I6: entities and diagnostics carry counts, sizes, times and versions.
 
-    The integration exposes vaults through its own authenticated API only. A
-    platform, attribute or diagnostics handler added later needs its own I6
-    review, and this test makes that step explicit.
+    M6 added the sensor platform and diagnostics after an I6 review: no state
+    attributes anywhere, sensors only for vaults whose owner publishes them,
+    and diagnostics built from counts (``tests/test_m6_server.py`` checks the
+    values). Another platform or an attribute needs its own review; this
+    test makes that step explicit.
     """
     package = Path(http_views.__file__).parent
-    assert not (package / "diagnostics.py").exists()
+    platforms = {
+        path.stem
+        for path in package.glob("*.py")
+        if "async_add_entities" in path.read_text(encoding="utf-8")
+    }
+    assert platforms == {"sensor"}
     for path in package.glob("*.py"):
         source = path.read_text(encoding="utf-8")
-        for marker in (
-            "async_forward_entry_setups",
-            "extra_state_attributes",
-            "async_get_config_entry_diagnostics",
-            "async_redact_data",
-        ):
-            assert marker not in source, f"{path.name}: {marker}"
+        assert "extra_state_attributes" not in source, path.name
+        assert "_attr_extra_state_attributes" not in source, path.name
+        if path.name != "diagnostics.py":
+            assert "async_get_config_entry_diagnostics" not in source, path.name
+    diagnostics = (package / "diagnostics.py").read_text(encoding="utf-8")
+    # No record field that holds text a person chose.
+    for field in ("label", "name", "color", "icon", "members", "vault_id", "user_id"):
+        assert f".{field}" not in diagnostics, field
+
+
+def test_stats_fields_accept_counts_and_times_only() -> None:
+    """I1/I6: the statistics report cannot smuggle text to the server."""
+    from custom_components.ha_secure_keypass.websocket_api import (  # noqa: PLC0415
+        stat_count,
+        utc_time,
+    )
+
+    assert stat_count(0) == 0
+    assert stat_count(42) == 42
+    for bad in (True, -1, 10_000_001, 1.5, "3", None, "hunter2"):
+        with pytest.raises(vol.Invalid):
+            stat_count(bad)
+    assert utc_time("2027-01-02T03:04:05Z") == "2027-01-02T03:04:05+00:00"
+    assert utc_time("2027-01-02T12:04:05+09:00") == "2027-01-02T03:04:05+00:00"
+    for bad in ("2027-01-02T03:04:05", "tomorrow", "x" * 41, 5, None):
+        with pytest.raises(vol.Invalid):
+            utc_time(bad)
 
 
 async def test_nothing_secret_in_logs(

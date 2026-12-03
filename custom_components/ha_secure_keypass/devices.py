@@ -23,6 +23,7 @@ from homeassistant.auth.models import (
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
+from . import issues
 from .const import (
     CLIENT_VERSION_RE,
     DEVICE_ID_RE,
@@ -131,6 +132,8 @@ class DeviceRegistry:
         ]
         for device_id in stale:
             self.index.devices.pop(device_id, None)
+            # Signed out: nothing left for an administrator to review.
+            issues.async_delete_device_issue(self.hass, device_id)
         if stale:
             await self.index.async_save()
             _LOGGER.debug("Removed %d devices without a refresh token", len(stale))
@@ -203,6 +206,8 @@ class DeviceRegistry:
                 "client": record.client,
             },
         )
+        # Administrators see a notice until they confirm it (M6).
+        issues.async_create_device_issue(self.hass, record.device_id)
         return record, True
 
     async def list(self, user_id: str) -> list[DeviceRecord]:
@@ -231,6 +236,7 @@ class DeviceRegistry:
             record = self.get_owned(user_id, device_id)
             self.index.devices.pop(device_id, None)
             await self.index.async_save()
+        issues.async_delete_device_issue(self.hass, device_id)
         self._publish({user_id}, WS_EVENT_DEVICE_REVOKED, {"device_id": device_id})
         try:
             await asyncio.sleep(REVOKE_EVENT_GRACE_SECONDS)

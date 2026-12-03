@@ -39,6 +39,7 @@ from .const import (
     LABEL_MAX_LENGTH,
     MAX_QUICK_UNLOCK_PER_VAULT,
     QUICK_UNLOCK_LABEL_MAX_LENGTH,
+    STAT_COUNTS,
     TRASH_RETENTION_DAYS,
     VAULT_ID_RE,
     WS_EVENT_VAULT_DELETED,
@@ -288,6 +289,10 @@ class VaultManager:
         record.kdbx = header.as_dict()
         record.updated_by = {"client": normalise_client(client), "device_id": device_id}
         await self.index.async_save()
+        await self._prune_backups(vault_id)
+
+    async def _prune_backups(self, vault_id: str) -> int:
+        """Apply the retention policy to one vault; the caller holds its lock."""
         removed = await self.hass.async_add_executor_job(
             self.blobs.prune_backups,
             vault_id,
@@ -297,6 +302,7 @@ class VaultManager:
         )
         if removed:
             _LOGGER.debug("Pruned %d backups of vault %s", len(removed), vault_id)
+        return len(removed)
 
     async def update_meta(
         self,
@@ -306,8 +312,9 @@ class VaultManager:
         label: str | None = None,
         color: str | None = None,
         icon: str | None = None,
+        publish_stats: bool | None = None,
     ) -> VaultRecord:
-        """Change label, color or icon (owner only)."""
+        """Change label, color, icon or statistics publishing (owner only)."""
         record = self.get_owned_record(user_id, vault_id)
         new_label = normalise_label(label) if label is not None else None
         if color is not None and color != "" and not COLOR_RE.fullmatch(color):
@@ -321,6 +328,11 @@ class VaultManager:
                 record.color = color or None
             if icon is not None:
                 record.icon = icon or None
+            if publish_stats is not None:
+                record.publish_stats = publish_stats
+                if not publish_stats:
+                    # Turning it off forgets what was published.
+                    record.stats = None
             record.updated_at = dt_util.utcnow().isoformat()
             await self.index.async_save()
         self._publish(
@@ -328,7 +340,82 @@ class VaultManager:
             WS_EVENT_VAULT_UPDATED,
             {"vault_id": vault_id, "revision": record.revision, "meta_only": True},
         )
+        # Sensors follow the label and the publishing choice.
+        self._changed()
         return record
+
+    # ------------------------------------------------------------ statistics
+
+    async def report_stats(
+        self,
+        user_id: str,
+        vault_id: str,
+        *,
+        revision: int,
+        counts: dict[str, int],
+        next_expiry: str | None,
+    ) -> bool:
+        """Keep the statistics a client computed for ``revision`` (M6).
+
+        Accepted only while the owner publishes the vault's statistics. A
+        report about an older revision than the stored one changes nothing
+        (returns False); a revision the server has not stored is refused.
+        """
+        record = self.get_record(user_id, vault_id)
+        if revision > record.revision:
+            raise VaultError(ERR_INVALID_REQUEST, 400, field="revision")
+        if any(counts[key] > counts["entries"] for key in STAT_COUNTS):
+            raise VaultError(ERR_INVALID_REQUEST, 400, field="entries")
+        async with self._lock(vault_id):
+            record = self.get_record(user_id, vault_id)
+            if not record.publish_stats:
+                raise VaultError(ERR_FORBIDDEN, 403)
+            stored = record.stats
+            if stored is not None and stored.get("revision", 0) > revision:
+                return False
+            record.stats = {
+                "revision": revision,
+                **{key: counts[key] for key in STAT_COUNTS},
+                "next_expiry": next_expiry,
+                "reported_at": dt_util.utcnow().isoformat(),
+            }
+            await self.index.async_save()
+        self._changed()
+        return True
+
+    # --------------------------------------------------------------- backups
+
+    async def backup_now(self) -> int:
+        """Copy every vault's current file into its backup ring (service).
+
+        Returns how many vaults were backed up. The retention policy runs
+        afterwards, and it always keeps the newest backup.
+        """
+        count = 0
+        for vault_id in list(self.index.vaults):
+            async with self._lock(vault_id):
+                record = self.index.vaults.get(vault_id)
+                if record is None:
+                    continue
+                copied = await self.hass.async_add_executor_job(
+                    self.blobs.backup_current, vault_id, record.revision
+                )
+                if copied:
+                    count += 1
+                await self._prune_backups(vault_id)
+        return count
+
+    async def prune_backups(self) -> int:
+        """Apply the retention policy to every vault now (service).
+
+        Returns how many backups were deleted.
+        """
+        removed = 0
+        for vault_id in list(self.index.vaults):
+            async with self._lock(vault_id):
+                if vault_id in self.index.vaults:
+                    removed += await self._prune_backups(vault_id)
+        return removed
 
     async def delete(self, user_id: str, vault_id: str) -> None:
         """Move the vault to the trash (kept 30 days) and drop it from the index."""

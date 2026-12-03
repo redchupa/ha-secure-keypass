@@ -96,13 +96,17 @@ class BlobStore:
         """Whether the live vault file exists."""
         return self.current_path(vault_id).is_file()
 
-    def backup_current(self, vault_id: str, revision: int) -> None:
-        """Copy the live file to ``backups/<revision>.kdbx`` (invariant I8)."""
+    def backup_current(self, vault_id: str, revision: int) -> bool:
+        """Copy the live file to ``backups/<revision>.kdbx`` (invariant I8).
+
+        Returns False when there is no live file to copy.
+        """
         source = self.current_path(vault_id)
         if not source.is_file():
-            return
+            return False
         _ensure_dir(self.backup_dir(vault_id))
         _atomic_write(self.backup_path(vault_id, revision), source.read_bytes())
+        return True
 
     def read_backup(self, vault_id: str, revision: int) -> bytes:
         """Read one backup."""

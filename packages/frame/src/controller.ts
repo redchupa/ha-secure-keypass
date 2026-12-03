@@ -1,9 +1,11 @@
 /**
  * Frame state machine: create, unlock, edit, sync and lock a vault, plus the
  * M3 data management (groups, recycle bin, full entry editing, history,
- * clone, move, search, vault settings, master key, backups, import, export)
- * and M5 security features (passkey quick unlock, rollback warnings across
- * sessions, emergency kit).
+ * clone, move, search, vault settings, master key, backups, import, export),
+ * M5 security features (passkey quick unlock, rollback warnings across
+ * sessions, emergency kit) and M6 reports (health check, HIBP, statistics,
+ * browser statistics), statistics for Home Assistant sensors, custom icon
+ * maintenance and the Lovelace card's read-only mode.
  *
  * No DOM here, so it runs under Vitest with a fake shell port. Plaintext only
  * lives in the open kdbxweb database and in values returned to the frame UI;
@@ -18,6 +20,7 @@ import {
   toVaultMeta,
   type BackupInfo,
   type DeviceInfo,
+  type FrameMode,
   type QuickUnlockInfo,
   type InitMessage,
   type PendingStash,
@@ -36,8 +39,28 @@ import {
   type ImportSummary,
 } from '@haskp/core/io';
 import { resolvePlaceholders } from '@haskp/core/placeholders';
+import {
+  browserStatistics,
+  excludeFromReports,
+  expireEntries,
+  healthReport,
+  HIBP_PREFIX_LENGTH,
+  hibpHashes,
+  hibpItems,
+  parseRange,
+  removeBrowserSettings,
+  statsWarnings,
+  summaryOf,
+  vaultStats,
+  type BrowserStatsItem,
+  type HealthOptions,
+  type HealthReport,
+  type HibpItem,
+  type StatsWarnings,
+  type VaultStats,
+} from '@haskp/core/reports';
 import { searchEntryIds } from '@haskp/core/search';
-import { MIN_MASTER_SCORE, passwordStrength } from '@haskp/core/strength';
+import { entropyBits, MIN_MASTER_SCORE, passwordStrength } from '@haskp/core/strength';
 import {
   bundleBase64ToBytes,
   credentialsFromKeyParts,
@@ -72,7 +95,9 @@ import {
   type GroupFields,
   type GroupNode,
   type HistoryItem,
+  type IconUsage,
   type Kdbx,
+  type KdbxEntry,
   type KdfSettings,
   type SecurityInfo,
   type SecuritySettings,
@@ -109,7 +134,34 @@ export interface Toast {
   params?: Record<string, string | number>;
 }
 
+/** The "Have I Been Pwned" check of the open vault (M6). */
+export interface HibpState {
+  running: boolean;
+  /** Ranges answered so far, of `total` (one per distinct hash prefix). */
+  done: number;
+  total: number;
+  /** Passwords found so far; the view turns them into rows. */
+  found: number;
+  /** i18n key: why the check stopped early (the results so far are kept). */
+  error: string | null;
+  /** When the last complete check finished. */
+  checkedAt: number | null;
+}
+
+export const IDLE_HIBP: Readonly<HibpState> = Object.freeze({
+  running: false,
+  done: 0,
+  total: 0,
+  found: 0,
+  error: null,
+  checkedAt: null,
+});
+
 export interface FrameState {
+  /** `card`: the Lovelace card's read-only view (M6). */
+  mode: FrameMode;
+  /** Card mode: the vault the card is set to show does not exist (any more). */
+  cardVaultMissing: boolean;
   screen: Screen;
   vaults: VaultMeta[];
   selectedVaultId: string | null;
@@ -150,6 +202,7 @@ export interface FrameState {
   passkeysError: boolean;
   /** Offer the emergency kit (right after a vault was created, M5). */
   kitOffer: boolean;
+  hibp: HibpState;
 }
 
 export interface ControllerDeps {
@@ -159,6 +212,8 @@ export interface ControllerDeps {
   kdf?: () => Promise<KdfSettings>;
   download?: (name: string, data: ArrayBuffer, type?: string) => void;
   now?: () => number;
+  /** How long statistics for Home Assistant wait for edits to settle (M6). */
+  statsDelayMs?: number;
 }
 
 interface Session {
@@ -223,12 +278,26 @@ export function decodeBundle(text: string): SealedBundle {
   return value;
 }
 const PUSH_DEBOUNCE_MS = 300;
+/** Statistics for Home Assistant wait until edits settle (M6). */
+export const STATS_DEBOUNCE_MS = 3_000;
+/** HIBP ranges asked at once. */
+export const HIBP_CONCURRENCY = 4;
 const RETRY_DELAYS_MS = [5_000, 15_000, 30_000, 60_000, 300_000];
 const IDLE_CHECK_MS = 10_000;
 
 export function errorKey(error: unknown): string {
   if (error instanceof ShellError) return ERROR_KEYS[error.code] ?? 'errors.generic';
   return 'errors.generic';
+}
+
+/** i18n key for a failed HIBP range (codes from the shell's hibp-proxy.ts). */
+export function hibpErrorKey(error: unknown): string {
+  const code = error instanceof ShellError ? error.code : '';
+  if (code === 'rate_limited') return 'reports.hibp_error_rate_limited';
+  if (['network', 'timeout', 'offline', 'closed'].includes(code)) {
+    return 'reports.hibp_error_network';
+  }
+  return 'reports.hibp_error_failed';
 }
 
 export function strengthOf(password: string, label = ''): { score: number; acceptable: boolean } {
@@ -268,6 +337,8 @@ export class FrameController {
   readonly #toastListeners = new Set<(toast: Toast) => void>();
   readonly #iconCache = new Map<string, string>();
   readonly #qualityCache = new Map<string, Quality>();
+  /** zxcvbn entropy per entry, for the reports (M6); edits drop their entries. */
+  readonly #entropyCache = new Map<string, { stamp: string; bits: number }>();
   #state: FrameState;
   #session: Session | null = null;
   #queue: Promise<unknown> = Promise.resolve();
@@ -278,6 +349,14 @@ export class FrameController {
   #idleTimer: ReturnType<typeof setInterval> | undefined;
   #lastActivity: number;
   #rescuedSeen = 0;
+  #statsTimer: ReturnType<typeof setTimeout> | undefined;
+  readonly #statsDelayMs: number;
+  /** The last statistics sent for the open vault (only changes are sent). */
+  #lastStats = '';
+  /** Full SHA-1 → count of the passwords found by the last HIBP check. */
+  #hibpFound = new Map<string, number>();
+  /** Bumped to stop a running HIBP check. */
+  #hibpRun = 0;
 
   constructor(deps: ControllerDeps) {
     this.#link = deps.link;
@@ -285,12 +364,20 @@ export class FrameController {
     this.#kdf = deps.kdf ?? (async () => (await benchmarkKdf()).settings);
     this.#download = deps.download ?? (() => undefined);
     this.#now = deps.now ?? Date.now;
+    this.#statsDelayMs = deps.statsDelayMs ?? STATS_DEBOUNCE_MS;
     this.#lastActivity = this.#now();
     const vaults = deps.init.vaults.map(toVaultMeta).filter((v): v is VaultMeta => v !== null);
+    const mode: FrameMode = deps.init.mode === 'card' ? 'card' : 'panel';
+    const pinned = mode === 'card' ? deps.init.vault_id : undefined;
+    this.pinnedVaultId = pinned ?? null;
+    const cardVaultMissing =
+      pinned !== undefined && !vaults.some((vault) => vault.vault_id === pinned);
     this.#state = {
+      mode,
+      cardVaultMissing,
       screen: vaults.length > 0 ? 'unlock' : 'create',
       vaults,
-      selectedVaultId: vaults[0]?.vault_id ?? null,
+      selectedVaultId: pinned ?? vaults[0]?.vault_id ?? null,
       busy: null,
       error: null,
       entries: [],
@@ -317,7 +404,16 @@ export class FrameController {
       passkeys: null,
       passkeysError: false,
       kitOffer: false,
+      hibp: { ...IDLE_HIBP },
     };
+  }
+
+  /** Card mode: the vault the card's configuration names (null: the first one). */
+  readonly pinnedVaultId: string | null;
+
+  /** The card shows one vault, read-only (M6). */
+  get readOnly(): boolean {
+    return this.#state.mode === 'card';
   }
 
   // ------------------------------------------------------------ plumbing
@@ -409,6 +505,7 @@ export class FrameController {
   }
 
   selectVault(vaultId: string): void {
+    if (this.#state.cardVaultMissing) return;
     if (this.#state.vaults.some((vault) => vault.vault_id === vaultId)) {
       this.#set({ selectedVaultId: vaultId, error: null });
     }
@@ -636,12 +733,17 @@ export class FrameController {
       commonUserNames: vault.commonUserNames(db),
       vaultVersion: { major: db.versionMajor, minor: db.versionMinor },
     });
+    this.#scheduleStats();
   }
 
   /** After a local change (entry ids name what changed here, for merges). */
   #changed(ids: Iterable<string> = []): void {
+    // The card never edits: its views offer no changes, and none may sneak in.
+    if (this.readOnly) throw new Error('read-only frame');
     const session = this.#requireSession();
-    session.client.markDirty(ids);
+    const list = [...ids];
+    list.forEach((id) => this.#entropyCache.delete(id));
+    session.client.markDirty(list);
     this.#refresh();
     this.#schedulePush(PUSH_DEBOUNCE_MS);
     this.touch();
@@ -1019,11 +1121,12 @@ export class FrameController {
     return null;
   }
 
-  /** The vault's public label, colour and icon on the server. */
+  /** The vault's public label, colour and icon on the server, and statistics publishing (M6). */
   async updateVaultMeta(patch: {
     label?: string;
     color?: string | null;
     icon?: string | null;
+    publish_stats?: boolean;
   }): Promise<boolean> {
     const session = this.#requireSession();
     try {
@@ -1034,12 +1137,212 @@ export class FrameController {
           vaults: this.#state.vaults.map((v) => (v.vault_id === meta.vault_id ? meta : v)),
         });
       }
+      if (patch.publish_stats) {
+        this.#lastStats = '';
+        this.#scheduleStats(0);
+      }
       this.#toast('settings.saved');
       return true;
     } catch (caught) {
       this.#notice({ key: errorKey(caught), tone: 'error' });
       return false;
     }
+  }
+
+  // ------------------------------------------------------------ reports (M6)
+
+  /**
+   * zxcvbn entropy of an entry's password, cached per modification. Edits
+   * here drop the entry (`#changed`); a merged remote edit changes the stamp.
+   */
+  #entropy(entry: KdbxEntry, password: string): number {
+    const id = entry.uuid.id;
+    const stamp = `${entry.times.lastModTime?.getTime() ?? 0}:${password.length}`;
+    const cached = this.#entropyCache.get(id);
+    if (cached?.stamp === stamp) return cached.bits;
+    const bits = entropyBits(password);
+    this.#entropyCache.set(id, { stamp, bits });
+    return bits;
+  }
+
+  #reportOptions(): HealthOptions {
+    return { now: this.#now(), entropy: (entry, password) => this.#entropy(entry, password) };
+  }
+
+  /** KeePassXC "Health Check": weak, reused and expiring passwords, worst first. */
+  healthReport(): HealthReport {
+    this.touch();
+    return healthReport(this.#db, this.#reportOptions());
+  }
+
+  /** KeePassXC "Statistics", with the server revision and whether local changes wait. */
+  statistics(): { stats: VaultStats; warnings: StatsWarnings; revision: number; unsaved: boolean } {
+    this.touch();
+    const client = this.#session!.client;
+    const stats = vaultStats(client.db, this.#reportOptions());
+    return {
+      stats,
+      warnings: statsWarnings(stats),
+      revision: client.revisionSeen,
+      unsaved: client.dirty,
+    };
+  }
+
+  /** KeePassXC "Browser Statistics": URLs and remembered allow/deny decisions. */
+  browserStatistics(): BrowserStatsItem[] {
+    this.touch();
+    return browserStatistics(this.#db, this.#now());
+  }
+
+  /** Report actions: exclude from (or include in) reports. */
+  setExcludedFromReports(ids: string[], excluded: boolean): number {
+    if (this.readOnly) return 0;
+    const changed = excludeFromReports(this.#db, ids, excluded);
+    if (changed.length > 0) this.#changed(changed);
+    return changed.length;
+  }
+
+  /** Report action "Expire entries": they expire now. */
+  expireNow(ids: string[]): number {
+    if (this.readOnly) return 0;
+    const changed = expireEntries(this.#db, ids, this.#now());
+    if (changed.length > 0) this.#changed(changed);
+    return changed.length;
+  }
+
+  /** Browser statistics action: forget the remembered allow/deny decisions. */
+  forgetBrowserDecisions(ids: string[]): number {
+    if (this.readOnly) return 0;
+    const changed = removeBrowserSettings(this.#db, ids);
+    if (changed.length > 0) this.#changed(changed);
+    return changed.length;
+  }
+
+  #setHibp(patch: Partial<HibpState>): void {
+    this.#set({ hibp: { ...this.#state.hibp, ...patch } });
+  }
+
+  /**
+   * Checks every distinct password against Have I Been Pwned. Only the first
+   * five hex digits of each SHA-1 reach the shell (`hibp_range`); the full
+   * hashes and the passwords stay here. Stops at the first failed range and
+   * keeps what was found so far.
+   */
+  async checkHibp(): Promise<void> {
+    const session = this.#session;
+    if (!session || this.readOnly || this.#state.hibp.running) return;
+    this.touch();
+    const run = ++this.#hibpRun;
+    this.#setHibp({ ...IDLE_HIBP, running: true });
+    const byPrefix = await hibpHashes(session.client.db);
+    if (run !== this.#hibpRun) return;
+    const prefixes = [...byPrefix.keys()];
+    this.#hibpFound = new Map();
+    this.#setHibp({ total: prefixes.length });
+    let next = 0;
+    let error: string | null = null;
+    const worker = async (): Promise<void> => {
+      while (run === this.#hibpRun && error === null && next < prefixes.length) {
+        const prefix = prefixes[next++]!;
+        let body: string;
+        try {
+          body = await this.#link.hibpRange(prefix);
+        } catch (caught) {
+          error ??= hibpErrorKey(caught);
+          return;
+        }
+        if (run !== this.#hibpRun) return;
+        const range = parseRange(body);
+        for (const hash of byPrefix.get(prefix) ?? []) {
+          const count = range.get(hash.slice(HIBP_PREFIX_LENGTH));
+          if (count) this.#hibpFound.set(hash, count);
+        }
+        this.#setHibp({ done: this.#state.hibp.done + 1, found: this.#hibpFound.size });
+      }
+    };
+    const workers = Math.min(HIBP_CONCURRENCY, prefixes.length);
+    await Promise.all(Array.from({ length: workers }, worker));
+    if (run !== this.#hibpRun) return;
+    this.#setHibp({ running: false, error, checkedAt: error === null ? this.#now() : null });
+  }
+
+  /** Stops a running check; what was found so far stays. */
+  stopHibp(): void {
+    if (!this.#state.hibp.running) return;
+    this.#hibpRun++;
+    this.#setHibp({ running: false, error: 'reports.hibp_stopped' });
+  }
+
+  /** The HIBP rows, rebuilt from the vault (edits since the check show up). */
+  async hibpReport(): Promise<HibpItem[]> {
+    if (!this.#session || this.#hibpFound.size === 0) return [];
+    return hibpItems(this.#db, this.#hibpFound);
+  }
+
+  /**
+   * Sends the open vault's statistics to Home Assistant when its owner
+   * publishes them: counts and the next expiry only (I6), for the revision
+   * they describe, and only when they changed.
+   */
+  #scheduleStats(delay = this.#statsDelayMs): void {
+    clearTimeout(this.#statsTimer);
+    const session = this.#session;
+    if (!session || this.readOnly) return;
+    const meta = this.#state.vaults.find((item) => item.vault_id === session.vaultId);
+    if (!meta?.publish_stats) return;
+    this.#statsTimer = setTimeout(() => void this.#reportStats(), delay);
+  }
+
+  async #reportStats(): Promise<void> {
+    const session = this.#session;
+    // Local changes first go up; the statistics then follow the new revision.
+    if (!session || session.client.dirty) return;
+    const summary = summaryOf(vaultStats(session.client.db, this.#reportOptions()));
+    const payload = {
+      vault_id: session.vaultId,
+      revision: session.client.revisionSeen,
+      ...summary,
+    };
+    const key = JSON.stringify(payload);
+    if (key === this.#lastStats) return;
+    try {
+      await this.#link.ws('stats/report', payload);
+      if (this.#session === session) this.#lastStats = key;
+    } catch {
+      // Best effort: the next change or unlock reports again.
+    }
+  }
+
+  // ------------------------------------------------------------ maintenance (M6)
+
+  /** Custom icons and where they are used (vault settings › Maintenance). */
+  customIconUsage(): IconUsage[] {
+    return vault.customIconUsage(this.#db);
+  }
+
+  /** Deletes custom icons; their users get the default icon back. */
+  removeCustomIcons(ids: string[]): number {
+    if (this.readOnly) return 0;
+    const db = this.#db;
+    const before = db.meta.customIcons.size;
+    const changed = vault.removeCustomIcons(db, ids, new Date(this.#now()));
+    const removed = before - db.meta.customIcons.size;
+    if (removed > 0) {
+      ids.forEach((id) => this.#iconCache.delete(id));
+      this.#changed(changed);
+    }
+    return removed;
+  }
+
+  /** Deletes the custom icons no entry or group uses. */
+  purgeUnusedIcons(): number {
+    if (this.readOnly) return 0;
+    const removed = vault.purgeUnusedCustomIcons(this.#db, new Date(this.#now()));
+    if (removed > 0) {
+      this.#iconCache.clear();
+      this.#changed();
+    }
+    return removed;
   }
 
   // ------------------------------------------------------------ backups
@@ -1209,6 +1512,7 @@ export class FrameController {
   /** Uploads local changes now (merging first if the server moved on). */
   flush(): Promise<void> {
     clearTimeout(this.#pushTimer);
+    if (this.readOnly) return Promise.resolve();
     return this.#enqueue(() => this.#push());
   }
 
@@ -1223,6 +1527,8 @@ export class FrameController {
       clearTimeout(this.#retryTimer);
       this.#set({ sync: 'saved' });
       this.#afterRemoteChange(before);
+      // The statistics wait for the upload: they name the revision they describe.
+      this.#scheduleStats();
     } catch (caught) {
       this.#handleSyncError(caught);
     }
@@ -1298,6 +1604,7 @@ export class FrameController {
       }
       case 'vault_deleted': {
         this.#set({ vaults: this.#state.vaults.filter((v) => v.vault_id !== event.vault_id) });
+        if (this.pinnedVaultId === event.vault_id) this.#set({ cardVaultMissing: true });
         if (this.#session?.vaultId === event.vault_id) await this.lock('deleted');
         if (this.#state.vaults.length === 0) this.#set({ screen: 'create' });
         return;
@@ -1714,10 +2021,15 @@ export class FrameController {
     clearTimeout(this.#pushTimer);
     clearTimeout(this.#retryTimer);
     clearTimeout(this.#hiddenTimer);
+    clearTimeout(this.#statsTimer);
     this.#session = null;
     this.#retryIndex = 0;
     this.#qualityCache.clear();
+    this.#entropyCache.clear();
     this.#iconCache.clear();
+    this.#lastStats = '';
+    this.#hibpRun++;
+    this.#hibpFound = new Map();
     this.#set({
       entries: [],
       groups: null,
@@ -1734,6 +2046,7 @@ export class FrameController {
       unsavedPrompt: false,
       sync: 'saved',
       busy: null,
+      hibp: { ...IDLE_HIBP },
     });
   }
 

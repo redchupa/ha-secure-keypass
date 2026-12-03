@@ -60,6 +60,8 @@ export interface ShellListeners {
 export const REQUEST_TIMEOUT_MS = 60_000;
 /** WebAuthn waits for the user (and registration may need two ceremonies). */
 export const WEBAUTHN_TIMEOUT_MS = 300_000;
+/** One HIBP range; the shell gives up on the network sooner (M6). */
+export const HIBP_TIMEOUT_MS = 30_000;
 
 /** A passkey's PRF output, handed over by the shell (M5 panel quick unlock). */
 export interface WebAuthnReply {
@@ -216,6 +218,17 @@ export class ShellLink {
     };
   }
 
+  /**
+   * The public HIBP suffix list for one five-digit SHA-1 prefix (M6). Only
+   * the prefix goes out; the frame matches the rest of the hash itself.
+   */
+  async hibpRange(prefix: string): Promise<string> {
+    const reply = await this.#request({ type: 'hibp_range', prefix }, [], HIBP_TIMEOUT_MS);
+    if (reply.type !== 'hibp_range_result') throw new ShellError('bad_reply');
+    if (!reply.ok) throw new ShellError(reply.code);
+    return reply.body;
+  }
+
   /** The user accepted an older server copy of a vault (M5 rollback warning). */
   acceptRevision(vaultId: string, revision: number): void {
     this.send({ type: 'accept_revision', vault_id: vaultId, revision });
@@ -250,7 +263,8 @@ export class ShellLink {
       case 'blob':
       case 'upload_result':
       case 'ws_result':
-      case 'webauthn_result': {
+      case 'webauthn_result':
+      case 'hibp_range_result': {
         const pending = this.#pending.get(message.req);
         if (!pending) return;
         this.#pending.delete(message.req);

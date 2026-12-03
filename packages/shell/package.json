@@ -2,14 +2,15 @@
   "name": "@haskp/shell",
   "version": "0.0.1",
   "private": true,
-  "description": "Home Assistant panel shell: talks to HA, hosts the sandboxed frame, holds no plaintext.",
+  "description": "Home Assistant panel shell and Lovelace card: talk to HA, host the sandboxed frame, hold no plaintext.",
   "license": "GPL-3.0-or-later",
   "type": "module",
   "scripts": {
-    "build": "vite build",
+    "build": "vite build && vite build --mode card",
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "@haskp/core": "0.0.1"
+    "@haskp/core": "0.0.1",
+    "@mdi/js": "7.4.47"
   }
 }

@@ -51,6 +51,7 @@ async def test_options_flow_saves_and_reloads(
             "backup_keep_days": 7,
             "show_in_sidebar": True,
             "sidebar_title": "  Passwords ",
+            "stats_sensors": True,
         },
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
@@ -61,6 +62,7 @@ async def test_options_flow_saves_and_reloads(
         "backup_keep_days": 7,
         "show_in_sidebar": True,
         "sidebar_title": "Passwords",
+        "stats_sensors": True,
     }
     limits = setup_entry.runtime_data.manager.limits
     assert limits.max_vault_bytes == 8 * 1024 * 1024

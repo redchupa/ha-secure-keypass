@@ -1,4 +1,8 @@
-/** "Unlock vault": vault choice, master password or passkey, kept-changes notices. */
+/**
+ * "Unlock vault": vault choice, master password or passkey, kept-changes
+ * notices. `compact` is the Lovelace card's form (M6): no "create another",
+ * no vault choice when the card names one, and nothing that needs a modal.
+ */
 import { css, html, LitElement, nothing } from 'lit';
 import { mdiEye, mdiEyeOff, mdiFingerprint, mdiShieldKeyOutline } from '@mdi/js';
 import type { FrameController, FrameState } from '../controller';
@@ -9,6 +13,7 @@ export class UnlockView extends LitElement {
     controller: { attribute: false },
     state: { attribute: false },
     t: { attribute: false },
+    compact: { type: Boolean, reflect: true },
     show: { state: true },
     keyFile: { state: true },
   };
@@ -16,12 +21,14 @@ export class UnlockView extends LitElement {
   declare controller: FrameController;
   declare state: FrameState;
   declare t: T;
+  declare compact: boolean;
   declare show: boolean;
   /** Optional key file (KeePassXC "key file"), read inside the frame only. */
   declare keyFile: { name: string; data: ArrayBuffer } | null;
 
   constructor() {
     super();
+    this.compact = false;
     this.show = false;
     this.keyFile = null;
   }
@@ -34,6 +41,18 @@ export class UnlockView extends LitElement {
         max-width: 440px;
         margin: 48px auto;
         padding: 0 16px;
+      }
+      :host([compact]) {
+        margin: 8px auto;
+      }
+      :host([compact]) .card {
+        padding: 16px;
+        box-shadow: none;
+        background: transparent;
+      }
+      :host([compact]) .badge,
+      :host([compact]) h1 {
+        display: none;
       }
       .badge {
         display: flex;
@@ -68,8 +87,10 @@ export class UnlockView extends LitElement {
 
   override firstUpdated(): void {
     // Only when the frame already has focus (e.g. right after "Lock");
-    // otherwise browsers block focusing a cross-origin frame.
-    if (document.hasFocus()) this.renderRoot.querySelector<HTMLInputElement>('#password')?.focus();
+    // otherwise browsers block focusing a cross-origin frame. A card on a
+    // dashboard never takes the focus by itself.
+    if (this.compact || !document.hasFocus()) return;
+    this.renderRoot.querySelector<HTMLInputElement>('#password')?.focus();
   }
 
   readonly #submit = (): void => {
@@ -113,7 +134,7 @@ export class UnlockView extends LitElement {
         <h1>${t('unlock.title')}</h1>
 
         ${
-          state.vaults.length > 1
+          state.vaults.length > 1 && !(this.compact && this.controller.pinnedVaultId)
             ? html`<label class="field">
                 ${t('unlock.vault_label')}
                 <select
@@ -225,9 +246,13 @@ export class UnlockView extends LitElement {
         }
 
         <div class="actions">
-          <button type="button" @click=${() => this.controller.showCreate()}>
-            ${t('create.another')}
-          </button>
+          ${
+            this.compact
+              ? nothing
+              : html`<button type="button" @click=${() => this.controller.showCreate()}>
+                  ${t('create.another')}
+                </button>`
+          }
           <button class="primary" type="button" ?disabled=${busy} @click=${this.#submit}>
             ${busy ? t('unlock.unlocking') : t('unlock.submit')}
           </button>

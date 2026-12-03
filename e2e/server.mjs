@@ -1,6 +1,6 @@
 /**
- * Static server for the e2e harness. Serves the built shell and frame the way
- * the integration does: frame.html with a fresh CSP nonce per response.
+ * Static server for the e2e harness. Serves the built shell, card and frame the
+ * way the integration does: frame.html with a fresh CSP nonce per response.
  *
  *   node e2e/server.mjs [port]
  */
@@ -28,10 +28,12 @@ export function frameCsp(nonce) {
 export function startServer(port = 0) {
   const frame = readFileSync(resolve(FRONTEND, 'frame.html'), 'utf8');
   const shell = readFileSync(resolve(FRONTEND, 'shell.js'));
+  const card = readFileSync(resolve(FRONTEND, 'card.js'));
   const files = {
     '/': ['text/html', readFileSync(resolve(ROOT, 'e2e', 'harness', 'index.html'))],
     '/harness.js': ['text/javascript', readFileSync(resolve(ROOT, 'e2e', 'harness', 'harness.js'))],
     '/shell.js': ['text/javascript', shell],
+    '/card.js': ['text/javascript', card],
   };
   const server = createServer((request, response) => {
     const path = new URL(request.url ?? '/', 'http://localhost').pathname;

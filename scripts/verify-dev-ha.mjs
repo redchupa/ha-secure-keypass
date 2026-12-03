@@ -17,6 +17,17 @@
  * whose connection was down at the time (suspended the way the frontend does
  * for a hidden tab): it locks once the frontend reconnects and subscribes.
  *
+ * M6 on the same server: the health check lists a weak test password and a
+ * live HIBP check (api.pwnedpasswords.com, five-character prefixes only,
+ * padded, no cookies or referrer) finds it; turning the statistics option on
+ * reloads the integration while the panel stays where it is with the vault
+ * open, and a "lock all" right after still reaches it live; with the owner
+ * publishing, the sensors show the stats tab's numbers and no
+ * secrets, under a vault device linked to the integration's device; the
+ * diagnostics hold no secrets or names; unpublishing removes the device; the
+ * backup services answer; the Lovelace card on a dashboard unlocks, shows a
+ * masked password and uploads nothing. Options are put back as found.
+ *
  *   $env:HASKP_DEV_CREDS  = '\\wsl.localhost\<distro>\home\<user>\haskp-dev\dev-credentials.json'
  *   $env:HASKP_DEV_CONFIG = '\\wsl.localhost\<distro>\home\<user>\haskp-dev\config'
  *   npm run build; node scripts/verify-dev-ha.mjs
@@ -468,6 +479,292 @@ try {
       lockedOnReconnect ? `${Date.now() - reconnectedAt} ms after reconnecting` : 'never'
     }`,
   );
+
+  // ---- M6: reports (the health check and a live HIBP check through the
+  // shell), statistics sensors (the administrator's option and the owner's
+  // switch), the backup services, diagnostics, and the Lovelace card on a
+  // dashboard. Options and dashboards are left as they were found.
+  const callWS = (message) =>
+    page.evaluate((m) => document.querySelector('home-assistant').hass.callWS(m), message);
+  const callApi = (method, path, body) =>
+    page.evaluate(
+      ([m, p, b]) => document.querySelector('home-assistant').hass.callApi(m, p, b),
+      [method, path, body],
+    );
+  const unlockIfLocked = async () => {
+    await unlockHeading.or(row).first().waitFor({ timeout: 60_000 });
+    if (await unlockHeading.isVisible()) {
+      await frame.locator('#password').fill(MASTER);
+      await frame.getByRole('button', { name: 'Unlock', exact: true }).click();
+    }
+    await row.waitFor({ timeout: 60_000 });
+  };
+  await unlockIfLocked();
+
+  // A login with a password from every breach list (a test value, added once).
+  const breachedTitle = 'HIBP check';
+  const breachedRow = frame.locator('tbody tr', { hasText: breachedTitle });
+  if ((await breachedRow.count()) === 0) {
+    await frame.getByRole('button', { name: 'Add login' }).click();
+    await dialog.locator('input[name="title"]').fill(breachedTitle);
+    await dialog.locator('input[name="username"]').fill('hibp@example.com');
+    await dialog.locator('input[name="password"]').fill('password123');
+    await dialog.getByRole('button', { name: 'Save' }).click();
+    await breachedRow.waitFor();
+  }
+  const hibpRequests = [];
+  page.on('request', async (request) => {
+    if (request.url().startsWith('https://api.pwnedpasswords.com/')) {
+      hibpRequests.push({ url: request.url(), headers: await request.allHeaders() });
+    }
+  });
+  await frame.locator('#menu-tools').click();
+  await frame.locator('#open-reports').click();
+  const reports = frame.locator('#reports');
+  const healthListed = await frame
+    .locator('#health-table tbody tr', {
+      has: frame.getByRole('button', { name: breachedTitle, exact: true }),
+    })
+    .innerText({ timeout: 30_000 });
+  await frame.locator('#reports-hibp').click();
+  await frame.locator('#hibp-start').click();
+  const hibpSummary = await frame
+    .locator('#hibp-summary')
+    .innerText({ timeout: 120_000 })
+    .catch(() => '');
+  const hibpListed = (await frame.locator('#hibp-table').count())
+    ? await frame.locator('#hibp-table').innerText()
+    : '';
+  const prefixOnly = hibpRequests.every(
+    (request) =>
+      /^https:\/\/api\.pwnedpasswords\.com\/range\/[0-9A-F]{5}$/.test(request.url) &&
+      request.headers['add-padding'] === 'true' &&
+      !request.headers.cookie &&
+      !request.headers.referer,
+  );
+  check(
+    'm6_health_check_and_live_hibp',
+    /weak password/i.test(healthListed) &&
+      hibpSummary.includes('found in breaches') &&
+      hibpListed.includes(breachedTitle) &&
+      hibpRequests.length > 0 &&
+      prefixOnly,
+    `${hibpRequests.length} range requests, prefixes only: ${prefixOnly}; ${hibpSummary.split('·')[0].trim()}`,
+  );
+  await frame.locator('#reports-stats').click();
+  const entriesShown = Number(
+    await frame
+      .locator('#stats-table tr', { has: frame.locator('td', { hasText: /^Entries$/ }) })
+      .locator('.value')
+      .innerText(),
+  );
+  await reports.getByRole('button', { name: 'Close' }).last().click();
+
+  // Statistics sensors need the administrator's option and the owner's switch.
+  const [entry] = await callWS({ type: 'config_entries/get', domain: 'ha_secure_keypass' });
+  const setOptions = async (patch) => {
+    const flow = await callApi('POST', 'config/config_entries/options/flow', {
+      handler: entry.entry_id,
+    });
+    const values = Object.fromEntries(flow.data_schema.map((field) => [field.name, field.default]));
+    const result = await callApi('POST', `config/config_entries/options/flow/${flow.flow_id}`, {
+      ...values,
+      ...patch,
+    });
+    return { before: values, type: result.type };
+  };
+  const options = await setOptions({ stats_sensors: true });
+  // The entry reloads. The open panel stays where it is with the vault open,
+  // and its live events still arrive: "lock all" locks it at once.
+  await sleep(3_000);
+  const pathAfterReload = new URL(page.url()).pathname;
+  const openAfterReload = (await row.isVisible()) && !(await unlockHeading.isVisible());
+  const lockAllAt = Date.now();
+  await callWS({
+    type: 'call_service',
+    domain: 'ha_secure_keypass',
+    service: 'lock_all',
+    service_data: {},
+  });
+  const lockedLive = await unlockHeading
+    .waitFor({ timeout: 10_000 })
+    .then(() => Date.now() - lockAllAt)
+    .catch(() => null);
+  check(
+    'm6_options_change_keeps_panel_open',
+    options.type === 'create_entry' &&
+      pathAfterReload === '/secure-keypass' &&
+      openAfterReload &&
+      lockedLive !== null,
+    `${pathAfterReload}, vault ${openAfterReload ? 'still open' : 'closed'}; "lock all" after the reload ${
+      lockedLive === null ? 'did not reach it' : `locked it in ${lockedLive} ms`
+    }`,
+  );
+  if (pathAfterReload !== '/secure-keypass') await page.goto(`${base}/secure-keypass`);
+  await unlockIfLocked();
+  await openSettings('#vs-public');
+  await frame.locator('#publish-stats').check();
+  await frame.locator('#save-public').click();
+  await closeSettings();
+  const entityList = async () =>
+    (await callWS({ type: 'config/entity_registry/list' })).filter(
+      (item) => item.platform === 'ha_secure_keypass',
+    );
+  const states = () => page.evaluate(() => document.querySelector('home-assistant').hass.states);
+  const sensorState = await poll(async () => {
+    const registered = (await entityList()).find((item) => item.unique_id === `${vaultId}_entries`);
+    const state = registered && (await states())[registered.entity_id];
+    return state && Number(state.state) === entriesShown ? state : null;
+  });
+  const devicesList = await callWS({ type: 'config/device_registry/list' });
+  const hub = devicesList.find((device) =>
+    device.identifiers.some(
+      ([domain, id]) => domain === 'ha_secure_keypass' && id === entry.entry_id,
+    ),
+  );
+  const vaultDevice = devicesList.find((device) =>
+    device.identifiers.some(
+      ([domain, id]) => domain === 'ha_secure_keypass' && id === `vault_${vaultId}`,
+    ),
+  );
+  const allStates = await states();
+  const ours = (await entityList()).map((item) => allStates[item.entity_id]).filter(Boolean);
+  const exposed = JSON.stringify(ours);
+  const allowedAttributes = new Set([
+    'friendly_name',
+    'state_class',
+    'unit_of_measurement',
+    'device_class',
+    'icon',
+  ]);
+  check(
+    'm6_stats_sensors_show_counts_only',
+    options.type === 'create_entry' &&
+      sensorState !== null &&
+      vaultDevice?.via_device_id === hub?.id &&
+      ours.every((state) =>
+        Object.keys(state.attributes).every((key) => allowedAttributes.has(key)),
+      ) &&
+      ![MASTER, login.password, login.userName, title, breachedTitle, 'password123'].some(
+        (secret) => exposed.includes(secret),
+      ),
+    `entries ${sensorState?.state} (stats tab ${entriesShown}), ${ours.length} entities, vault device ${
+      vaultDevice ? `"${vaultDevice.name}" via the integration's device` : 'missing'
+    }`,
+  );
+
+  const diagnostics = await callApi('GET', `diagnostics/config_entry/${entry.entry_id}`);
+  const diagnosticsText = JSON.stringify(diagnostics);
+  check(
+    'm6_diagnostics_counts_and_versions_only',
+    Boolean(diagnostics?.data) &&
+      ![
+        MASTER,
+        login.password,
+        login.userName,
+        title,
+        breachedTitle,
+        'Dev check key',
+        'M2 check',
+      ].some((secret) => diagnosticsText.includes(secret)),
+    Object.keys(diagnostics?.data ?? {}).join(', '),
+  );
+
+  await openSettings('#vs-public');
+  await frame.locator('#publish-stats').uncheck();
+  await frame.locator('#save-public').click();
+  await closeSettings();
+  const deviceGone = await poll(
+    async () =>
+      !(await callWS({ type: 'config/device_registry/list' })).some((device) =>
+        device.identifiers.some(([, id]) => id === `vault_${vaultId}`),
+      ),
+  );
+  check('m6_unpublishing_removes_the_vault_device', Boolean(deviceGone));
+
+  // Backup services (administrators), with their answers.
+  const backupRevisions = async () =>
+    (await callWS({ type: 'ha_secure_keypass/vaults/backups', vault_id: vaultId })).backups.map(
+      (item) => item.revision,
+    );
+  const currentRevision = readIndex().vaults[vaultId].revision;
+  const hadCurrent = (await backupRevisions()).includes(currentRevision);
+  const backedUp = await callWS({
+    type: 'call_service',
+    domain: 'ha_secure_keypass',
+    service: 'backup_now',
+    service_data: {},
+    return_response: true,
+  });
+  const hasCurrent = (await backupRevisions()).includes(currentRevision);
+  const pruned = await callWS({
+    type: 'call_service',
+    domain: 'ha_secure_keypass',
+    service: 'prune_backups',
+    service_data: {},
+    return_response: true,
+  });
+  check(
+    'm6_backup_services',
+    hasCurrent &&
+      (hadCurrent || backedUp.response.vaults >= 1) &&
+      Number.isInteger(pruned.response.removed) &&
+      (await backupRevisions()).includes(currentRevision),
+    `backup_now: ${backedUp.response.vaults} vaults, revision ${currentRevision} in the ring; prune_backups removed ${pruned.response.removed}`,
+  );
+
+  // The Lovelace card on a dashboard: unlocks on its own, reads, never uploads.
+  const dashboardPath = 'haskp-check';
+  const dashboards = await callWS({ type: 'lovelace/dashboards/list' });
+  if (!dashboards.some((item) => item.url_path === dashboardPath)) {
+    await callWS({
+      type: 'lovelace/dashboards/create',
+      url_path: dashboardPath,
+      title: 'KeyPass check',
+      icon: 'mdi:key-chain',
+      show_in_sidebar: false,
+    });
+  }
+  await callWS({
+    type: 'lovelace/config/save',
+    url_path: dashboardPath,
+    config: {
+      views: [
+        {
+          title: 'Check',
+          cards: [
+            { type: 'custom:ha-secure-keypass-card', title: 'Dev check card', vault_id: vaultId },
+          ],
+        },
+      ],
+    },
+  });
+  const revisionBeforeCard = readIndex().vaults[vaultId].revision;
+  await page.goto(`${base}/${dashboardPath}/0`);
+  const card = page.locator('ha-secure-keypass-card');
+  await card.waitFor({ timeout: 60_000 });
+  const cardFrame = card.locator('iframe').contentFrame();
+  await cardFrame.locator('#password').fill(MASTER);
+  await cardFrame.getByRole('button', { name: 'Unlock', exact: true }).click();
+  const cardRow = cardFrame.locator('#card-table tbody tr', { hasText: title });
+  await cardRow.waitFor({ timeout: 60_000 });
+  const maskedText = await cardRow.locator('.password').innerText();
+  await cardRow.getByRole('button', { name: 'Show password' }).click();
+  const shownText = await cardRow.locator('.password').innerText();
+  const editControls = await cardFrame.getByRole('button', { name: 'Add login' }).count();
+  await cardFrame.locator('#card-lock').click();
+  await cardFrame.locator('#password').waitFor();
+  await sleep(4_000); // longer than the statistics delay: nothing is sent
+  check(
+    'm6_card_on_dashboard',
+    (await card.locator('.title').innerText()) === 'Dev check card' &&
+      maskedText === '••••••••' &&
+      shownText === login.password &&
+      editControls === 0 &&
+      readIndex().vaults[vaultId].revision === revisionBeforeCard,
+    `/${dashboardPath}/0, revision ${revisionBeforeCard} unchanged`,
+  );
+  if (options.before.stats_sensors !== true) await setOptions({ stats_sensors: false });
 
   check(
     'm3_no_csp_violations',

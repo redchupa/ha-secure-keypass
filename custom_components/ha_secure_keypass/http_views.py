@@ -51,8 +51,9 @@ if TYPE_CHECKING:
 
 NONCE_PLACEHOLDER: Final = "__HASKP_NONCE__"
 READ_CHUNK: Final = 64 * 1024
-# Files the shell view may serve from the frontend folder.
-STATIC_FILES: Final = frozenset({"shell.js"})
+# Files the static view may serve from the frontend folder: the panel shell
+# and the Lovelace card (M6).
+STATIC_FILES: Final = frozenset({"shell.js", "card.js"})
 
 NO_STORE: Final = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
 
@@ -174,6 +175,8 @@ def info_payload(data: HaSecureKeyPassData) -> dict[str, Any]:
             "restore_backup": True,
             "devices": True,
             "quick_unlock": True,
+            "stats": True,
+            "card": data.card_version != "0",
         },
     }
 
@@ -240,7 +243,7 @@ class VaultListView(_ApiView):
             return error_response(err)
         user_id = self.user_id(request)
         index = data.manager.index
-        vaults = [r.as_dict() for r in index.vaults_for_user(user_id)]
+        vaults = [r.public() for r in index.vaults_for_user(user_id)]
         return web.json_response(
             {"vaults": vaults, "lock_seq": index.lock_seq_for(user_id)},
             headers=NO_STORE,
@@ -268,7 +271,7 @@ class VaultListView(_ApiView):
             device_id=self.device_id(data, request),
         )
         return web.json_response(
-            record.as_dict(),
+            record.public(),
             status=201,
             headers={**NO_STORE, "ETag": f'"{record.revision}"'},
         )
@@ -325,7 +328,7 @@ class VaultBlobView(_ApiView):
             credentials_changed=request.headers.get(HEADER_CREDENTIALS_CHANGED) == "1",
         )
         return web.json_response(
-            record.as_dict(), headers={**NO_STORE, "ETag": f'"{record.revision}"'}
+            record.public(), headers={**NO_STORE, "ETag": f'"{record.revision}"'}
         )
 
 
@@ -427,7 +430,7 @@ class FrameView(HomeAssistantView):
 
 
 class ShellStaticView(HomeAssistantView):
-    """``GET /ha_secure_keypass/static/{filename}``: the panel shell module."""
+    """``GET /ha_secure_keypass/static/{filename}``: the shell and card modules."""
 
     url = f"{STATIC_BASE}/{{filename}}"
     name = "ha_secure_keypass:static"

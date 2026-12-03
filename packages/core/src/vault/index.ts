@@ -6,4 +6,5 @@ export * from './entry-data';
 export * from './groups';
 export * from './kdbx';
 export * from './logins';
+export * from './maintenance';
 export * from './settings';
