@@ -17,7 +17,7 @@
 | 프런트 빌드(프레임·셸·확장) → `custom_components/ha_secure_keypass/frontend/` | `npm run build` |
 | 패널·확장 e2e(Chromium, 가짜 HA) | `npm run e2e` (빌드 후. 처음 한 번 `npx playwright install chromium`). 확장 테스트 빌드는 `packages/extension/dist-e2e`에 만들고 끝나면 지운다. `HASKP_E2E_DEBUG=1`이면 페이지 콘솔을 출력 |
 | Python 테스트용 KDBX 픽스처 다시 만들기 | `npm run fixtures` |
-| Python 린트·테스트 | `ruff check custom_components tests scripts` · `pytest tests` |
+| Python 린트·테스트 | `ruff check custom_components tests scripts` · `pytest tests -v` (CI와 같게 `-v`: HA 테스트 플러그인은 `-v`일 때 처음부터 디버그 로그를 켠다. `-q`로는 디버그에서만 나는 로그 문제를 놓친다) |
 | 임시 브랜드 아이콘 다시 만들기 | `python scripts/make_brand_icons.py` |
 
 Windows에서 Python 쪽은 WSL에서 실행한다. Ubuntu 24.04에는 Python 3.14가 없으므로 [uv](https://docs.astral.sh/uv/)로 만든다.
@@ -27,7 +27,7 @@ wsl -d Ubuntu-24.04 -- bash -c "cd /mnt/c/<checkout> && uv venv --python 3.14 ~/
 ```
 
 ```powershell
-wsl -d Ubuntu-24.04 -- bash -c "cd /mnt/c/<checkout> && ~/.venvs/haskp-test/bin/ruff check custom_components tests scripts && ~/.venvs/haskp-test/bin/pytest tests -q"
+wsl -d Ubuntu-24.04 -- bash -c "cd /mnt/c/<checkout> && ~/.venvs/haskp-test/bin/ruff check custom_components tests scripts && ~/.venvs/haskp-test/bin/pytest tests -v --tb=short"
 ```
 
 ## 개발용 Home Assistant
