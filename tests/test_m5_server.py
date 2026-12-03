@@ -40,6 +40,8 @@ CREDENTIAL = "Q" * 22
 PRF_SALT = "A" * 43 + "="
 # Opaque to the server: what the frame sends is base64 of a sealed bundle.
 BUNDLE = "eyJ2IjoxLCJraW5kIjoicHJmIn0="
+# Home Assistant core logs each WebSocket message here at debug level.
+WS_TRANSCRIPT_LOGGER = "homeassistant.components.websocket_api.http.connection"
 
 
 class Ws:
@@ -247,7 +249,12 @@ async def test_quick_unlock_rejects_bad_payloads(
 async def test_quick_unlock_bundles_are_not_logged(
     ws: Ws, http: TestClient, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """I6: bundles, salts and passkey names stay out of the log, even at debug."""
+    """I6: bundles, salts and passkey names stay out of the log, even at debug.
+
+    Home Assistant's own WebSocket transcript is the one exception: at debug
+    level it echoes every message both ways, whatever the integration
+    (SECURITY.md, known limits). It is on when pytest runs with ``-v``.
+    """
     caplog.set_level(logging.DEBUG)
     vault_id = await create_vault(http)
     label = "label-should-not-be-logged"
@@ -260,6 +267,7 @@ async def test_quick_unlock_bundles_are_not_logged(
         record.getMessage()
         for record in caplog.records
         if not record.name.startswith("pytest_homeassistant_custom_component")
+        and record.name != WS_TRANSCRIPT_LOGGER
     ]
     assert messages, "expected some log output at debug level"
     for message in messages:

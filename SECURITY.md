@@ -202,6 +202,12 @@ deleted entries go to the vault's recycle bin first.
   the strongest path.
 - An infected computer or browser, or a malicious extension with broad
   permissions, can read what you see and type.
+- Debug logging for Home Assistant's WebSocket API
+  (`homeassistant.components.websocket_api`) makes Home Assistant itself
+  write every message to its log. That includes vault and passkey names and
+  the encrypted quick-unlock bundles. A bundle opens only with your
+  authenticator, and vault files never travel over WebSocket. Still, turn
+  that logging off when you are done and read a log before you share it.
 
 ## Reporting a vulnerability
 
