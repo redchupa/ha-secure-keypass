@@ -1,6 +1,9 @@
 /**
- * Invariants I5 and I9 enforced on the source tree (instead of ESLint, see
- * PLAN.md appendix C): no HTML sinks, no dynamic code, no sandbox escape.
+ * Invariants I5, I6, I7 and I9 enforced on the source tree (instead of ESLint,
+ * see PLAN.md appendix C): no HTML sinks, no dynamic code, no sandbox
+ * escape, no console logging, and no home-made cryptography (WebCrypto with
+ * a short list of standard algorithms, kdbxweb and hash-wasm only;
+ * randomness from `crypto.getRandomValues`).
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -39,6 +42,9 @@ const FORBIDDEN: [RegExp, string][] = [
   [/\bnew\s+Function\s*\(/, 'Function constructor (I5)'],
   [/set(Timeout|Interval)\s*\(\s*['"`]/, 'string timers (I5)'],
   [/allow-same-origin/, 'allow-same-origin on the frame (D3)'],
+  [/\bMath\.random\s*\(/, 'Math.random: use crypto.getRandomValues (I7)'],
+  // Shipped code never logs: a console line can carry a secret into a bug report.
+  [/\bconsole\.(log|info|warn|error|debug|trace|dir|dirxml|table)\s*\(/, 'console logging (I6)'],
   [
     /https?:\/\/(?!localhost|127\.0\.0\.1|example\.com|\*)[a-z0-9.-]+\.[a-z]{2,}\/[^\s'"`]*\.(js|mjs|css|wasm)\b/i,
     'remote code (I5)',
@@ -58,6 +64,56 @@ describe('source scan', () => {
       expect(hits.map((file) => relative(REPO_ROOT, file))).toEqual([]);
     });
   }
+
+  // I7: every WebCrypto call is in a reviewed file and uses a standard algorithm.
+  // A new place that encrypts, derives or hashes extends this list on purpose.
+  const WEBCRYPTO_FILES = new Map([
+    ['packages/core/src/quickunlock/index.ts', 'quick unlock bundles: HKDF + AES-GCM'],
+    ['packages/core/src/totp/index.ts', 'RFC 6238: HMAC-SHA-1/256/512'],
+    ['packages/core/src/io/bitwarden.ts', 'Bitwarden import: PBKDF2, HKDF, AES-CBC + HMAC'],
+    ['packages/extension/src/shared/oauth.ts', 'OAuth PKCE: SHA-256'],
+    ['packages/shell/src/panel.ts', 'upload checksum: SHA-256'],
+  ]);
+  const ALGORITHMS = new Set([
+    'AES-GCM',
+    'AES-CBC',
+    'HKDF',
+    'HMAC',
+    'PBKDF2',
+    'SHA-1',
+    'SHA-256',
+    'SHA-512',
+  ]);
+
+  it('uses WebCrypto only in reviewed files (I7)', () => {
+    const users = files
+      .filter((file) => /\bsubtle\s*\./.test(code(readFileSync(file, 'utf8'))))
+      .map((file) => relative(REPO_ROOT, file).replaceAll('\\', '/'))
+      .sort();
+    expect(users).toEqual([...WEBCRYPTO_FILES.keys()].sort());
+  });
+
+  it('names only standard WebCrypto algorithms (I7)', () => {
+    const seen = new Set<string>();
+    for (const path of WEBCRYPTO_FILES.keys()) {
+      const text = code(readFileSync(join(REPO_ROOT, path), 'utf8'));
+      const named = [...text.matchAll(/(?:name|hash):\s*'([A-Z0-9-]+)'/g)].map((m) => m[1]!);
+      for (const algorithm of named) {
+        expect(ALGORITHMS, `${path}: ${algorithm}`).toContain(algorithm);
+        seen.add(algorithm);
+      }
+    }
+    // The scan reads the files it should: the core algorithms are all found.
+    for (const algorithm of ['AES-GCM', 'HKDF', 'HMAC', 'SHA-256'])
+      expect(seen).toContain(algorithm);
+  });
+
+  it('imports cryptography only from WebCrypto, kdbxweb and hash-wasm (I7)', () => {
+    const CRYPTO_PACKAGES =
+      /from\s+['"](crypto-js|node-forge|tweetnacl|libsodium[^'"]*|sjcl|@noble\/[^'"]+|@stablelib\/[^'"]+|argon2[^'"]*|bcrypt[^'"]*|scrypt[^'"]*|node:crypto|crypto)['"]/;
+    const hits = files.filter((file) => CRYPTO_PACKAGES.test(readFileSync(file, 'utf8')));
+    expect(hits.map((file) => relative(REPO_ROOT, file))).toEqual([]);
+  });
 
   it('renders frame templates only through Lit bindings', () => {
     const frameFiles = files.filter((file) => file.includes(join('packages', 'frame', 'src')));
