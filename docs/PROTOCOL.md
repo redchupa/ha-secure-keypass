@@ -1,6 +1,6 @@
 # 프로토콜 — HTTP API, WebSocket, 셸 ↔ 프레임
 
-M1–M5 기준 구현 명세. 설계 배경은 [PLAN.md](../PLAN.md) §4.5–§4.10, 불변식은 §4.3, 사용자용 보안 설명은 [SECURITY.md](../SECURITY.md).
+M1–M6 기준 구현 명세. 설계 배경은 [PLAN.md](../PLAN.md) §4.5–§4.10, 불변식은 §4.3, 사용자용 보안 설명은 [SECURITY.md](../SECURITY.md).
 서버 코드는 `custom_components/ha_secure_keypass/`, 메시지 스키마는 `packages/core/src/frame-protocol.ts`가 기준이다.
 
 원칙: 서버 API 어디에도 평문·마스터 비밀번호·파생 키를 담는 필드가 없다(I1). 금고 본문은 KDBX 바이트 그대로 오간다.
@@ -20,8 +20,11 @@ M1–M5 기준 구현 명세. 설계 배경은 [PLAN.md](../PLAN.md) §4.5–§4
 | POST | `/api/ha_secure_keypass/devices` | 본문 없음. `X-HASKP-Device-Name`(퍼센트 인코딩 UTF-8, 64자 이하), `X-HASKP-Client`, 선택 `X-HASKP-Client-Version` | 201 새 기기 · 200 같은 토큰의 기기 갱신(이름·버전). 기기 레코드(아래) |
 | GET | `/ha_secure_keypass/frame.html` | 인증 없음 | 단일 HTML, 응답마다 새 nonce와 CSP(§3), 압축 |
 | GET | `/ha_secure_keypass/static/shell.js` | 인증 없음 | 패널 셸 모듈(허용 목록 파일만) |
+| GET | `/ha_secure_keypass/static/card.js` | 인증 없음 | Lovelace 카드 모듈(M6, §8). 대시보드가 토큰 없이 불러온다 |
 
-**레코드**: `vault_id`(32자 hex, 서버가 만든다), `owner_user_id`, `label`, `color`, `icon`, `revision`, `sha256`, `size`, `created_at`, `updated_at`, `updated_by{client, device_id}`, `kdbx{version, cipher, kdf, kdf_memory, kdf_iterations, kdf_parallelism}`, `credentials_epoch`, `members`.
+**레코드**: `vault_id`(32자 hex, 서버가 만든다), `owner_user_id`, `label`, `color`, `icon`, `revision`, `sha256`, `size`, `created_at`, `updated_at`, `updated_by{client, device_id}`, `kdbx{version, cipher, kdf, kdf_memory, kdf_iterations, kdf_parallelism}`, `credentials_epoch`, `members`, `publish_stats`(M6, 소유자가 통계를 HA에 공개하는지).
+서버가 저장한 통계(`stats`, §8)는 센서만 읽고 어떤 API 응답에도 넣지 않는다.
+`info.features`: `backups`, `restore_backup`, `devices`, `quick_unlock`, M6의 `stats`(`stats/report`를 받는다)와 `card`(카드 모듈이 빌드돼 있다).
 `credentials_epoch`는 마스터 키가 바뀐 횟수다. `X-HASKP-Credentials-Changed: 1`을 단 업로드가 성공할 때 금고별 잠금 안에서 1 올린다(M3). 서버는 키를 모르므로 클라이언트의 말만 기록한다. M5 간편 잠금 묶음은 이 값이 바뀌면 버린다.
 `kdbx{}`는 서버가 KDBX **바깥 헤더**에서 읽는다(시그니처, 버전 3/4, 암호, KDF, KDBX 4는 헤더 SHA-256까지 검사). 백업 목록은 인덱스가 아니라 디스크의 `backups/` 폴더가 기준이다.
 
@@ -49,7 +52,7 @@ M1–M5 기준 구현 명세. 설계 배경은 [PLAN.md](../PLAN.md) §4.5–§4
 |---|---|---|
 | `info` | — | HTTP `info`와 같음 |
 | `vaults/list` | — | `{vaults}` |
-| `vaults/update` | `vault_id`, 선택 `label`, `color`(`#rrggbb`/null), `icon`(`mdi:…`/null) | 레코드(소유자만) |
+| `vaults/update` | `vault_id`, 선택 `label`, `color`(`#rrggbb`/null), `icon`(`mdi:…`/null), `publish_stats`(참·거짓, M6. 끄면 저장된 통계를 지운다) | 레코드(소유자만) |
 | `vaults/delete` | `vault_id` | 휴지통으로 이동(소유자만) |
 | `vaults/backups` | `vault_id` | `{backups: [{revision, size, created_at}]}` |
 | `vaults/restore_backup` | `vault_id`, `revision`, `base_revision` | 백업을 새 리비전으로(현재 파일은 먼저 백업) |
@@ -61,9 +64,10 @@ M1–M5 기준 구현 명세. 설계 배경은 [PLAN.md](../PLAN.md) §4.5–§4
 | `quick_unlock/list` | 선택 `vault_id` | `{passkeys: [{vault_id, credential_id, label, prf_salt, epoch, bundle, created_at}]}`(M5). 내 기록 중 **지금 `credentials_epoch`와 같은 것만** |
 | `quick_unlock/put` | `vault_id`, `credential_id`(base64url, 16–1400자), `label`(64자 이하), `prf_salt`(base64 32바이트), `epoch`, `bundle`(base64, 2048자 이하) | 기록(같은 패스키면 바꾼다). 409 `stale_epoch`(+`credentials_epoch`) · 403 `quota_exceeded`(+`max_passkeys`, 사용자·금고당 10개) |
 | `quick_unlock/delete` | `vault_id`, `credential_id` | `{}`(없어도 오류 아님) |
+| `stats/report` | `vault_id`, `revision`, `entries`, `weak`, `reused`, `expired`(0–10,000,000 정수), `next_expiry`(시간대가 있는 ISO 8601 / null) | `{accepted}`(M6, §8). 개수와 시각만 받는다(I6). 공개 중이 아니면 403, 서버에 없는 리비전이나 `entries`보다 큰 개수는 400, 저장된 것보다 오래된 리비전은 `accepted: false` |
 | `subscribe` | — | 결과 다음 첫 이벤트는 `lock_state{lock_seq}`(M5, 지금의 "모두 잠그기" 횟수, §7). 그 뒤 이벤트 `vault_updated{vault_id, revision, client}`, `vault_deleted{vault_id}`, `lock_requested{lock_seq}`, `prefs_updated{prefs}`, `device_revoked{device_id}`(M2) — 금고 소유자·구성원에게만 |
 
-허용 필드 이름은 `tests/test_invariants.py`가 고정한다(M2에서 `device_id`, `name`, M5에서 `credential_id`, `prf_salt`, `epoch`, `bundle` 추가. 앞의 둘은 비밀처럼 보이는 이름이지만 공개 WebAuthn 값이라 정해진 base64 모양만 받는다). 통계(`stats/report`)는 M6.
+허용 필드 이름은 `tests/test_invariants.py`가 고정한다(M2에서 `device_id`, `name`, M5에서 `credential_id`, `prf_salt`, `epoch`, `bundle` 추가. 앞의 둘은 비밀처럼 보이는 이름이지만 공개 WebAuthn 값이라 정해진 base64 모양만 받는다. M6에서 `publish_stats`와 `stats/report`의 개수 필드 추가).
 HA 버스 이벤트에는 id만 들어간다(I6): `ha_secure_keypass_vault_updated{vault_id, revision, user_id, client}`, `ha_secure_keypass_device_registered{device_id, user_id, client}`, `ha_secure_keypass_device_revoked{device_id, user_id}`. 기기 이름은 넣지 않는다.
 
 ## 3. 셸 ↔ 프레임
@@ -86,7 +90,7 @@ Content-Security-Policy: default-src 'none'; script-src 'nonce-N' 'wasm-unsafe-e
 
 **연결**
 1. 프레임 → 부모 창: `{type: 'haskp:ready', v: 1}`
-2. 셸: `event.source === iframe.contentWindow`, `event.origin === 'null'`을 확인하고 한 번만 `haskp:init` + `MessagePort`를 넘긴다. `init`에는 `language`, `theme{dark, vars}`(허용 목록 변수·색 값만), `vaults`(메타), `pending`(아래 보관본)이 들어간다.
+2. 셸: `event.source === iframe.contentWindow`, `event.origin === 'null'`을 확인하고 한 번만 `haskp:init` + `MessagePort`를 넘긴다. `init`에는 `language`, `theme{dark, vars}`(허용 목록 변수·색 값만), `vaults`(메타), `pending`(아래 보관본), 선택 `mode`(`panel` | `card`, 없으면 `panel`)·`vault_id`(카드가 보일 금고, M6 §8)가 들어간다.
 3. 이후 모든 통신은 포트로만. 양쪽 모두 아래 스키마로 검사해 맞지 않는 메시지(모르는 type, 남는 필드)를 버린다.
 
 **프레임 → 셸** (평문 없음, I2)
@@ -96,11 +100,12 @@ Content-Security-Policy: default-src 'none'; script-src 'nonce-N' 'wasm-unsafe-e
 | `request_blob` | `req`, `vault_id` |
 | `upload` | `req`, `vault_id`, `if_match`, `last_synced_at`, `data`(KDBX `ArrayBuffer`, 전송), 선택 `credentials_changed`(M3: 셸이 `X-HASKP-Credentials-Changed: 1`을 단다) |
 | `create_vault` | `req`, `label`, `data` |
-| `ws_call` | `req`, `command` ∈ {`vaults/list`, `vaults/update`, `vaults/backups`, `vaults/restore_backup`, `prefs/get`, `prefs/set`, `lock_all`, `devices/list`, `devices/rename`, `devices/revoke`, `quick_unlock/list`, `quick_unlock/put`, `quick_unlock/delete`}, 명령별로 검사한 `payload` |
+| `ws_call` | `req`, `command` ∈ {`vaults/list`, `vaults/update`, `vaults/backups`, `vaults/restore_backup`, `prefs/get`, `prefs/set`, `lock_all`, `devices/list`, `devices/rename`, `devices/revoke`, `quick_unlock/list`, `quick_unlock/put`, `quick_unlock/delete`, `stats/report`}, 명령별로 검사한 `payload` |
 | `webauthn_create` | `req`, `name`(금고 이름), `label`(패스키 이름) (M5). 셸이 PRF 패스키를 만든다(§7) |
 | `webauthn_get` | `req`, `passkeys: [{credential_id, prf_salt}]`(1–10개) (M5). 셸이 PRF 출력을 받는다(§7) |
 | `accept_revision` | `vault_id`, `revision` (M5). 사용자가 서버의 이전 버전을 받아들였다. 셸이 이 브라우저가 본 최신 리비전을 그 값으로 낮춘다 |
 | `request_backup` | `req`, `vault_id`, `revision` (M3). 셸이 백업 블롭을 받아 `blob`으로 답한다. 프레임이 백업을 열어 지금 키로 열리는지 확인하고 미리 본다 |
+| `hibp_range` | `req`, `prefix`(대문자 hex 정확히 5자리) (M6). 비밀번호 SHA-1의 앞 5자리만, §8 |
 | `open_url` | `url`(http/https만, 2048자 이하). **사용자가 주소를 누를 때만** 보내는 유일한 금고 데이터 |
 | `stash_clear` | `vault_id` |
 | `pong` | — |
@@ -113,6 +118,7 @@ Content-Security-Policy: default-src 'none'; script-src 'nonce-N' 'wasm-unsafe-e
 | `webauthn_result` | `req`, `ok`, 성공 시 `credential_id`·`prf_salt`·`prf_output`(base64 32바이트), 실패 시 `code` (M5, §7) |
 | `upload_result` | `req`, `ok`, 성공 시 `vault`(메타), 실패 시 `status`·`code`·선택 `current_revision`·`stashed` |
 | `ws_result` | `req`, `ok`, `result` 또는 `code` |
+| `hibp_range_result` | `req`, `ok`, 성공 시 `body`(`접미사35자리:개수` 줄만, 2 MiB 이하), 실패 시 `code` (M6) |
 | `event` | `data` = 서버 이벤트(셸이 필드를 걸러서 보냄) |
 | `theme_changed`, `language_changed` | `theme` / `language` |
 | `ping` | — |
@@ -281,6 +287,67 @@ offscreen 문서에는 `chrome.runtime`의 메시지 기능만 있다(`getURL`·
 - 확장: 엔진이 마지막으로 본 횟수를 IndexedDB META `lock_seq`에 두고(offscreen 문서가 다시 떠도, 캐시로 열어도 남는다) 금고를 열 때 그 값을 세션의 기준으로 삼는다. `lock_state`, 금고 목록, 동기화 중 목록 조회에서 다른 횟수를 보면 그 세션을 잠그고 PIN을 지운다. 금고가 잠겨 있을 때는 횟수만 적어 두고, 세션 PIN은 쓰려 할 때 거부된다(위 세션 PIN). 로그아웃하면 횟수도 잊는다
 - 횟수를 보내지 않는 옛 통합에서는 전과 같다(횟수 없는 `lock_requested`도 잠근다)
 
-**수리 항목**(`issues.py`, 고칠 흐름 없음, 개수만 넣는다 I6): `insecure_connection`(HA가 HTTPS를 직접 제공하지 않고 HTTPS 주소도 모른다), `weak_kdf`(Argon2 메모리 16 MiB 미만 또는 반복 2 미만, AES-KDF 1,000,000회 미만), `storage_near_limit`(옵션 크기 한도의 80% 초과), `frontend_missing`(프레임 HTML 없음, 오류). 설정 항목을 불러올 때, 금고가 바뀔 때마다, HA URL 설정이 바뀔 때 다시 계산하고, 언로드하면 지운다. 앞의 둘은 [SECURITY.md](../SECURITY.md)로 안내한다. HA는 `repairs.py`를 고칠 흐름이 있는 플랫폼으로 불러오므로 이름을 `issues.py`로 했다.
+**수리 항목**(`issues.py`, 고칠 흐름 없음, 개수만 넣는다 I6): `insecure_connection`(HA가 HTTPS를 직접 제공하지 않고 HTTPS 주소도 모른다), `weak_kdf`(Argon2 메모리 16 MiB 미만 또는 반복 2 미만, AES-KDF 1,000,000회 미만), `storage_near_limit`(옵션 크기 한도의 80% 초과), `frontend_missing`(프레임 HTML 없음, 오류). 설정 항목을 불러올 때, 금고가 바뀔 때마다, HA URL 설정이 바뀔 때 다시 계산하고, 언로드하면 지운다. 앞의 둘은 [SECURITY.md](../SECURITY.md)로 안내한다. HA는 `repairs.py`를 고칠 흐름이 있는 플랫폼으로 불러오므로 이름을 `issues.py`로 했다. M6에서 고칠 흐름이 있는 "새 브라우저" 알림이 생겨 `repairs.py`는 그 흐름만 둔다(§8).
 
 **메시지 퍼징**: `packages/core/test/frame-protocol-fuzz.test.ts`(셸 ↔ 프레임: 모든 메시지 종류와 WebSocket 명령의 견본, 무작위 메시지, 필드를 더하거나 뺀 변형, 상속된 이름을 종류로 쓴 메시지)와 `packages/extension/test/fuzz.test.ts`(UI·엔진·페이지 메시지)가 검사기가 맞지 않는 메시지를 모두 버리고 예외를 던지지 않음을 확인한다. 그 과정에서 `toString` 같은 상속된 이름이 메시지 종류로 통과하던 문제를 고쳤다(`Object.hasOwn`).
+
+## 8. 리포트와 HA 연동 (M6)
+
+코드: `packages/core/src/reports/`(상태 점검·HIBP·통계·브라우저 통계), 프레임 `ui/reports.ts`·`ui/card-view.ts`, 셸 `hibp-proxy.ts`·`card.ts`·`card-config.ts`·`card-policy.ts`, 서버 `sensor.py`·`diagnostics.py`·`repairs.py`·`issues.py`·`services.py`·`panel.py`.
+
+**리포트**(프레임 안, 도구 › 리포트 `#reports`): KeePassXC의 리포트 네 가지를 옮겼다(GPL 출처 표기). 휴지통 안의 항목과 "리포트에서 제외"(KDBX 4.1 `QualityCheck=False`, 그 전 형식은 사용자 데이터 `KnownBad=true`. KeePassXC와 같은 키)는 세지 않는다.
+
+- 상태 점검(`health.ts`, `PasswordHealth`): 점수는 zxcvbn 엔트로피(비트, 정수). n개 항목이 한 비밀번호를 쓰면 15×(n−1)점을 빼고 74점을 넘지 않는다. 만료된 항목은 0점, 30일 안에 만료되면 70점을 넘지 않고 하루 가까워질 때마다 2점을 뺀다. 0 이하 나쁨, 40 미만 약함, 75 미만 취약, 100 미만 좋음, 그 이상 아주 좋음. 표에는 "좋음" 미만만 이유와 함께 나온다
+- HIBP(`hibp.ts`, 아래)
+- 통계(`stats.ts`, `DatabaseStats`): 그룹·항목·만료·제외·TOTP·패스키 수, 고유·재사용 비밀번호(같은 비밀번호의 두 번째 사용부터 센다: 두 항목이 같으면 재사용 1), 한 비밀번호를 가장 많이 쓴 수, 짧은(8자 미만)·약한(25자 미만이고 상태 점검이 "취약" 이하) 비밀번호, 평균 길이, 다음 만료
+- 브라우저 통계(`browser.ts`, `ReportsWidgetBrowserStatistics`): 항목별 주소(추가 주소 `KP2A_URL*` 포함, 자리표시자 풀이)와 기억한 허용·거부 사이트, 브라우저 설정 유무
+
+**HIBP k-익명 조회**
+
+1. 프레임: 휴지통 밖의 비어 있지 않은 비밀번호마다 SHA-1(WebCrypto)을 구해 앞 5자리로 묶는다. 같은 비밀번호와 같은 접두사는 한 번만 묻는다
+2. 프레임 → 셸 `hibp_range{req, prefix}`, 한 번에 4개까지. 검사기가 `^[0-9A-F]{5}$`가 아닌 것을 버린다(양쪽)
+3. 셸: `GET https://api.pwnedpasswords.com/range/<prefix>`, `Add-Padding: true`, `mode: 'cors'`, `credentials: 'omit'`, `referrerPolicy: 'no-referrer'`, `redirect: 'error'`, `cache: 'no-store'`, 20초 제한. 2 MiB를 넘거나 형식이 맞는 줄이 없으면 실패. `접미사:개수` 모양의 줄만 남겨 `hibp_range_result{body}`. 실패 `code`: `rate_limited`(429), `bad_status`, `too_large`, `bad_response`, `timeout`, `network`, `bad_prefix`
+4. 프레임: 응답에서 나머지 35자리를 찾는다. `Add-Padding`이 덧붙인 줄(개수 0)은 버린다. 첫 실패에서 멈추고 그때까지 찾은 것은 남긴다
+
+브라우저는 CORS 요청에 `Origin`(HA 주소)을 붙이므로 HIBP(Cloudflare)는 그 주소, IP, 물은 접두사를 본다. 비밀번호와 전체 해시는 보지 않는다. 사용자가 리포트에서 "지금 확인"을 누를 때만 묻고, 카드에서는 셸이 막는다. 2026-12 기준 HIBP는 `Access-Control-Allow-Origin: *`와 `Access-Control-Allow-Headers: Add-Padding`을 준다.
+
+**통계 공개**(소유자의 선택, 기본 꺼짐)
+
+- 금고 설정 › 잠금 화면 표시(`#vs-public`)에서 "HA에 통계 공개"를 켜면 `vaults/update{publish_stats: true}`. 끄면 서버가 저장한 통계를 지우고 센서가 사라진다
+- 공개 중인 금고를 **패널**에서 열면 잠금 해제 뒤, 그리고 바뀔 때마다 3초 뒤(`STATS_DEBOUNCE_MS`. 켠 직후에는 바로) `ws_call stats/report{vault_id, revision, entries, weak, reused, expired, next_expiry}`. 올리지 않은 변경이 있으면 올린 다음에 보내고, 같은 값은 다시 보내지 않는다. 카드와 확장은 보내지 않는다
+- 개수의 뜻은 통계 리포트와 같다: `entries` 항목, `weak` 약한 비밀번호, `reused` 재사용, `expired` 만료된 항목, `next_expiry` 아직 만료되지 않은 항목 중 가장 이른 만료(UTC)
+- 서버(`vault_manager.report_stats`): 위 오류 규칙(§2)을 지나면 `VaultRecord.stats{revision, entries, weak, reused, expired, next_expiry, reported_at}`로 둔다. 값은 소유자의 클라이언트가 계산한 것이라 서버가 확인할 수 없다(I1). 센서의 참고 값일 뿐 다른 판단에 쓰지 않는다
+
+**센서**(`sensor.py`, 관리자 옵션 `stats_sensors`가 켜져 있을 때만, 기본 꺼짐 I10)
+
+- 통합 기기(후원 메타): 금고 수(진단) 하나
+- 소유자가 공개한 금고마다 기기 하나(식별자 `vault_<vault_id>`, 이름 = 금고 이름, `via_device_id` = 통합 기기): 항목 수, 약한·재사용·만료 비밀번호, 다음 만료(타임스탬프), 마지막 수정(타임스탬프), 리비전·크기(진단). 고유 ID는 `<vault_id>_<키>`
+- 상태 속성이 없다. 기본 속성(`friendly_name`, `state_class`, `unit_of_measurement`, `device_class`, `icon`)만 있고 어떤 값도 항목을 가리키지 않는다(I6)
+- 인덱스가 바뀔 때마다 `SIGNAL_VAULTS_CHANGED`로 다시 맞춘다: 공개를 끄거나 금고를 지우거나 옵션을 끄면 그 기기와 엔티티를 지운다. 금고 이름을 바꾸면 기기 이름도 따른다
+- 모든 HA 사용자가 엔티티와 기기 이름을 볼 수 있으므로 관리자와 소유자 둘 다 켜야 한다
+
+**서비스**(관리자 전용, 응답 선택 `SupportsResponse.OPTIONAL`): `lock_all`(§7), `backup_now`(모든 금고의 현재 파일을 백업 링에 복사하고 보존 규칙을 적용, `{vaults: n}`), `prune_backups`(지금 옵션의 보존 규칙을 모든 금고에 적용, `{removed: n}`). 통합이 언로드돼 있으면 `ServiceValidationError`.
+
+**이벤트**(HA 버스, id만 I6): `ha_secure_keypass_vault_updated{vault_id, revision, user_id, client}`, `ha_secure_keypass_device_registered{device_id, user_id, client}`, `ha_secure_keypass_device_revoked{device_id, user_id}`. 자동화 예시는 README.
+
+**진단**(`diagnostics.py`): 버전(통합·HA·API·최소 클라이언트), 프런트엔드 파일 유무(프레임·셸·카드), 옵션(사람이 쓴 사이드바 제목은 뺌), 한도, 개수(금고·소유자·공개 중인 금고·기기·간편 잠금 묶음·설정이 있는 사용자·구독), 금고 크기(합계·가장 큰 것), KDBX 바깥 헤더의 버전·암호·KDF별 개수. 금고 이름·id, 사용자 id, 기기 이름, 내용은 없다(I6). 진단 파일은 공개 버그 보고에 붙는다고 보고 만든다.
+
+**새 브라우저 알림**(수리 항목 `new_device_<device_id>`, 고칠 흐름 있음)
+
+- `POST /devices`가 새 기기를 만들면 `issues.async_create_device_issue`: 경고, 지속(`is_persistent`), 고칠 수 있음. 저장되는 것은 이슈 id 안의 무작위 기기 id뿐이고 이름·사용자는 넣지 않는다. HA는 이슈를 저장소에 두고 통합의 이슈를 모든 진단 내려받기에 넣기 때문이다
+- 관리자가 열면(`repairs.py`, `NewDeviceRepairFlow`) 그때 기기 레지스트리에서 HA 사용자 표시명, 브라우저 이름, 연결 시각을 읽어 보인다. 이름은 Markdown 특수문자를 이스케이프한다(브라우저 이름은 로그인한 사람이 정한다). 메뉴: "아는 브라우저"(`confirm`, 알림만 닫는다) / "연결 끊기"(`revoke`, 패널의 해지와 같다: 기록 삭제, `device_revoked`, 1초 뒤 리프레시 토큰 삭제)
+- 통합이 언로드돼 있으면 `not_loaded`, 브라우저가 이미 없으면 `device_gone`으로 끝난다. 브라우저가 해지·로그아웃되면 알림이 스스로 사라지고, 다시 불러와도 남으며, 통합을 지우면 모두 지운다
+- 처음 계획(§4.5)의 "지속 알림"(`persistent_notification`) 대신 수리 항목을 쓴다. 지속 알림은 모든 사용자에게 보이고 커스텀 통합이 번역할 자리가 없다. 수리 항목은 관리자에게만 보이고 번역되며 그 자리에서 해지할 수 있다
+
+**Lovelace 카드**(`custom:ha-secure-keypass-card`)
+
+- `card.js`는 `frontend.add_extra_js_url`로 모든 페이지에 실린다(`/ha_secure_keypass/static/card.js?v=<SHA-256 앞 12자>`). 빌드에 카드가 없으면 등록하지 않고 `info.features.card`가 거짓이다. `window.customCards`에 올려 카드 선택 창에 나온다
+- 설정: `title`(선택), `vault_id`(선택, 없으면 첫 금고). 비밀은 없다. 편집기(`ha-secure-keypass-card-editor`)는 제목 칸과 금고 선택(내 금고 목록, 이름은 글자로만 그린다 I9)만 있다. 금고가 없어졌으면 카드가 그렇게 말한다(`#card-vault-missing`)
+- 카드는 같은 샌드박스 프레임을 `init.mode = 'card'`로 연다. 카드마다 따로 잠금을 해제한다(프레임끼리 열린 금고를 나누려면 키가 HA 영역을 지나야 하므로 나누지 않는다). 자동 잠금은 패널과 같은 사용자 설정을 따르고, 카드의 잠금 버튼(`#card-lock`)이 있다
+- 읽기 전용 표: 저장일·사이트명·주소·아이디·비밀번호(가림, 보기 버튼)와 검색. 복사는 프레임 안에서 한다. 패널 열기 버튼은 `/secure-keypass`로 간다
+- 셸의 카드 정책(`card-policy.ts`): 프레임 메시지는 `request_blob`, `ws_call`, `open_url`, `webauthn_get`, `pong`만, WebSocket 명령은 `vaults/list`, `prefs/get`, `quick_unlock/list`만 통과시킨다. 나머지(업로드, 금고 만들기, 백업, 설정, 보관본, HIBP, 패스키 등록)는 곧바로 `not_allowed`로 답한다. 프레임도 카드 모드에서는 편집·업로드·통계 보고를 하지 않는다(이중 방어)
+
+**다시 불러오기**(옵션 변경): HA는 옵션 흐름이 끝나면 설정 항목을 다시 불러온다. 패널 등록이 잠깐이라도 사라지면 HA 프런트엔드가 `panels_updated`를 받고 패널 목록을 다시 읽어 열린 패널을 기본 대시보드로 보내므로(금고가 닫힌다)
+
+- 패널과 카드 모듈은 언로드 때 바로 지우지 않고 10초(`UNREGISTER_DELAY`) 기다린다. 그 안에 다시 설정되면 그대로 두고, 등록 값(사이드바 제목·아이콘, 모듈 버전)이 바뀌었으면 기다림 없이 바로 바꿔 끼운다(사이에 이벤트 루프로 넘어가지 않아 프런트엔드가 빈 틈을 보지 못한다). 계속 언로드돼 있으면(비활성화) 10초 뒤 지우고, 통합을 지우면 바로 지운다
+- 실시간 구독(`subscribe`)의 허브는 설정 항목이 아니라 HA 실행 전체에 하나다. 그래서 다시 불러온 뒤에도 열린 패널과 확장이 `vault_updated`·`lock_requested`를 계속 받는다. 처음에는 설정 항목마다 허브를 만들어 다시 불러온 뒤의 이벤트가 옛 구독에 닿지 않았다(실제 HA 확인에서 발견, `tests/test_websocket_api.py::test_subscription_outlives_a_reload`)

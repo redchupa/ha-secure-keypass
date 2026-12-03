@@ -36,7 +36,7 @@
 | 자동 저장 지연 | 같음 | 🔁 | M2 | 변경 300 ms 뒤 업로드(패널·확장) · `packages/extension/test/engine.test.ts` |
 | 마스터 키 변경 | `DatabaseSettingsWidgetDatabaseKey` | ✅ | M3 | 지금 키를 다시 확인한 뒤 바꾼다. 업로드에 `X-HASKP-Credentials-Changed`를 달아 `credentials_epoch` 증가. M5: 그 금고의 간편 잠금 묶음을 서버·확장 모두 폐기하고 확장의 세션 PIN도 지운다 · `packages/frame/test/controller-m3.test.ts`, `e2e/panel-m3.spec.ts`, `tests/test_http_api.py`, `tests/test_m5_server.py`, `e2e/panel-m5.spec.ts`, `e2e/extension-m5.spec.ts` |
 | 암호화 설정 변경 | `DatabaseSettingsWidgetEncryption` | ✅ | M3 | 벤치마크로 "약 1초" 다시 맞추기 · `packages/core/test/vault-model.test.ts`, `packages/frame/test/controller-m3.test.ts` |
-| 유지보수(쓰지 않는 아이콘 정리) | `DatabaseSettingsWidgetMaintenance` | ✅ | M6 | |
+| 유지보수(쓰지 않는 아이콘 정리) | `DatabaseSettingsWidgetMaintenance` | ✅ | M6 | 금고 설정 › 유지 관리: 사용처 보기·고른 아이콘 지우기·쓰지 않는 아이콘 정리(병합해도 되살아나지 않음) · `packages/core/test/reports.test.ts`, `packages/frame/test/controller-m6.test.ts` |
 | 원격 데이터베이스 동기화(명령 실행) | `src/gui/remote/` | 🔁 | M1 | Home Assistant가 동기화 서버 역할 · `docs/PROTOCOL.md` §4 |
 | 안전 저장(원자적 쓰기) | `Config::UseAtomicSaves` | 🔁 | M1 | 서버의 임시 파일 + `fsync` + 교체 · `tests/test_blob_store.py` |
 | 저장 전 백업 | `Config::BackupBeforeSave` | 🔁 | M1 | 서버 백업 링(최근 20 + 날짜별 30일) · `tests/test_http_api.py` |
@@ -70,7 +70,7 @@
 | 새 항목에 비밀번호 자동 생성 | `Config::AutoGeneratePasswordForNewEntries` | ✅ | M3 | 기본 켬(KeePassXC는 끔) |
 | 그룹 중첩, 이름·메모·아이콘·만료, 검색 포함 상속 | `src/core/Group`, `src/gui/group/` | ✅ | M3 | 그룹을 고르면 하위 그룹 항목까지 보인다 · `packages/core/test/vault-model.test.ts`, `e2e/panel-m3.spec.ts` |
 | 그룹 브라우저 옵션(숨김, 자동 제출 건너뛰기, HTTP 인증 전용·제외, `www.` 무시, 키 제한) | `src/browser/BrowserService` | ✅ | M4 | 패널 그룹 편집 › 브라우저 연동(상속·켬·끔, KeePassXC와 같은 키). 키 제한(`BrowserRestrictKey`)은 기기 묶음을 다루는 M9에서 · `packages/core/test/vault-model.test.ts`, `e2e/panel-m3.spec.ts` |
-| 리포트에서 제외 | `Entry::setExcludeFromReports` | ✅ | M6 | `KnownBad`, `QualityCheck` |
+| 리포트에서 제외 | `Entry::setExcludeFromReports` | ✅ | M6 | KDBX 4.1은 `QualityCheck`, 그 전 형식은 `KnownBad`(KeePassXC와 같은 키) · `packages/core/test/reports.test.ts`, `packages/frame/test/controller-m6.test.ts` |
 
 ## C. 검색과 보기
 
@@ -115,13 +115,13 @@
 
 | 기능 | 원본 위치 | 처리 | M | 비고 |
 |---|---|---|---|---|
-| 상태 점검(엔트로피·재사용·만료 채점) | `src/core/PasswordHealth`, `src/gui/reports/ReportsWidgetHealthcheck` | ✅ | M6 | 채점 규칙 동일 |
-| 유출 확인(HIBP 온라인) | `src/networking/HibpDownloader`, `ReportsWidgetHibp` | ✅ | M6 | SHA-1 앞 5자만 전송 |
+| 상태 점검(엔트로피·재사용·만료 채점) | `src/core/PasswordHealth`, `src/gui/reports/ReportsWidgetHealthcheck` | ✅ | M6 | 채점 규칙 동일 · `packages/core/test/reports.test.ts`(KeePassXC `TestPasswordHealth` 표본), `packages/frame/test/controller-m6.test.ts`, `e2e/panel-m6.spec.ts` |
+| 유출 확인(HIBP 온라인) | `src/networking/HibpDownloader`, `ReportsWidgetHibp` | ✅ | M6 | SHA-1 앞 5자만 프레임 밖으로, 셸이 `Add-Padding`으로 대신 묻는다(프레임은 네트워크 없음) · `packages/core/test/reports.test.ts`(`TestHibp`), `packages/frame/test/controller-m6.test.ts`, `packages/shell/test/m6.test.ts`, `e2e/panel-m6.spec.ts`, 실제 HIBP는 `scripts/verify-dev-ha.mjs` |
 | 유출 확인(오프라인 파일) | `src/core/HibpOffline` | ⏳ | M10 | |
-| 통계 | `src/core/DatabaseStats`, `ReportsWidgetStatistics` | ✅ | M6 | |
-| 브라우저 통계 | `ReportsWidgetBrowserStatistics` | ✅ | M6 | |
+| 통계 | `src/core/DatabaseStats`, `ReportsWidgetStatistics` | ✅ | M6 | 소유자가 켜면 개수와 다음 만료를 HA 센서로(N) · `packages/core/test/reports.test.ts`, `packages/frame/test/controller-m6.test.ts`, `e2e/panel-m6.spec.ts` |
+| 브라우저 통계 | `ReportsWidgetBrowserStatistics` | ✅ | M6 | 기억한 허용·거부 지우기 포함 · `packages/core/test/reports.test.ts`, `packages/frame/test/controller-m6.test.ts` |
 | 패스키 목록 | `ReportsWidgetPasskeys` | ✅ | M8 | |
-| 리포트에서 편집·제외 | `src/gui/reports/` | ✅ | M6 | |
+| 리포트에서 편집·제외 | `src/gui/reports/` | ✅ | M6 | 항목 열기, 제외·포함, 지금 만료(`GuiTools::expireEntries`) · `packages/core/test/reports.test.ts`, `packages/frame/test/controller-m6.test.ts` |
 
 ## F. 가져오기·내보내기·백업
 
@@ -293,9 +293,9 @@
 | 롤백 감지(이 브라우저가 본 최신 리비전과 비교) | M5 | 서버가 이전 버전을 내면 경고하고, 열린 동안이면 저장을 멈추고 고르게 한다 · `packages/frame/test/controller-m5.test.ts`, `e2e/panel-m5.spec.ts`, `packages/extension/test/engine.test.ts` |
 | Home Assistant 수리 항목·`lock_all` 서비스 | M5 | HTTPS 주소 없음, 약한 KDF, 크기 한도 근접, 프런트엔드 파일 없음(개수만) · `tests/test_m5_server.py` |
 | 불변식 I1–I10 점검표·메시지 스키마 퍼징·공급망 검사 | M5 | `packages/core/test/invariant-coverage.test.ts`, `frame-protocol-fuzz.test.ts`, `supply-chain.test.ts`, `packages/extension/test/fuzz.test.ts`, [SECURITY.md](../SECURITY.md) |
-| Home Assistant 센서·이벤트 | M6 | Home Assistant다운 연동 |
-| Lovelace 카드 | M6 | 대시보드 요청 |
-| 만료 임박 알림 예시 자동화 | M6 | |
+| Home Assistant 센서·이벤트 | M6 | Home Assistant다운 연동. 통계 센서는 관리자 옵션과 소유자의 공개를 둘 다 켜야 생긴다(개수·날짜만, 상태 속성 없음). 서비스 `backup_now`·`prune_backups`, 진단(버전·개수만), 새 브라우저 수리 알림(확인·해지) · `tests/test_m6_server.py`, `e2e/panel-m6.spec.ts`, `scripts/verify-dev-ha.mjs`, `scripts/verify-dev-ha-extension.mjs` |
+| Lovelace 카드 | M6 | 대시보드 요청. 읽기 전용, 카드마다 잠금 해제, 편집기(제목·금고) · `packages/frame/test/controller-m6.test.ts`, `packages/shell/test/m6.test.ts`, `e2e/panel-m6.spec.ts`, `tests/test_m6_server.py`, 실제 대시보드는 `scripts/verify-dev-ha.mjs` |
+| 만료 임박 알림 예시 자동화 | M6 | 만료 수 센서와 다음 만료 시각 센서로 · [README](../README.md) |
 | 오프라인 캐시(HA가 꺼져도 조회) | M2 | 가정용 서버의 가용성 보완 · `packages/extension/test/engine.test.ts`, `e2e/extension.spec.ts` |
 | 서버 백업 링과 복원 화면 | M1, M3 | |
 | 항목 유형(카드·신원·보안 메모·와이파이) | M10 | 1Password와 비슷한 사용성 |

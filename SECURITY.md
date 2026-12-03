@@ -8,6 +8,11 @@ extension message schemas are fuzz-tested. There has been no external audit
 yet. Until the first release, keep a copy of important vaults somewhere else.
 The files are standard KDBX 4 and open in KeePassXC.
 
+Milestone M6 added reports with a breach check, optional statistics sensors,
+diagnostics and a dashboard card. What each of them reveals, and to whom, is
+listed under [Reports and the breach check](#reports-and-the-breach-check)
+and [Home Assistant side](#home-assistant-side).
+
 ## Design in one paragraph
 
 Vaults are standard KDBX 4 files encrypted with your master password and an
@@ -37,6 +42,7 @@ It never receives the master password, derived keys or plaintext. `PLAN.md`
 | Leaked Home Assistant token | Download, overwrite or delete the ciphertext | Backup ring, revision checks, revoking browsers from the panel |
 | Server serves an older revision (rollback) | Deleted entries come back, recent changes disappear | KDBX integrity (HMAC) plus a comparison with the newest revision each browser has seen |
 | Lost device | Encrypted cache, Home Assistant token | The vault still needs the master password. Revoke the browser from the panel |
+| Curious breach-check service | Your IP, your Home Assistant address and five hex characters of each checked password's SHA-1 | k-anonymity with padded answers, and only when you start a check |
 
 ## Invariants
 
@@ -55,7 +61,8 @@ lists the tests for each one and fails if any of them disappears.
 - **I5** No remote code, CDN or `eval`. Extension CSP:
   `script-src 'self' 'wasm-unsafe-eval'; object-src 'self'`.
 - **I6** Secrets never go into logs, diagnostics, events or entity attributes.
-  (The integration has no entities and no diagnostics.)
+  Statistics sensors carry counts and dates and have no state attributes;
+  diagnostics carry versions and counts; events carry ids.
 - **I7** No home-made cryptography: KDBX 4 through `kdbxweb`, WebCrypto
   (AES-GCM, HKDF) and `hash-wasm` only.
 - **I8** The server backs up the previous revision before every overwrite.
@@ -137,6 +144,29 @@ Home Assistant address and the master password, to fill in by hand. Store it
 like a passport. Nobody can recover a forgotten master password, not even
 Home Assistant.
 
+## Reports and the breach check
+
+The health check, statistics and browser statistics run inside the frame on
+the open vault. Nothing leaves it.
+
+The breach check asks Have I Been Pwned (`api.pwnedpasswords.com`) whether
+your passwords appear in known breaches, with k-anonymity:
+
+- The frame hashes every distinct password with SHA-1 and passes only the
+  first five hex characters of each hash to the panel shell. The full hash
+  and the password never leave the frame.
+- The shell asks for the list of hashes starting with that prefix, with
+  `Add-Padding: true` so every answer is about the same size, and without
+  cookies, referrer or redirects. The frame looks for the rest of the hash in
+  the answer.
+- Hundreds of known hashes, and far more unknown ones, share each prefix, so
+  the service can't tell which password you have.
+- The browser adds an `Origin` header to the request. The service (behind
+  Cloudflare) therefore learns your IP address, your Home Assistant address
+  and the prefixes you asked about.
+- It runs only when you press "Check now" in the panel's reports. Dashboard
+  cards can't run it.
+
 ## Home Assistant side
 
 ### Repairs
@@ -158,6 +188,14 @@ carry counts only, never vault names or owners.
   raise the limit in the integration options.
 - **Panel files missing**: the frontend files are missing. Reinstall from HACS
   and restart.
+- **New browser connected**: every newly signed-in extension raises a notice
+  for administrators. Opening it shows the Home Assistant user, the browser's
+  name and when it connected, with two choices: "I know this browser" closes
+  the notice, and "Disconnect" revokes the browser the way its owner can in
+  the panel. The stored notice holds only the browser's random id, because
+  Home Assistant puts repair issues into diagnostics downloads; the names are
+  looked up when the notice is opened. The notice goes away by itself when
+  the browser is revoked or signs out.
 
 ### Lock all
 
@@ -179,7 +217,45 @@ Every signed-in extension appears in the panel under "Connected browsers".
 Revoking one deletes its Home Assistant refresh token, and an open vault in
 that browser locks at once. Every overwrite keeps the previous revision in a
 backup ring (I8). A deleted vault stays in the server's trash for 30 days, and
-deleted entries go to the vault's recycle bin first.
+deleted entries go to the vault's recycle bin first. The `backup_now` and
+`prune_backups` services (administrators only) copy every vault's current
+revision into its backup ring, or apply the retention options, right away.
+
+### Statistics sensors
+
+They are off by default and need two people to agree, because every Home
+Assistant user can see entities and a vault's device is named after the
+vault: an administrator turns on statistics sensors in the integration
+options, and the vault's owner turns on "Publish statistics to Home
+Assistant" in the panel (Vault settings › Shown before unlocking).
+
+A published vault then gets a device with its number of entries, weak,
+reused and expired passwords, the next expiry date, the last change, the
+revision and the file size. The panel works out the counts after you unlock
+the vault (the server can't, I1) and sends numbers and a date only: no
+titles, user names or addresses. The sensors have no state attributes, and
+Home Assistant records their history like any other sensor's. Anyone holding
+the owner's token could send false counts, so treat them as information
+only. Turning publishing off deletes the stored counts and the device.
+
+### Diagnostics and events
+
+Diagnostics (the integration's "Download diagnostics") hold versions, limits,
+options and counts. They leave out vault names and ids, user ids, browser
+names and the sidebar title, because diagnostics get attached to public bug
+reports. Bus events (`ha_secure_keypass_vault_updated`, `_device_registered`,
+`_device_revoked`) carry ids only.
+
+### Dashboard card
+
+The `custom:ha-secure-keypass-card` card shows one of your vaults, read-only,
+on a dashboard. It runs the same sandboxed frame as the panel, so the master
+password is typed inside the frame, and every card unlocks on its own: cards
+never share an open vault, because the key would have to pass through the
+Home Assistant page. A card can't edit, upload, change settings or run the
+breach check; the panel shell blocks those requests as well as the frame.
+Its configuration holds a title and a vault id, no secrets. Whoever opens
+the dashboard sees only their own vaults, and only after unlocking.
 
 ## Supply chain
 
@@ -206,6 +282,9 @@ deleted entries go to the vault's recycle bin first.
   the strongest path.
 - An infected computer or browser, or a malicious extension with broad
   permissions, can read what you see and type.
+- The breach check tells Have I Been Pwned your IP address, your Home
+  Assistant address and five hex characters per checked password (see
+  above). Published statistics are visible to every Home Assistant user.
 - Debug logging for Home Assistant's WebSocket API
   (`homeassistant.components.websocket_api`) makes Home Assistant itself
   write every message to its log. That includes vault and passkey names and
