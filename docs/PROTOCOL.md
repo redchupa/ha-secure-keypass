@@ -1,6 +1,6 @@
 # 프로토콜 — HTTP API, WebSocket, 셸 ↔ 프레임
 
-M1–M4 기준 구현 명세. 설계 배경은 [PLAN.md](../PLAN.md) §4.5–§4.9, 불변식은 §4.3.
+M1–M5 기준 구현 명세. 설계 배경은 [PLAN.md](../PLAN.md) §4.5–§4.10, 불변식은 §4.3, 사용자용 보안 설명은 [SECURITY.md](../SECURITY.md).
 서버 코드는 `custom_components/ha_secure_keypass/`, 메시지 스키마는 `packages/core/src/frame-protocol.ts`가 기준이다.
 
 원칙: 서버 API 어디에도 평문·마스터 비밀번호·파생 키를 담는 필드가 없다(I1). 금고 본문은 KDBX 바이트 그대로 오간다.
@@ -58,9 +58,12 @@ M1–M4 기준 구현 명세. 설계 배경은 [PLAN.md](../PLAN.md) §4.5–§4
 | `devices/list` | — | `{devices: [기기 레코드]}`(내 기기만) |
 | `devices/rename` | `device_id`, `name` | 기기 레코드 |
 | `devices/revoke` | `device_id` | `{device_id}`. 기록을 지우고 `device_revoked`를 보낸 뒤 **1초 뒤에 HA 리프레시 토큰을 지운다**(`hass.auth.async_remove_refresh_token`, `REVOKE_EVENT_GRACE_SECONDS`). HA는 토큰을 지우는 순간 그 토큰의 WebSocket을 닫고 아직 못 보낸 메시지를 버리므로, 해지되는 브라우저가 이벤트를 먼저 받게 하려는 순서다. 그 뒤로는 액세스 토큰도 받지 않는다. 답은 토큰을 지운 뒤에 온다. 자기 기기를 해지하면 먼저 답한 뒤 끊긴다 |
+| `quick_unlock/list` | 선택 `vault_id` | `{passkeys: [{vault_id, credential_id, label, prf_salt, epoch, bundle, created_at}]}`(M5). 내 기록 중 **지금 `credentials_epoch`와 같은 것만** |
+| `quick_unlock/put` | `vault_id`, `credential_id`(base64url, 16–1400자), `label`(64자 이하), `prf_salt`(base64 32바이트), `epoch`, `bundle`(base64, 2048자 이하) | 기록(같은 패스키면 바꾼다). 409 `stale_epoch`(+`credentials_epoch`) · 403 `quota_exceeded`(+`max_passkeys`, 사용자·금고당 10개) |
+| `quick_unlock/delete` | `vault_id`, `credential_id` | `{}`(없어도 오류 아님) |
 | `subscribe` | — | 이벤트 `vault_updated{vault_id, revision, client}`, `vault_deleted{vault_id}`, `lock_requested`, `prefs_updated{prefs}`, `device_revoked{device_id}`(M2) — 금고 소유자·구성원에게만 |
 
-허용 필드 이름은 `tests/test_invariants.py`가 고정한다(M2에서 `device_id`, `name` 추가). 간편 잠금 해제(`quick_unlock/*`)는 M5, 통계(`stats/report`)는 M6.
+허용 필드 이름은 `tests/test_invariants.py`가 고정한다(M2에서 `device_id`, `name`, M5에서 `credential_id`, `prf_salt`, `epoch`, `bundle` 추가. 앞의 둘은 비밀처럼 보이는 이름이지만 공개 WebAuthn 값이라 정해진 base64 모양만 받는다). 통계(`stats/report`)는 M6.
 HA 버스 이벤트에는 id만 들어간다(I6): `ha_secure_keypass_vault_updated{vault_id, revision, user_id, client}`, `ha_secure_keypass_device_registered{device_id, user_id, client}`, `ha_secure_keypass_device_revoked{device_id, user_id}`. 기기 이름은 넣지 않는다.
 
 ## 3. 셸 ↔ 프레임
@@ -93,17 +96,21 @@ Content-Security-Policy: default-src 'none'; script-src 'nonce-N' 'wasm-unsafe-e
 | `request_blob` | `req`, `vault_id` |
 | `upload` | `req`, `vault_id`, `if_match`, `last_synced_at`, `data`(KDBX `ArrayBuffer`, 전송), 선택 `credentials_changed`(M3: 셸이 `X-HASKP-Credentials-Changed: 1`을 단다) |
 | `create_vault` | `req`, `label`, `data` |
-| `ws_call` | `req`, `command` ∈ {`vaults/list`, `vaults/update`, `vaults/backups`, `vaults/restore_backup`, `prefs/get`, `prefs/set`, `lock_all`, `devices/list`, `devices/rename`, `devices/revoke`}, 명령별로 검사한 `payload` |
+| `ws_call` | `req`, `command` ∈ {`vaults/list`, `vaults/update`, `vaults/backups`, `vaults/restore_backup`, `prefs/get`, `prefs/set`, `lock_all`, `devices/list`, `devices/rename`, `devices/revoke`, `quick_unlock/list`, `quick_unlock/put`, `quick_unlock/delete`}, 명령별로 검사한 `payload` |
+| `webauthn_create` | `req`, `name`(금고 이름), `label`(패스키 이름) (M5). 셸이 PRF 패스키를 만든다(§7) |
+| `webauthn_get` | `req`, `passkeys: [{credential_id, prf_salt}]`(1–10개) (M5). 셸이 PRF 출력을 받는다(§7) |
+| `accept_revision` | `vault_id`, `revision` (M5). 사용자가 서버의 이전 버전을 받아들였다. 셸이 이 브라우저가 본 최신 리비전을 그 값으로 낮춘다 |
 | `request_backup` | `req`, `vault_id`, `revision` (M3). 셸이 백업 블롭을 받아 `blob`으로 답한다. 프레임이 백업을 열어 지금 키로 열리는지 확인하고 미리 본다 |
 | `open_url` | `url`(http/https만, 2048자 이하). **사용자가 주소를 누를 때만** 보내는 유일한 금고 데이터 |
 | `stash_clear` | `vault_id` |
 | `pong` | — |
 
-**셸 → 프레임** (비밀을 보이거나 내보내게 하는 메시지는 없다)
+**셸 → 프레임** (비밀을 보이거나 내보내게 하는 메시지는 없다. `webauthn_result`는 프레임이 먼저 요청한 의식의 답일 뿐 아무것도 보이거나 내보내지 않는다)
 
 | type | 필드 |
 |---|---|
-| `blob` | `req`, `ok`, 성공 시 `revision`·`data`, 실패 시 `status`·`code` |
+| `blob` | `req`, `ok`, 성공 시 `revision`·`data`·선택 `seen`(M5: 이 브라우저가 전에 더 높은 리비전을 봤다), 실패 시 `status`·`code` |
+| `webauthn_result` | `req`, `ok`, 성공 시 `credential_id`·`prf_salt`·`prf_output`(base64 32바이트), 실패 시 `code` (M5, §7) |
 | `upload_result` | `req`, `ok`, 성공 시 `vault`(메타), 실패 시 `status`·`code`·선택 `current_revision`·`stashed` |
 | `ws_result` | `req`, `ok`, `result` 또는 `code` |
 | `event` | `data` = 서버 이벤트(셸이 필드를 걸러서 보냄) |
@@ -119,7 +126,7 @@ Content-Security-Policy: default-src 'none'; script-src 'nonce-N' 'wasm-unsafe-e
 - 편집 → 300 ms 뒤 `push`: `db.save()` → `upload(If-Match: revision_seen)`
 - 412 → `pull`(받아서 `db.merge`) → 다시 `push`(최대 3회)
 - 오프라인·5xx → 보관본 + 5 s, 15 s, 30 s, 60 s, 5 min 간격 재시도
-- `vault_updated` 이벤트의 리비전이 본 것과 다르면 `pull`. 더 작으면 "서버가 이전 버전" 경고 후 사용자가 "내 버전 유지 / 서버 버전 사용"을 고른다
+- `vault_updated` 이벤트의 리비전이 본 것과 다르면 `pull`. 더 작으면 "서버가 이전 버전" 경고 후 사용자가 "내 버전 유지 / 서버 버전 사용"을 고른다. 그동안 업로드는 멈춘다(`sync: 'paused'`). 세션을 넘는 감지는 §7
 - 다른 기기에서 마스터 키가 바뀌어 최신본이 열리지 않으면 현재 상태를 보관본으로 남기고 잠근다
 - 마스터 키 변경(M3): 프레임이 지금 키를 다시 확인(복합 키 해시 비교)한 뒤 `SyncClient.changeCredentials`. 새 키로 올린 업로드가 성공할 때까지 받는 쪽(pull)은 옛 키로 열고, 업로드에는 `credentials_changed`가 붙는다. 성공하면 새 키로 바꾼다
 - 백업 되돌리기(M3): `vaults/backups` 목록 → `request_backup`으로 받아 지금 키로 열리는지 본다 → `vaults/restore_backup{base_revision}`. 서버는 현재 파일을 먼저 백업하고 새 리비전으로 올린다. 다른 키로 만든 백업이면 경고 후 진행한다
@@ -222,3 +229,52 @@ offscreen 문서에는 `chrome.runtime`의 메시지 기능만 있다(`getURL`·
 **HTTP 인증**: `webRequest.onAuthRequired`(`asyncBlocking`). 설정을 켰고 잠금이 풀려 있으면 그 요청 주소의 계정("HTTP 인증에만" 포함, "HTTP 인증에는 안 씀" 제외)을 작은 확장 창으로 보이고, 고르면 그 값으로 답한다. 프록시 인증, 잠김, 계정 없음, 창을 닫음, 2분 지남은 브라우저 자체 입력 창으로 넘긴다. 하나뿐일 때 바로 보내기는 기본 꺼짐(I10).
 
 **사이트 규칙과 직접 고른 칸**: 규칙은 KeePassXC-Browser `siteMatch`와 같은 와일드카드 패턴(`https://*.example.com/*`)에 무시 수준(모두 켬 / 아이콘·메뉴·제안 막대 없음 / 자동 보내기 안 함 / 아무것도 안 함), 아이디 칸만 있어도 로그인, 개선된 칸 찾기, 들어 있는 양식에 묻지 않고 입력을 둔다. 내장 목록(2단계 로그인 사이트, 개선된 칸 찾기 사이트)은 KeePassXC-Browser에서 옮겼다. 직접 고른 칸은 아이디·비밀번호·일회용 코드·`KPH:` 속성용 칸의 CSS 선택자다.
+
+## 7. 보안 강화와 간편 잠금 해제 (M5)
+
+코드: `packages/core/src/quickunlock/`(묶음·WebAuthn), 셸 `panel.ts`·`seen-store.ts`, 프레임 `controller.ts`·`emergency-kit.ts`, 확장 `background/pin.ts`·`options/quick.ts`·`quick/`, 서버 `issues.py`·`services.py`.
+
+**묶음**(`SealedBundle`): `{v: 1, kind: 'prf' | 'pin', vault_id, epoch, iv, data, salt?}`, 이진 값은 base64. `data`는 열린 금고의 복합 키 구성요소(마스터 비밀번호의 SHA-256, 키 파일이 주는 32바이트. 없는 것은 플래그로 표시)를 AES-256-GCM(IV 12바이트)으로 봉한 것이다. 키는
+
+- `prf`: WebAuthn PRF 출력 32바이트 → HKDF-SHA256(salt = `vault_id`, info = `haskp-quick-unlock-v1`)
+- `pin`: PIN → Argon2id(`hash-wasm`, 19 MiB, 2회, 병렬 1, 무작위 salt 16바이트)
+
+추가 인증 데이터(AAD)는 `haskp-quick-unlock-v1\n<kind>\n<vault_id>\n<epoch>`라서 다른 금고로 옮기거나 종류·epoch를 바꾼 묶음은 열리지 않는다. 묶음의 `epoch`가 금고의 `credentials_epoch`와 다르면 열어 보지 않고 버린다(`stale`). 열리지만 지금 금고가 그 키로 열리지 않으면(같은 epoch인데 파일이 다른 키로 바뀜) 역시 버린다. WebCrypto·kdbxweb·`hash-wasm`만 쓴다(I7).
+
+**WebAuthn 의식**(`quickunlock/webauthn.ts`): 등록은 `navigator.credentials.create`(`rp.name` "HA Secure KeyPass", 무작위 `user.id`, ES256·RS256, `userVerification: 'required'`, `residentKey: 'preferred'`, `attestation: 'none'`, `prf.eval.first` = 새 무작위 salt 32바이트). 만들 때 PRF 결과를 주지 않는 인증기(대부분의 플랫폼 인증기)는 곧바로 `get`을 한 번 더 한다. 잠금 해제는 `navigator.credentials.get`(`allowCredentials` = 등록한 패스키, `prf.evalByCredential`). 제한 시간 120초. 오류 코드: `not_allowed`(취소·시간 초과·포커스 없음), `prf_unsupported`, `unsupported`, `cancelled`, `failed`. RP ID는 지금 출처의 호스트다(패널은 HA 주소, 확장은 확장 ID). 그래서 패널에서 등록한 패스키는 같은 HA 주소에서만 쓴다. 서버는 인증 판단을 하지 않으므로 어설션을 검증하지 않는다. 묶음이 열리는지가 곧 판단이다.
+
+**패널 간편 잠금 해제**(선택, 경고와 함께)
+
+1. 프레임(금고가 열려 있을 때, 금고 설정 › 간편 잠금 해제): 경고(`#quick-warning`)를 보이고 이름을 받아 `webauthn_create{name, label}`
+2. 셸: 의식을 치르고 `webauthn_result{credential_id, prf_salt, prf_output}`. 샌드박스 프레임은 출처가 없어(불투명 출처) WebAuthn을 부를 수 없기 때문에 **PRF 출력이 HA 페이지를 지나간다**. 이것이 I2의 문서화된 예외이며 사용자가 고른 경우에만 생긴다
+3. 프레임: 묶음을 봉해 `ws_call quick_unlock/put{vault_id, credential_id, label, prf_salt, epoch, bundle}`. 서버에는 봉한 묶음과 공개 값만 간다(I1)
+4. 잠금 화면: `quick_unlock/list{vault_id}`에 기록이 있으면 "패스키로 잠금 해제"(`#passkey-unlock`) → `webauthn_get{passkeys}` → 결과로 묶음을 열어 KDBX를 연다. 취소·시간 초과는 기록을 남기고, `stale`이거나 열리지 않는 묶음은 `quick_unlock/delete`로 지운다
+5. 마스터 키를 바꾸는 업로드가 성공하면 서버가 그 금고의 기록을 모두 지우고(`credentials_epoch` + 1), `list`는 지금 epoch의 기록만 준다. 새 마스터 키가 아직 서버에 올라가지 않았으면(오프라인 등) 패스키 등록은 "먼저 저장" 안내(`quick.save_first`)로 멈춘다. 새 키를 옛 epoch로 봉하지 않기 위해서다
+
+**확장프로그램 간편 잠금 해제**(권장)
+
+- 등록: 옵션 페이지 › 간편 잠금 해제. 금고가 열려 있을 때 옵션 페이지가 의식을 치르고(확장 출처) `quick.register{vaultId, credentialId, prfSalt, prfOutput, label}` → 서비스워커 → 엔진 `quick_register`가 묶음을 봉해 IndexedDB `quick`에 둔다. PRF 출력은 확장 밖으로 나가지 않는다
+- 잠금 해제: 잠긴 팝업에 "패스키로 잠금 해제"가 있으면 누를 때 작은 확장 창 `quick-unlock.html?vault=<id>`(420×440)를 연다. 팝업은 WebAuthn 창이 뜨면 닫히므로 별도 창에서 한다. 창이 의식을 치르고 `quick.unlock{vaultId, credentialId, prfOutput}`, 성공하면 0.9초 뒤 닫힌다
+- `quick.list` → 이 브라우저의 패스키 목록(공개 값만), `quick.remove{vaultId, credentialId}`
+- 묶음은 금고의 `credentials_epoch`가 바뀌면(다른 기기에서 마스터 키 변경 포함) 버린다. 로그아웃·해지는 캐시 정리와 함께 지운다
+
+**세션 PIN**(확장만)
+
+- `pin.set{pin}`(4–64자, 금고가 열려 있을 때) → 엔진 `pin_seal` → 서비스워커가 `chrome.storage.session['pin'] = {bundle, attempts: 0}`에 둔다. 메모리 전용이고 브라우저를 닫으면 사라지며, 접근 수준은 신뢰 컨텍스트로 고정돼 콘텐츠 스크립트가 읽지 못한다. PIN 하나가 금고 하나에 묶인다
+- `pin.unlock{vaultId, pin}` → 엔진 `pin_unlock{vaultId, pin, bundle}`. 틀리면 `attempts` + 1, 5번째에 PIN을 지운다(`pin_locked_out`). 팝업은 남은 횟수를 보인다
+- 엔진의 `engine.pin_void{vaultId | null}`: `lock_requested`(모두 잠금), 마스터 키 변경, 금고 삭제. 로그아웃·해지·`pin.clear`도 지운다. `pinState`는 금고 목록과 비교해 epoch가 지난 PIN을 미리 버린다
+
+**롤백 감지**
+
+- 패널: 셸이 HA 출처의 localStorage `haskp:seen:<vault_id>`에 이 브라우저가 받거나 올린 가장 높은 리비전을 둔다(숫자만, 내용 없음). 내려받은 리비전이 그보다 낮으면 `blob`에 `seen`을 붙인다 → 프레임이 잠금 해제 뒤 `#older-server-copy` 경고를 보이고, 사용자가 "이 버전으로 계속"을 누를 때까지 잠갔다 다시 열어도 경고한다 → `accept_revision{vault_id, revision}`이 값을 낮춘다. `vault_deleted`는 값을 지운다
+- 지난 세션의 보관본(stash)이 서버 최신본보다 새것이면 같은 처리(`rolledBack`, 업로드 멈춤). "내 버전 유지"는 보관본을 그 위에 올리고, "서버 버전 사용"은 서버 것을 연다. 둘 다 그 결과 리비전을 받아들인다
+- 확장: 엔진이 캐시의 리비전과 비교한다(`ServerRolledBackError` → 상태 `rolled_back`, 알림 `sync.rolled_back`). 같은 두 선택지
+- 패널의 백업 되돌리기는 새 리비전을 만들므로 경고가 생기지 않는다. HA 출처의 다른 코드는 이 숫자를 바꿀 수 있지만 경고를 일으키거나 숨길 뿐 내용은 볼 수 없다
+
+**비상 키트**: 금고 만들기의 마지막 단계(`#kit-dialog`: 나중에 / 내려받기 / 인쇄)와 금고 설정 › 마스터 키(`#kit-section`). 프레임 안에서 만든다. 비밀은 없다: 금고 이름·id, 만든 날짜, 키 파일 필요 여부, 서버 파일 경로 `ha_secure_keypass/vaults/<id>/current.kdbx`, 손으로 채울 빈칸(HA 주소, 마스터 비밀번호, 키 파일이 있으면 그 보관 위치). 인쇄는 프레임의 `window.print()`와 인쇄 CSS(`html.printing-kit`이면 앱을 숨기고 키트만), 내려받기는 모든 값을 이스케이프한 HTML(CSP `default-src 'none'; style-src 'unsafe-inline'`, 스크립트 없음)이다.
+
+**`lock_all` 서비스**: `ha_secure_keypass.lock_all`(관리자 전용, 필드 없음)이 **모든 사용자**의 구독에 `lock_requested`를 보낸다. 패널은 잠그고, 확장은 잠그고 세션 PIN을 지운다. WebSocket `lock_all`(§2)은 자기 패널·확장만 잠근다. 이벤트는 그 순간 구독 중인 곳에만 가고 서버가 기억하지 않는다. 오프라인이거나 다시 연결하는 중인 패널·확장, 막 잠금을 풀어 아직 구독 전인 확장은 받지 못하고, 자체 자동 잠금이나 사용자가 잠글 때까지 열려 있다(실제 HA 확인 스크립트는 잠금 해제 뒤 3초 기다린 다음 서비스를 부른다).
+
+**수리 항목**(`issues.py`, 고칠 흐름 없음, 개수만 넣는다 I6): `insecure_connection`(HA가 HTTPS를 직접 제공하지 않고 HTTPS 주소도 모른다), `weak_kdf`(Argon2 메모리 16 MiB 미만 또는 반복 2 미만, AES-KDF 1,000,000회 미만), `storage_near_limit`(옵션 크기 한도의 80% 초과), `frontend_missing`(프레임 HTML 없음, 오류). 설정 항목을 불러올 때, 금고가 바뀔 때마다, HA URL 설정이 바뀔 때 다시 계산하고, 언로드하면 지운다. 앞의 둘은 [SECURITY.md](../SECURITY.md)로 안내한다. HA는 `repairs.py`를 고칠 흐름이 있는 플랫폼으로 불러오므로 이름을 `issues.py`로 했다.
+
+**메시지 퍼징**: `packages/core/test/frame-protocol-fuzz.test.ts`(셸 ↔ 프레임: 모든 메시지 종류와 WebSocket 명령의 견본, 무작위 메시지, 필드를 더하거나 뺀 변형, 상속된 이름을 종류로 쓴 메시지)와 `packages/extension/test/fuzz.test.ts`(UI·엔진·페이지 메시지)가 검사기가 맞지 않는 메시지를 모두 버리고 예외를 던지지 않음을 확인한다. 그 과정에서 `toString` 같은 상속된 이름이 메시지 종류로 통과하던 문제를 고쳤다(`Object.hasOwn`).

@@ -27,14 +27,14 @@
 | 복호화 시간 조절(벤치마크) | `src/gui/wizard/NewDatabaseWizardPageEncryption` | ✅ | M1 | "이 기기에서 약 1초"(최소 3회) · `packages/core/src/vault/benchmark.ts` |
 | 마스터 비밀번호 | `src/keys/PasswordKey` | ✅ | M1 | 최소 강도 강제(zxcvbn 3 이상) · `packages/core/test/generator-strength.test.ts` |
 | 키 파일(생성 포함) | `src/keys/FileKey` | ✅ | M3 | 패널: 잠금 해제·금고 만들기·마스터 키 변경에서 고르거나 만든다(v2 `.keyx`). 확장: 팝업·옵션에서 고르고 "이 브라우저에 기억"(키 파일이 아니라 복합 키의 32바이트, 로그아웃하면 잊음) · `packages/core/test/s1-kdbx.test.ts`, `packages/core/test/vault-model.test.ts`, `packages/extension/test/engine.test.ts`, `e2e/extension.spec.ts` |
-| YubiKey 챌린지-응답 | `src/keys/ChallengeResponseKey`, `drivers/` | 🔁 | M5 | 브라우저가 해당 USB 접근을 막는다. WebAuthn PRF 간편 잠금 해제로 대신한다 |
-| 새 데이터베이스 마법사 | `src/gui/wizard/NewDatabaseWizard*` | ✅ | M1 | 이름 → 마스터 비밀번호·강도 → 경고 확인 → 벤치마크 후 생성. 비상 키트 인쇄는 M5 · `packages/frame/test/controller.test.ts` |
+| YubiKey 챌린지-응답 | `src/keys/ChallengeResponseKey`, `drivers/` | 🔁 | M5 | 브라우저가 해당 USB 접근을 막는다. WebAuthn PRF 간편 잠금 해제로 대신한다(아래 I) · `packages/core/test/quickunlock.test.ts`, `e2e/extension-m5.spec.ts` |
+| 새 데이터베이스 마법사 | `src/gui/wizard/NewDatabaseWizard*` | ✅ | M1 | 이름 → 마스터 비밀번호·강도 → 경고 확인 → 벤치마크 후 생성 → 비상 키트 인쇄·내려받기(M5) · `packages/frame/test/controller.test.ts`, `packages/frame/test/controller-m5.test.ts`, `e2e/panel-m5.spec.ts` |
 | 이름·설명·기본 사용자명 | `src/gui/dbsettings/DatabaseSettingsWidgetGeneral` | ✅ | M3 | `packages/core/test/vault-model.test.ts`, `packages/frame/test/controller-m3.test.ts` |
 | 공개 메타데이터(이름·아이콘·색) | 같음 | 🔁 | M1 | 서버 인덱스의 `label`·`color`·`icon`(WS `vaults/update`). 변경 화면은 M3 · `tests/test_websocket_api.py` |
 | 휴지통 사용, 히스토리 최대 개수·크기 | 같음 | ✅ | M3 | `packages/core/test/vault-model.test.ts` |
 | 압축 | 같음 | ✅ | M3 | `packages/core/test/vault-model.test.ts` |
 | 자동 저장 지연 | 같음 | 🔁 | M2 | 변경 300 ms 뒤 업로드(패널·확장) · `packages/extension/test/engine.test.ts` |
-| 마스터 키 변경 | `DatabaseSettingsWidgetDatabaseKey` | ✅ | M3 | 지금 키를 다시 확인한 뒤 바꾼다. 업로드에 `X-HASKP-Credentials-Changed`를 달아 `credentials_epoch` 증가(간편 잠금 묶음 폐기는 M5) · `packages/frame/test/controller-m3.test.ts`, `e2e/panel-m3.spec.ts`, `tests/test_http_api.py` |
+| 마스터 키 변경 | `DatabaseSettingsWidgetDatabaseKey` | ✅ | M3 | 지금 키를 다시 확인한 뒤 바꾼다. 업로드에 `X-HASKP-Credentials-Changed`를 달아 `credentials_epoch` 증가. M5: 그 금고의 간편 잠금 묶음을 서버·확장 모두 폐기하고 확장의 세션 PIN도 지운다 · `packages/frame/test/controller-m3.test.ts`, `e2e/panel-m3.spec.ts`, `tests/test_http_api.py`, `tests/test_m5_server.py`, `e2e/panel-m5.spec.ts`, `e2e/extension-m5.spec.ts` |
 | 암호화 설정 변경 | `DatabaseSettingsWidgetEncryption` | ✅ | M3 | 벤치마크로 "약 1초" 다시 맞추기 · `packages/core/test/vault-model.test.ts`, `packages/frame/test/controller-m3.test.ts` |
 | 유지보수(쓰지 않는 아이콘 정리) | `DatabaseSettingsWidgetMaintenance` | ✅ | M6 | |
 | 원격 데이터베이스 동기화(명령 실행) | `src/gui/remote/` | 🔁 | M1 | Home Assistant가 동기화 서버 역할 · `docs/PROTOCOL.md` §4 |
@@ -151,7 +151,7 @@
 | 계정 조회 | `get-logins` | 🔁 | M2 | 확장프로그램이 금고를 직접 열어 찾는다(offscreen 엔진) · `packages/extension/test/engine.test.ts` |
 | 계정 저장·갱신 | `set-login` | ✅ | M2 | 팝업 저장, 같은 주소·아이디면 갱신 확인 · `packages/core/test/logins.test.ts`, `e2e/extension.spec.ts` |
 | 비밀번호 생성 | `generate-password` | ✅ | M2 | 팝업 생성기(`@haskp/core/generator`) · `packages/core/test/generator-strength.test.ts` |
-| 데이터베이스 잠금 | `lock-database` | ✅ | M2 | 팝업 잠금, 자동 잠금, `lock_all` · `packages/extension/test/engine.test.ts` |
+| 데이터베이스 잠금 | `lock-database` | ✅ | M2 | 팝업 잠금, 자동 잠금, `lock_all`(M5: 관리자용 서비스 `ha_secure_keypass.lock_all`은 모든 사용자, 세션 PIN도 지움) · `packages/extension/test/engine.test.ts`, `tests/test_m5_server.py` |
 | 잠긴 데이터베이스 잠금 해제 요청 | `Config::Browser_UnlockDatabase` | ✅ | M2 | 팝업 잠금 해제 화면 · `e2e/extension.spec.ts` |
 | 그룹 조회·생성 | `get-database-groups`, `create-new-group` | ✅ | M2, M4 | M2: 저장 그룹 `HA Secure KeyPass`를 자동으로 만든다. M4: 팝업 추가·저장 제안에서 그룹 고르기, 기본 그룹·매번 묻기 · `packages/extension/test/page-integration.test.ts` |
 | TOTP 조회 | `get-totp` | ✅ | M4 | 엔진 `totp`(주소에 맞는 항목만) · `e2e/extension-m4.spec.ts` |
@@ -234,7 +234,7 @@
 | 검색어 자동 지우기 | `Config::Security_ClearSearch*` | ✅ | M3 | `clear_search_minutes` |
 | 미리보기에서 비밀번호·TOTP 숨김 | `Config::Security_Hide*PreviewPanel` | ✅ | M3 | `hide_password_preview`(기본 켬)·`hide_totp_preview` |
 | 휴지통 이동 확인 | `Config::Security_NoConfirmMoveEntryToRecycleBin` | ✅ | M3 | 기본 켬(KeePassXC는 끔) |
-| 빠른 잠금 해제(Windows Hello, Touch ID) | `src/quickunlock/` | 🔁 | M5 | WebAuthn PRF, PIN |
+| 빠른 잠금 해제(Windows Hello, Touch ID) | `src/quickunlock/` | 🔁 | M5 | WebAuthn PRF 패스키(PRF 출력 → HKDF → AES-GCM으로 복합 키 구성요소를 봉함, 금고·`credentials_epoch`에 묶임). 확장: 옵션에서 등록, 별도 창에서 해제, 묶음은 확장 IndexedDB. 패널: 경고와 함께 선택, 묶음은 서버(불투명). 세션 PIN은 확장만(Argon2id, `storage.session`, 5회). KeePassXC처럼 마스터 키가 바뀌면 폐기 · `packages/core/test/quickunlock.test.ts`, `packages/frame/test/controller-m5.test.ts`, `packages/extension/test/engine.test.ts`, `tests/test_m5_server.py`, `e2e/panel-m5.spec.ts`, `e2e/extension-m5.spec.ts`. 실제 Windows Hello·보안 키는 사람 확인([MANUAL_CHECKS.md](MANUAL_CHECKS.md) 25–28번) |
 | 데이터베이스 비밀번호 최소 품질 | `Config::Security_DatabasePasswordMinimumQuality` | ✅ | M1 | zxcvbn "양호"(3) 이상 |
 | 화면 캡처 방지 | `docs/topics/UserInterface.adoc` | ❌ | — | 웹에서 불가. 창이 비활성일 때 가리는 옵션(M7) |
 | 아이콘 다운로드 대체 서비스 | `Config::Security_IconDownloadFallback` | ❌ | — | 외부 조회를 하지 않는다 |
@@ -273,9 +273,9 @@
 | 기능 | 원본 위치 | 처리 | M | 비고 |
 |---|---|---|---|---|
 | 패스키로 Home Assistant 로그인 | `__init__.py`, `provider.py` | ⏳ | M10 | 기본은 그 통합을 함께 설치. 내장하면 `webauthn_mfa`가 있을 때 비활성 |
-| 패스키 등록·이름·삭제 패널 | `www/webauthn-panel.js`, `http_views.py` | 🔁 | M5 | 금고 간편 잠금 해제용 패스키 관리 화면 |
-| WebAuthn 등록·인증 절차 | `http_views.py` | 🔁 | M5 | PRF 확장으로 금고 키 묶음을 푼다. 서버 검증 불필요 |
-| 출처 정규화 | `origins.py` | ✅ | M5 | |
+| 패스키 등록·이름·삭제 패널 | `www/webauthn-panel.js`, `http_views.py` | 🔁 | M5 | 금고 간편 잠금 해제용 패스키 관리: 패널 금고 설정 › 간편 잠금 해제, 확장 옵션 › 간편 잠금 해제(이름·삭제, 금고당 10개) · `packages/frame/test/controller-m5.test.ts`, `e2e/panel-m5.spec.ts`, `e2e/extension-m5.spec.ts` |
+| WebAuthn 등록·인증 절차 | `http_views.py` | 🔁 | M5 | 브라우저 안에서만: PRF 확장으로 금고 키 묶음을 푼다. 서버는 어설션을 검증하지 않고 불투명 묶음만 보관(`quick_unlock/*`) · `packages/core/src/quickunlock/webauthn.ts`, `tests/test_m5_server.py` |
+| 출처 정규화 | `origins.py` | 🔁 | M5 | RP ID를 따로 정하지 않고 브라우저가 지금 출처의 호스트를 쓴다(패널은 HA 주소, 확장은 확장 ID). 서버 검증이 없어 출처 목록이 필요 없다. 다른 HA 주소에서는 그 주소에서 따로 등록한다 |
 | 여러 출처(Related Origin Requests), `/.well-known/webauthn` | `origins.py`, `http_views.py` | ⏳ | M10 | 로그인 모듈에만 필요 |
 | "로그인 유지" 호환 | `www/webauthn-login.js` | ⏳ | M10 | |
 | 사용자별 독립 관리 | `store.py` | ✅ | M1 | 금고·설정·기기가 사용자별 · `tests/test_http_api.py`(다른 사용자 403), `tests/test_devices.py` |
@@ -289,8 +289,11 @@
 
 | 기능 | M | 이유 |
 |---|---|---|
-| 비상 키트(인쇄용) | M5 | 마스터 비밀번호 분실 대비 |
-| Home Assistant 센서·이벤트·서비스·수리 항목 | M6 | Home Assistant다운 연동 |
+| 비상 키트(인쇄용) | M5 | 마스터 비밀번호 분실 대비. 비밀은 넣지 않고 손으로 채울 빈칸만 · `packages/frame/test/controller-m5.test.ts`, `e2e/panel-m5.spec.ts` |
+| 롤백 감지(이 브라우저가 본 최신 리비전과 비교) | M5 | 서버가 이전 버전을 내면 경고하고, 열린 동안이면 저장을 멈추고 고르게 한다 · `packages/frame/test/controller-m5.test.ts`, `e2e/panel-m5.spec.ts`, `packages/extension/test/engine.test.ts` |
+| Home Assistant 수리 항목·`lock_all` 서비스 | M5 | HTTPS 주소 없음, 약한 KDF, 크기 한도 근접, 프런트엔드 파일 없음(개수만) · `tests/test_m5_server.py` |
+| 불변식 I1–I10 점검표·메시지 스키마 퍼징·공급망 검사 | M5 | `packages/core/test/invariant-coverage.test.ts`, `frame-protocol-fuzz.test.ts`, `supply-chain.test.ts`, `packages/extension/test/fuzz.test.ts`, [SECURITY.md](../SECURITY.md) |
+| Home Assistant 센서·이벤트 | M6 | Home Assistant다운 연동 |
 | Lovelace 카드 | M6 | 대시보드 요청 |
 | 만료 임박 알림 예시 자동화 | M6 | |
 | 오프라인 캐시(HA가 꺼져도 조회) | M2 | 가정용 서버의 가용성 보완 · `packages/extension/test/engine.test.ts`, `e2e/extension.spec.ts` |

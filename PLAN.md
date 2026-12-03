@@ -653,6 +653,18 @@ ha-secure-keypass/
 
 **수락**: 불변식 I1–I10 자동 테스트, 마스터 키 변경 시 간편 잠금 묶음 폐기 확인.
 
+**구현 메모** (2026-12-03, 사용자 위임으로 결정)
+- 묶음은 `packages/core/src/quickunlock/`: 복합 키 구성요소(마스터 비밀번호의 SHA-256, 키 파일의 32바이트)를 AES-256-GCM으로 봉한다. 키는 PRF 출력 → HKDF-SHA256(salt = `vault_id`, info = `haskp-quick-unlock-v1`), 또는 PIN → Argon2id(19 MiB, 2회). 종류·금고·epoch를 AAD로 묶어 다른 금고로 옮기거나 바꿔 붙일 수 없다. 서버는 어설션을 검증하지 않는다(묶음이 열리는지가 판단, `webauthn` 패키지 없음)
+- 확장의 묶음은 §4.10의 `chrome.storage.local` 대신 엔진의 IndexedDB(`quick`)에 둔다. 암호문 캐시와 같은 곳이라 로그아웃·금고 삭제·epoch 변경 때 함께 지우고, 확장 출처만 읽는다
+- 확장 등록은 옵션 페이지, 잠금 해제는 팝업이 여는 작은 확장 창(`quick-unlock.html`)에서 한다. 팝업은 운영체제 확인 창이 뜨면 포커스를 잃고 닫혀 의식을 끝내지 못한다
+- 패널: 샌드박스 프레임(불투명 출처)은 WebAuthn을 부를 수 없어 셸이 의식을 치르고 PRF 출력을 프레임에 넘긴다. I2의 문서화된 예외라 경고(`#quick-warning`)를 보이고 사용자가 고를 때만 쓴다. 묶음은 서버 `quick_unlock/*`(사용자·금고당 10개, 다른 epoch의 `put`은 409). 마스터 키를 바꾸는 업로드가 성공하면 서버가 그 금고의 묶음을 모두 지운다. 확장은 금고 목록의 `credentials_epoch`를 보고 자기 묶음과 PIN을 버린다
+- PIN은 확장만 둔다(패널 PIN 없음). 패널은 페이지를 닫으면 상태가 사라지고, PIN 묶음을 서버에 두면 짧은 PIN을 오프라인으로 대입당한다. `chrome.storage.session`(메모리), 5회, `lock_all`·로그아웃·해지·마스터 키 변경 때 지운다
+- 롤백 감지: 셸이 HA 출처 localStorage(`haskp:seen:<vault_id>`)에 본 최신 리비전을 둔다(프레임은 잠글 때 모두 잊고 서버는 믿지 않으므로). 그보다 낮은 리비전을 받으면 `blob.seen` → 사용자가 받아들일 때까지(`accept_revision`) 경고한다. 열린 동안 되감기면 업로드를 멈추고 "내 버전 유지 / 서버 버전 사용"을 고르게 한다. 확장은 캐시 리비전과 비교한다. 패널의 백업 되돌리기는 새 리비전이라 경고가 없다
+- 비상 키트: 금고 만들기의 마지막 모달(나중에·내려받기·인쇄)과 금고 설정 › 마스터 키. 비밀은 넣지 않는다(손으로 채울 빈칸만). 인쇄는 프레임의 `window.print()`와 인쇄 CSS, 내려받기는 값을 모두 이스케이프한 HTML(CSP `default-src 'none'`)
+- 수리 항목 모듈 이름은 `issues.py`다(HA는 `repairs.py`를 고칠 흐름이 있는 플랫폼으로 불러온다). 개수만 넣는다(I6). `lock_all` 서비스는 관리자 전용이고 모든 사용자를 잠근다. WebSocket `lock_all`은 그대로 자기 것만
+- 보안 점검: 불변식 점검표(`packages/core/test/invariant-coverage.test.ts`: 불변식마다 테스트 2개 이상, PLAN의 목록과 같은지까지), 소스 검사에 `console.*`(I6)·`Math.random`(I7)·WebCrypto 사용 파일과 알고리즘 허용 목록·암호 라이브러리 금지(I7) 추가, 공급망 테스트(`supply-chain.test.ts`), 서버는 엔티티·진단이 없음(I6)과 간편 잠금 값이 로그에 없음. 메시지 퍼징으로 `toString` 같은 상속된 이름이 메시지 종류 검사를 통과하거나(셸 ↔ 프레임) 예외를 던지던(확장) 문제를 찾아 고쳤다(`Object.hasOwn`)
+- e2e의 WebAuthn은 CDP 가상 인증기(`hasPrf: true`)로 한다. RP ID는 도메인이어야 해서 패널 간편 잠금 시험은 `localhost`로 연다(`127.0.0.1`은 안 됨). 크롬은 포커스된 탭에서만 WebAuthn에 답한다(`bringToFront`). 가상 인증기는 사용자 확인을 한 번 실패시키면 계속 실패하므로 "확인 창을 닫음"은 자격 증명을 지워서 확인한다
+
 ### M6 — 리포트와 HA 연동
 
 - 리포트: 상태 점검(엔트로피·재사용·만료, KeePassXC 채점 규칙), HIBP(k-익명), 통계, 브라우저 통계
@@ -872,3 +884,8 @@ ha-secure-keypass 프로젝트를 이어서 개발한다.
 **목록 변경 기록** (2026-12-02, M3)
 - 추가: `fflate` 0.8.3(2026-05-16 배포, 1PUX·Proton Pass zip 읽기), `qrcode-generator` 2.0.4(2025-08-07, TOTP QR). 둘 다 목록에 있던 패키지이고 의존성이 없다. `kdbxweb`이 쓰는 `fflate` 0.7.5는 그대로 간접 의존성이다.
 - 데이터: EFF 큰 단어 목록(CC BY 3.0 US)을 KeePassXC 사본(7772단어) 그대로 옮겨 `packages/core/src/generator/eff-large-wordlist.ts`에 넣었다(NOTICE에 출처). 패키지가 아니다.
+
+**목록 변경 기록** (2026-12-03, M5)
+- 새 패키지 없음. 이 부록을 `packages/core/test/supply-chain.test.ts`가 코드로 검사한다: 직접 의존성 허용 목록, 정확한 버전(`overrides` 포함), 번들에 들어가는 패키지 집합과 라이선스, npm 레지스트리 주소와 `sha512` 무결성, 설치 스크립트, CI의 `npm ci`·`npm audit`. 패키지를 더하거나 올리면 이 테스트와 부록을 함께 고쳐야 통과한다.
+- 기록 보완: M0부터 쓰던 간접 의존성 `@xmldom/xmldom` 0.8.15(`kdbxweb`, MIT, `overrides`로 고정)와 `@lit-labs/ssr-dom-shim` 1.6.0(`lit`, BSD-3-Clause)을 적는다. 번들에는 `fflate`가 두 판 들어간다(직접 0.8.3, `kdbxweb`의 0.7.5).
+- 위 표의 개발용 `eslint`는 쓰지 않는다(2026-12-01 기록).

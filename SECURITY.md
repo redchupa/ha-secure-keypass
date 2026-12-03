@@ -2,28 +2,211 @@
 
 ## Status
 
-HA Secure KeyPass is in early development (milestone M2: integration,
-sidebar panel and the Chrome extension; the security review is M5).
-**Do not store real secrets in it yet.**
-
-The extension keeps its Home Assistant tokens and the encrypted vault cache in
-`chrome.storage.local` / IndexedDB of the extension (never readable by web
-pages: no content scripts, no `externally_connectable`). Each signed-in
-browser is listed in the panel under "Connected browsers"; revoking it deletes
-its Home Assistant refresh token.
+HA Secure KeyPass is pre-release software. Milestone M5, the security review,
+is done: every invariant below has automated tests, and the shell ↔ frame and
+extension message schemas are fuzz-tested. There has been no external audit
+yet. Until the first release, keep a copy of important vaults somewhere else.
+The files are standard KDBX 4 and open in KeePassXC.
 
 ## Design in one paragraph
 
-Vaults are standard KDBX 4 files encrypted with your master password
-(Argon2id + ChaCha20). They are decrypted only in the browser extension and in
-a sandboxed frame inside the Home Assistant panel. Home Assistant stores the
-encrypted file and its revisions and never receives the master password,
-derived keys or plaintext. See `PLAN.md` §4.3 for the threat model, the
-invariants I1–I10 and the known limits (for example, the panel trusts the Home
-Assistant server not to be modified; the extension is the strongest path).
+Vaults are standard KDBX 4 files encrypted with your master password and an
+optional key file (Argon2id with ChaCha20 or AES). Only two places decrypt
+them: the browser extension, and a sandboxed frame inside the Home Assistant
+panel. Home Assistant stores the encrypted file, its revisions and backups.
+It never receives the master password, derived keys or plaintext. `PLAN.md`
+§4.3 has the full model; this page sums it up.
+
+## Trust model
+
+| Path | Why it can be trusted | What it still depends on |
+|---|---|---|
+| Browser extension | Its code comes from the store or a local build. It never runs code that Home Assistant sends. | A clean browser: no malware and no malicious extension with broad permissions. Memory while the vault is open. |
+| Panel (sandboxed vault frame) | The frame is isolated (`sandbox` without `allow-same-origin`, strict CSP), so other scripts on the Home Assistant page can't read it. | An unmodified Home Assistant server. A server that changes the frame HTML, or shows a fake frame, defeats it. **The extension is the strongest path.** |
+| Home Assistant server | Not trusted with secrets. It only keeps ciphertext. | Availability: it can delete or roll back files. Backups and rollback detection (below) cover that. |
+
+## Threats and responses
+
+| Threat | What an attacker gets | Response |
+|---|---|---|
+| Leaked Home Assistant backup or config folder | KDBX ciphertext for offline guessing | Argon2id with 64 MiB by default, a minimum master password strength, optional key file, a repair for weak settings |
+| Malicious Home Assistant integration (Python) | Ciphertext and metadata; it can change the panel's code | The extension is not affected. A documented limit for the panel |
+| Malicious frontend card or add-on | The Home Assistant token | Plaintext and key input exist only inside the frame. (Panel quick unlock is the exception, see below) |
+| Network attacker on the LAN | Over HTTP: tokens, ciphertext, injected panel code | The panel refuses to start over plain HTTP. The extension warns on HTTP |
+| Malicious web page | Misused autofill, clickjacking, forged messages | Origins come from the browser, never from the page. Fill only on a user action. Menus in extension-origin iframes, checked for visibility |
+| Leaked Home Assistant token | Download, overwrite or delete the ciphertext | Backup ring, revision checks, revoking browsers from the panel |
+| Server serves an older revision (rollback) | Deleted entries come back, recent changes disappear | KDBX integrity (HMAC) plus a comparison with the newest revision each browser has seen |
+| Lost device | Encrypted cache, Home Assistant token | The vault still needs the master password. Revoke the browser from the panel |
+
+## Invariants
+
+These rules are enforced by tests in CI. `packages/core/test/invariant-coverage.test.ts`
+lists the tests for each one and fails if any of them disappears.
+
+- **I1** The server API has no field for plaintext secrets, master passwords or
+  derived keys. The vault body is opaque KDBX bytes.
+- **I2** Frame → shell messages carry no plaintext; message types are checked
+  against an allowlist. Shell → frame commands can't reveal or export secrets:
+  that only starts from a user action inside the frame.
+- **I3** Content scripts never receive the whole vault or entries for other
+  origins. Only the chosen entry's values go to the target frame, at fill time.
+- **I4** The service worker works out the fill target from `sender` (tab and
+  frame), never from a URL sent by a page or a content script.
+- **I5** No remote code, CDN or `eval`. Extension CSP:
+  `script-src 'self' 'wasm-unsafe-eval'; object-src 'self'`.
+- **I6** Secrets never go into logs, diagnostics, events or entity attributes.
+  (The integration has no entities and no diagnostics.)
+- **I7** No home-made cryptography: KDBX 4 through `kdbxweb`, WebCrypto
+  (AES-GCM, HKDF) and `hash-wasm` only.
+- **I8** The server backs up the previous revision before every overwrite.
+- **I9** Every string from a vault is rendered as untrusted text: text bindings
+  only, never `innerHTML`.
+- **I10** Safe defaults: no autofill on page load, no auto-submit, and no panel
+  over plain HTTP.
+
+## Quick unlock
+
+Quick unlock opens a vault without typing the master password. It is off
+until you set it up. A new master key (password or key file) cancels every
+quick unlock for that vault: passkeys and PINs have to be set up again.
+
+### Passkey (WebAuthn PRF)
+
+A passkey with the PRF extension (Windows Hello, Touch ID, a security key)
+gives a 32-byte secret only after you verify yourself. That secret goes
+through HKDF-SHA256 to an AES-256-GCM key, which seals the vault's composite
+key parts (the password hash and the key file hash). The sealed bundle is
+bound to the vault and to its master-key version (`credentials_epoch`), so it
+can't be used for another vault or after a master key change.
+
+- **In the extension** (recommended): you register the passkey in the options
+  page. The bundle stays in the extension's own storage, and the unlock runs
+  in a small extension window. The PRF secret never leaves the extension.
+- **In the panel** (optional, with a warning): the browser allows WebAuthn
+  only on the Home Assistant page, not inside the sandboxed frame. So the PRF
+  secret passes through the Home Assistant page on its way to the frame, and
+  the sealed bundle is stored on the server (up to 10 passkeys per vault).
+  Any script that runs on the Home Assistant page while you unlock, such as a
+  compromised custom card or frontend add-on, could read the PRF secret and,
+  with the server's bundle, open the vault. Use panel quick unlock only if you
+  trust every frontend extension installed in Home Assistant.
+- The Home Assistant Companion app's web view doesn't support WebAuthn. Use the
+  master password there.
+
+### Session PIN (extension only)
+
+After you unlock with the master password, you can set a PIN (4 to 64
+characters) for the rest of the browser session. The key parts are sealed with
+Argon2id (19 MiB, 2 passes) and AES-GCM. The bundle is kept in
+`chrome.storage.session`, which lives in memory only, is cleared when the
+browser closes, and is readable only by the extension's own pages.
+
+Five wrong PINs delete it, and so do "lock all", signing out, a revoked
+browser and a new master key. The five-try limit is enforced by the extension.
+Code that can already read the extension's memory could try every short PIN
+offline. A PIN protects against someone at the keyboard, not against malware
+on the computer.
+
+## Rollback detection
+
+The KDBX integrity check stops a changed file, but not a valid older one. A
+restored Home Assistant backup, or someone with access to the server, can put
+an older revision back. Each browser remembers the newest revision it has
+seen of each vault: the panel in the Home Assistant page's local storage, the
+extension in its encrypted cache. When the server offers an older one:
+
+- The panel warns after unlocking and keeps warning until you press "Continue
+  with this version". Older revisions are under Vault settings › Backups.
+- If it happens while a vault is open, saving pauses until you choose between
+  keeping your version and taking the server's. Nothing is overwritten
+  silently either way.
+
+The check works per browser. A new browser, a browser with its site data
+cleared, or another device has no history to compare with. Restoring a backup
+from the panel creates a new revision, so it doesn't warn.
+
+## Emergency kit
+
+The vault creation wizard ends with an emergency kit, a sheet to print or
+download. It is also under Vault settings › Master key. It contains no secret:
+the vault name and ID, the date, whether a key file is needed, where the
+encrypted file is in the Home Assistant config folder, and blank lines for the
+Home Assistant address and the master password, to fill in by hand. Store it
+like a passport. Nobody can recover a forgotten master password, not even
+Home Assistant.
+
+## Home Assistant side
+
+### Repairs
+
+The integration raises these repairs (Settings › System › Repairs). They
+carry counts only, never vault names or owners.
+
+- **HTTPS address missing**: Home Assistant has no HTTPS address. Serve HTTPS
+  (for example the Let's Encrypt or NGINX add-on, Home Assistant Cloud, or a
+  reverse proxy) and enter the HTTPS address under Settings › System ›
+  Network. The panel won't open the vault over plain HTTP.
+- **Weak key derivation**: a vault uses Argon2 with less than 16 MiB or fewer
+  than 2 passes, or AES-KDF with fewer than 1,000,000 rounds. Weak settings
+  make guessing the master password from a leaked backup cheaper. Unlock the
+  vault in the panel and choose Argon2id with at least 64 MiB under Vault
+  settings › Security (or in KeePassXC under Database settings › Security).
+- **Vault close to the size limit**: a vault uses more than 80% of the
+  configured limit. Uploads above it are refused. Remove large attachments or
+  raise the limit in the integration options.
+- **Panel files missing**: the frontend files are missing. Reinstall from HACS
+  and restart.
+
+### Lock all
+
+The `ha_secure_keypass.lock_all` service (administrators only) locks every
+open vault in every panel and connected extension, for all users. Extensions
+also forget their session PIN. It can run from an automation, for example
+when everyone leaves home.
+
+It is a live event and nothing remembers it. A panel or extension that is
+not connected when it runs does not get it: offline, reconnecting, or
+unlocked a moment earlier and still connecting. Such a vault stays open
+until its own auto-lock (idle time, screen lock) or until you lock it.
+
+### Connected browsers and backups
+
+Every signed-in extension appears in the panel under "Connected browsers".
+Revoking one deletes its Home Assistant refresh token, and an open vault in
+that browser locks at once. Every overwrite keeps the previous revision in a
+backup ring (I8). A deleted vault stays in the server's trash for 30 days, and
+deleted entries go to the vault's recycle bin first.
+
+## Supply chain
+
+- Every dependency is on an allowlist (`PLAN.md` appendix C), pinned to an exact
+  version, and installed from the lockfile with `npm ci`. Every package has an
+  npm registry URL and a `sha512` integrity hash.
+- `.npmrc` sets `ignore-scripts=true`, so dependency install scripts don't
+  run.
+- The packages that end up in the panel and extension bundles, and their
+  licences (MIT, BSD-3-Clause, Apache-2.0), are checked by
+  `packages/core/test/supply-chain.test.ts`. A new package fails that test
+  until it is reviewed.
+- CI runs `npm audit`. The Python integration has no runtime dependencies
+  beyond Home Assistant itself.
+- No code is loaded at runtime from anywhere else: no CDN, no remote scripts,
+  no `eval` (I5).
+
+## Known limits
+
+- A forgotten master password can't be recovered.
+- JavaScript can't guarantee that memory is wiped. Locking drops references
+  and clears the page, as well as it can.
+- The panel relies on an unmodified Home Assistant server. The extension is
+  the strongest path.
+- An infected computer or browser, or a malicious extension with broad
+  permissions, can read what you see and type.
 
 ## Reporting a vulnerability
 
 Please use GitHub's private vulnerability reporting ("Report a vulnerability"
 on the Security tab) rather than a public issue. Include the version, the
-component (integration, panel frame, extension) and steps to reproduce.
+component (integration, panel frame, extension) and steps to reproduce. Use
+test data only: never send a real vault, password or token. This is a
+volunteer project, so replies are best effort.
