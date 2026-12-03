@@ -4,6 +4,9 @@
  * (shell.js) which in turn hosts the real sandboxed frame.
  *
  * Exposes `window.__fake` so tests can inspect uploads and inject vaults.
+ * M5: panel quick-unlock records (opaque bundles, dropped with a new master
+ * key) and `rollBack`, which puts an older revision back the way a Home
+ * Assistant backup restore does.
  */
 const API = '/api/ha_secure_keypass';
 const SIGNATURE = 0x9aa2d903;
@@ -15,6 +18,9 @@ const listeners = new Set();
 const uploads = [];
 const wsCalls = [];
 const devices = [];
+/** Panel quick-unlock records, like the integration's index keeps them (M5). */
+let quick = [];
+const MAX_QUICK_PER_VAULT = 10;
 let prefs = {
   language: 'auto',
   auto_lock_minutes: 15,
@@ -135,13 +141,16 @@ async function fetchWithAuth(path, init = {}) {
       if (!isKdbx(body)) return json({ code: 'invalid_kdbx' }, 400);
       backup(stored);
       const epoch = stored.meta.credentials_epoch ?? 0;
+      const rekeyed = header(init, 'X-HASKP-Credentials-Changed') === '1';
+      // Like the integration: a new master key voids every quick-unlock bundle.
+      if (rekeyed) quick = quick.filter((item) => item.vault_id !== stored.meta.vault_id);
       stored.data = body.slice(0);
       stored.meta = {
         ...stored.meta,
         revision: stored.meta.revision + 1,
         size: body.byteLength,
         updated_at: new Date().toISOString(),
-        credentials_epoch: epoch + (header(init, 'X-HASKP-Credentials-Changed') === '1' ? 1 : 0),
+        credentials_epoch: epoch + (rekeyed ? 1 : 0),
       };
       emit({
         event: 'vault_updated',
@@ -207,6 +216,49 @@ async function callWS(message) {
       return {};
     case 'ha_secure_keypass/devices/list':
       return { devices: devices.map((device) => ({ ...device })) };
+    case 'ha_secure_keypass/quick_unlock/list':
+      return {
+        passkeys: quick
+          .filter(
+            (item) =>
+              (!message.vault_id || item.vault_id === message.vault_id) &&
+              item.epoch === vaults.get(item.vault_id)?.meta.credentials_epoch,
+          )
+          .map((item) => ({ ...item })),
+      };
+    case 'ha_secure_keypass/quick_unlock/put': {
+      const stored = vaults.get(message.vault_id);
+      if (!stored) throw { code: 'not_found', message: 'not_found' };
+      if (message.epoch !== stored.meta.credentials_epoch) {
+        throw { code: 'stale_epoch', message: 'stale_epoch' };
+      }
+      const others = quick.filter(
+        (item) =>
+          !(item.vault_id === message.vault_id && item.credential_id === message.credential_id),
+      );
+      if (
+        others.filter((item) => item.vault_id === message.vault_id).length >= MAX_QUICK_PER_VAULT
+      ) {
+        throw { code: 'quota_exceeded', message: 'quota_exceeded' };
+      }
+      const saved = {
+        vault_id: message.vault_id,
+        credential_id: message.credential_id,
+        label: message.label,
+        prf_salt: message.prf_salt,
+        epoch: message.epoch,
+        bundle: message.bundle,
+        created_at: new Date().toISOString(),
+      };
+      quick = [...others, saved];
+      return { ...saved };
+    }
+    case 'ha_secure_keypass/quick_unlock/delete':
+      quick = quick.filter(
+        (item) =>
+          !(item.vault_id === message.vault_id && item.credential_id === message.credential_id),
+      );
+      return {};
     case 'ha_secure_keypass/devices/rename': {
       const device = devices.find((item) => item.device_id === message.device_id);
       if (!device) throw { code: 'not_found', message: 'not_found' };
@@ -293,6 +345,17 @@ window.__fake = {
     return device_id;
   },
   devices: () => devices.map((device) => ({ ...device })),
+  quick: () => quick.map((item) => ({ ...item })),
+  /**
+   * Puts backup `revision` back as the current file with its old revision
+   * number, like restoring a Home Assistant backup (no event: nothing is told).
+   */
+  rollBack(vaultId, revision) {
+    const stored = vaults.get(vaultId);
+    const item = (backups.get(vaultId) ?? []).find((entry) => entry.revision === revision);
+    stored.data = item.data.slice(0);
+    stored.meta = { ...stored.meta, revision, size: item.data.byteLength };
+  },
 };
 
 if (!new URLSearchParams(location.search).has('manual')) void startPanel();

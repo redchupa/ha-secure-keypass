@@ -8,6 +8,9 @@
  *    device is listed by ha_secure_keypass/devices/list
  * 3. popup: unlock → the page's login → filled; a login typed on the page is
  *    saved → uploaded as ciphertext, `updated_by` names the device
+ *    (M5) a session PIN set in the options page reopens the vault; the
+ *    `ha_secure_keypass.lock_all` service locks it over the live event stream
+ *    and the PIN is gone
  * 4. ha_secure_keypass/devices/revoke (as the panel does) locks the open
  *    vault at once through the live `device_revoked` event, before the
  *    server deletes the refresh token; the extension ends up signed out and
@@ -352,6 +355,68 @@ try {
     !bytes.includes(Buffer.from(typed.password)) && !bytes.includes(Buffer.from(typed.userName)),
   );
 
+  // 3c. M5: a session PIN reopens the vault; the lock_all service (every
+  // user, over the live event stream) locks it and drops the PIN.
+  const isUnlocked = () =>
+    options.evaluate(async () => {
+      const state = await chrome.runtime.sendMessage({ to: 'background', kind: 'state' });
+      return state?.engine?.unlocked ?? false;
+    });
+  const sessionHasPin = () =>
+    options.evaluate(async () => 'pin' in (await chrome.storage.session.get('pin')));
+  await options.reload();
+  await options.locator('#pin-new').fill('2468');
+  await options.locator('#pin-set').click();
+  await options.locator('#pin-state', { hasText: 'A PIN is set' }).waitFor({ timeout: 15_000 });
+  await options.evaluate(() =>
+    chrome.runtime.sendMessage({ to: 'background', kind: 'vault.lock' }),
+  );
+  await popup.reload();
+  await popup.locator('#pin').fill('2468');
+  await popup.locator('#pin-unlock').click();
+  const openedWithPin = await popup
+    .locator('#site-logins li')
+    .first()
+    .waitFor({ timeout: 30_000 })
+    .then(
+      () => true,
+      () => false,
+    );
+  check('m5_session_pin_unlock', openedWithPin && (await sessionHasPin()));
+  // "Lock all" reaches the clients subscribed at that moment, and the
+  // unlock has just started a new event stream: let it subscribe first.
+  await new Promise((done) => setTimeout(done, 3_000));
+  const lockAllStarted = Date.now();
+  const lockAll = await socket.call('call_service', {
+    domain: 'ha_secure_keypass',
+    service: 'lock_all',
+    service_data: {},
+  });
+  let lockedByServiceMs = null;
+  for (let waited = 0; waited < 10_000 && lockedByServiceMs === null; waited += 100) {
+    if (!(await isUnlocked())) lockedByServiceMs = Date.now() - lockAllStarted;
+    else await new Promise((done) => setTimeout(done, 100));
+  }
+  check(
+    'm5_lock_all_service_locks_extension',
+    lockAll.success === true && lockedByServiceMs !== null,
+    lockedByServiceMs === null
+      ? JSON.stringify(lockAll.error ?? 'still unlocked 10 s later')
+      : `${lockedByServiceMs} ms`,
+  );
+  let pinKept = true;
+  for (let waited = 0; waited < 5_000 && pinKept; waited += 250) {
+    pinKept = await sessionHasPin();
+    if (pinKept) await new Promise((done) => setTimeout(done, 250));
+  }
+  check('m5_lock_all_drops_session_pin', !pinKept);
+  await popup.reload();
+  await popup.locator('#master').fill(MASTER);
+  await popup.locator('#unlock').click();
+  await popup.locator('#site-logins li').first().waitFor({ timeout: 30_000 });
+  // Step 4 expects the revoke to arrive as a live event: subscribe first.
+  await new Promise((done) => setTimeout(done, 3_000));
+
   // 4. Revoking the device locks the open vault at once and signs the
   // extension out. Nobody locks it by hand here.
   const engineUnlocked = () =>
@@ -475,7 +540,7 @@ const failed = Object.values(report.checks).filter((item) => item.status === 'fa
 console.log(JSON.stringify(report, null, 2));
 console.log(
   report.error || failed.length
-    ? `M2 real-HA check: ${failed.length} failing check(s)${report.error ? ', error' : ''}`
-    : `M2 real-HA check: all ${Object.keys(report.checks).length} checks passed`,
+    ? `Extension real-HA check: ${failed.length} failing check(s)${report.error ? ', error' : ''}`
+    : `Extension real-HA check: all ${Object.keys(report.checks).length} checks passed`,
 );
 process.exitCode = report.error || failed.length ? 1 : 0;

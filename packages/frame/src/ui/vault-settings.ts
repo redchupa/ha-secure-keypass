@@ -1,10 +1,19 @@
 /**
  * Vault settings (KeePassXC DatabaseSettingsDialog): General, public metadata
- * on the server, Security (cipher, KDF, format), Master key, and the server's
+ * on the server, Security (cipher, KDF, format), Master key with the
+ * emergency kit, panel quick unlock with passkeys (M5), and the server's
  * backup ring (list, download, restore).
  */
 import { css, html, LitElement, nothing } from 'lit';
-import { mdiBackupRestore, mdiDownload, mdiKeyChange } from '@mdi/js';
+import {
+  mdiBackupRestore,
+  mdiDelete,
+  mdiDownload,
+  mdiFileDownloadOutline,
+  mdiFingerprint,
+  mdiKeyChange,
+  mdiPrinterOutline,
+} from '@mdi/js';
 import {
   generateKeyFile,
   type GeneralSettings,
@@ -13,9 +22,10 @@ import {
 } from '@haskp/core/vault';
 import type { FrameController, FrameState } from '../controller';
 import { formatSize } from './entry-editor';
+import { downloadKit, kitSheet, printKit } from './kit';
 import { baseStyles, formatDateTime, icon, readFile, type T } from './shared';
 
-type Tab = 'general' | 'public' | 'security' | 'master' | 'backups';
+type Tab = 'general' | 'public' | 'security' | 'master' | 'quick' | 'backups';
 
 const ICON_CHOICES = [
   'mdi:shield-key-outline',
@@ -43,6 +53,7 @@ export class VaultSettingsDialog extends LitElement {
     label: { state: true },
     color: { state: true },
     vaultIcon: { state: true },
+    passkeyLabel: { state: true },
   };
 
   declare controller: FrameController;
@@ -63,6 +74,7 @@ export class VaultSettingsDialog extends LitElement {
   declare label: string;
   declare color: string;
   declare vaultIcon: string;
+  declare passkeyLabel: string;
 
   constructor() {
     super();
@@ -74,6 +86,7 @@ export class VaultSettingsDialog extends LitElement {
     this.label = '';
     this.color = '';
     this.vaultIcon = '';
+    this.passkeyLabel = '';
   }
 
   static override styles = [
@@ -121,6 +134,13 @@ export class VaultSettingsDialog extends LitElement {
       .info {
         color: var(--success);
       }
+      .warning-box {
+        border-inline-start: 4px solid var(--warning);
+        padding: 8px 12px;
+        margin: 8px 0 12px;
+        background: color-mix(in srgb, var(--warning) 10%, transparent);
+        border-radius: 4px;
+      }
     `,
   ];
 
@@ -150,6 +170,10 @@ export class VaultSettingsDialog extends LitElement {
     this.tab = tab;
     this.message = null;
     if (tab === 'backups') void this.controller.loadBackups();
+    if (tab === 'quick') {
+      if (!this.passkeyLabel) this.passkeyLabel = this.t('quick.default_label');
+      void this.controller.loadPasskeys();
+    }
   }
 
   // ------------------------------------------------------------- general
@@ -497,73 +521,178 @@ export class VaultSettingsDialog extends LitElement {
     this.newKeyFile = null;
   }
 
+  #kitSection() {
+    const { t } = this;
+    const sheet = () => kitSheet(this.controller, t, this.language);
+    return html`<section id="kit-section">
+      <h3>${t('kit.section_title')}</h3>
+      <p class="hint">${t('kit.section_hint')}</p>
+      <div class="actions">
+        <button
+          type="button"
+          class="outlined"
+          id="kit-download-settings"
+          @click=${() => downloadKit(this.controller, sheet())}
+        >
+          ${icon(mdiFileDownloadOutline)} ${t('kit.download')}
+        </button>
+        <button type="button" id="kit-print-settings" @click=${() => printKit(sheet())}>
+          ${icon(mdiPrinterOutline)} ${t('kit.print')}
+        </button>
+      </div>
+    </section>`;
+  }
+
   #masterTab() {
     const { t } = this;
-    return html`<div id="master-form">
-      <p class="hint">${t('master_key.hint')}</p>
-      <h3>${t('master_key.current')}</h3>
-      <label class="field">
-        ${t('master_key.current_password')}
-        <input name="current-password" type="password" autocomplete="current-password" />
-      </label>
-      <label class="file-button">
-        ${t('master_key.current_key_file')}
-        <input
-          type="file"
-          id="current-key-file"
-          @change=${(e: Event) => void this.#pickFile(e, 'current')}
-        />
-      </label>
-      ${this.currentKeyFile ? html`<span class="hint">${this.currentKeyFile.name}</span>` : nothing}
-      <h3>${t('master_key.new')}</h3>
-      <label class="field">
-        ${t('master_key.new_password')}
-        <input name="new-password" type="password" autocomplete="new-password" />
-      </label>
-      <label class="field">
-        ${t('create.confirm_label')}
-        <input name="confirm-password" type="password" autocomplete="new-password" />
-      </label>
-      <div class="actions">
+    return html`${this.#kitSection()}
+      <div id="master-form">
+        <p class="hint">${t('master_key.hint')}</p>
+        <h3>${t('master_key.current')}</h3>
+        <label class="field">
+          ${t('master_key.current_password')}
+          <input name="current-password" type="password" autocomplete="current-password" />
+        </label>
         <label class="file-button">
-          ${t('master_key.choose_key_file')}
+          ${t('master_key.current_key_file')}
           <input
             type="file"
-            id="new-key-file"
-            @change=${(e: Event) => void this.#pickFile(e, 'new')}
+            id="current-key-file"
+            @change=${(e: Event) => void this.#pickFile(e, 'current')}
           />
         </label>
-        <button type="button" class="outlined" @click=${() => void this.#generateKeyFile()}>
-          ${t('master_key.generate_key_file')}
-        </button>
+        ${this.currentKeyFile ? html`<span class="hint">${this.currentKeyFile.name}</span>` : nothing}
+        <h3>${t('master_key.new')}</h3>
+        <label class="field">
+          ${t('master_key.new_password')}
+          <input name="new-password" type="password" autocomplete="new-password" />
+        </label>
+        <label class="field">
+          ${t('create.confirm_label')}
+          <input name="confirm-password" type="password" autocomplete="new-password" />
+        </label>
+        <div class="actions">
+          <label class="file-button">
+            ${t('master_key.choose_key_file')}
+            <input
+              type="file"
+              id="new-key-file"
+              @change=${(e: Event) => void this.#pickFile(e, 'new')}
+            />
+          </label>
+          <button type="button" class="outlined" @click=${() => void this.#generateKeyFile()}>
+            ${t('master_key.generate_key_file')}
+          </button>
+          ${
+            this.newKeyFile
+              ? html`<button type="button" @click=${() => (this.newKeyFile = null)}>
+                  ${t('master_key.no_key_file')}
+                </button>`
+              : nothing
+          }
+        </div>
         ${
           this.newKeyFile
-            ? html`<button type="button" @click=${() => (this.newKeyFile = null)}>
-                ${t('master_key.no_key_file')}
-              </button>`
+            ? html`<p class="hint">
+                ${t(this.newKeyFile.generated ? 'master_key.key_file_generated' : 'master_key.key_file_chosen', { name: this.newKeyFile.name })}
+              </p>`
             : nothing
         }
-      </div>
+        <p class="hint">${t('master_key.warning')}</p>
+        <div class="actions">
+          <button
+            type="button"
+            class="primary"
+            id="change-master-key"
+            ?disabled=${this.busy}
+            @click=${() => void this.#changeKey()}
+          >
+            ${icon(mdiKeyChange)} ${t('master_key.change')}
+          </button>
+        </div>
+      </div>`;
+  }
+
+  // ------------------------------------------------------------- quick unlock
+
+  async #addPasskey(): Promise<void> {
+    this.busy = true;
+    this.message = null;
+    const error = await this.controller.registerPasskey(this.passkeyLabel);
+    this.busy = false;
+    this.message = error
+      ? { key: error, tone: 'error' }
+      : { key: 'quick.registered', tone: 'info' };
+  }
+
+  async #removePasskey(credentialId: string, label: string): Promise<void> {
+    if (!confirm(this.t('quick.remove_confirm', { label }))) return;
+    const vaultId = this.state.selectedVaultId;
+    if (vaultId) await this.controller.removePasskey(vaultId, credentialId);
+  }
+
+  #quickTab() {
+    const { t } = this;
+    const passkeys = this.controller.passkeysFor(this.state.selectedVaultId);
+    return html`
+      <p class="hint">${t('quick.hint')}</p>
+      <p class="warning-box" role="note" id="quick-warning">${t('quick.panel_warning')}</p>
+      <h3>${t('quick.list_title')}</h3>
       ${
-        this.newKeyFile
-          ? html`<p class="hint">
-              ${t(this.newKeyFile.generated ? 'master_key.key_file_generated' : 'master_key.key_file_chosen', { name: this.newKeyFile.name })}
-            </p>`
-          : nothing
+        this.state.passkeysError
+          ? html`<p class="error" role="alert">${t('quick.load_failed')}</p>`
+          : this.state.passkeys === null
+            ? html`<p class="hint">${t('common.loading')}</p>`
+            : passkeys.length === 0
+              ? html`<p class="hint" id="passkeys-empty">${t('quick.empty')}</p>`
+              : html`<ul class="list" id="passkey-list">
+                  ${passkeys.map(
+                    (passkey) =>
+                      html`<li data-credential=${passkey.credential_id}>
+                        ${icon(mdiFingerprint)}
+                        <span class="grow">
+                          ${passkey.label}
+                          <span class="hint"
+                            >${t('quick.added', {
+                              date: formatDateTime(Date.parse(passkey.created_at), this.language),
+                            })}</span
+                          >
+                        </span>
+                        <button
+                          type="button"
+                          class="icon-button remove-passkey"
+                          aria-label=${t('quick.remove')}
+                          title=${t('quick.remove')}
+                          @click=${() =>
+                            void this.#removePasskey(passkey.credential_id, passkey.label)}
+                        >
+                          ${icon(mdiDelete)}
+                        </button>
+                      </li>`,
+                  )}
+                </ul>`
       }
-      <p class="hint">${t('master_key.warning')}</p>
+      <label class="field">
+        ${t('quick.label')}
+        <input
+          id="passkey-label"
+          maxlength="64"
+          .value=${this.passkeyLabel}
+          @input=${(e: Event) => (this.passkeyLabel = (e.target as HTMLInputElement).value)}
+        />
+      </label>
       <div class="actions">
         <button
           type="button"
           class="primary"
-          id="change-master-key"
-          ?disabled=${this.busy}
-          @click=${() => void this.#changeKey()}
+          id="add-passkey"
+          ?disabled=${this.busy || !this.passkeyLabel.trim()}
+          @click=${() => void this.#addPasskey()}
         >
-          ${icon(mdiKeyChange)} ${t('master_key.change')}
+          ${icon(mdiFingerprint)} ${t('quick.add')}
         </button>
       </div>
-    </div>`;
+    `;
   }
 
   // ------------------------------------------------------------- backups
@@ -643,6 +772,7 @@ export class VaultSettingsDialog extends LitElement {
       ['public', t('vault_settings.tab_public')],
       ['security', t('vault_settings.tab_security')],
       ['master', t('vault_settings.tab_master')],
+      ['quick', t('vault_settings.tab_quick')],
       ['backups', t('vault_settings.tab_backups')],
     ];
     let body;
@@ -655,6 +785,9 @@ export class VaultSettingsDialog extends LitElement {
         break;
       case 'master':
         body = this.#masterTab();
+        break;
+      case 'quick':
+        body = this.#quickTab();
         break;
       case 'backups':
         body = this.#backupsTab();

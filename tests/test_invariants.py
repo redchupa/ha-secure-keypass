@@ -80,6 +80,12 @@ ALLOWED_WS_FIELDS = {
     "word_count",
     "separator",
     "word_case",
+    # M5 panel quick unlock: an opaque bundle sealed in the browser, its
+    # master-key epoch, and public WebAuthn values (see PUBLIC_WEBAUTHN_FIELDS).
+    "credential_id",
+    "prf_salt",
+    "epoch",
+    "bundle",
 }
 SECRET_LOOKING = re.compile(
     r"pass|secret|key|plain|master|token|seed|salt|otp|cred|hash", re.IGNORECASE
@@ -91,6 +97,12 @@ BOOLEAN_FLAGS_WITH_SECRET_WORDS = {
     "hide_totp_preview",
     "autogenerate_password",
 }
+# Names that look secret but carry public WebAuthn values: the credential id
+# names a passkey, and the PRF salt is the random input the authenticator
+# mixes with its own secret. Neither opens anything without the
+# authenticator; the PRF output never leaves the browser. Their schemas
+# accept only base64 shapes of fixed size (checked below).
+PUBLIC_WEBAUTHN_FIELDS = {"credential_id", "prf_salt"}
 # Request headers the HTTP API reads (besides standard HTTP ones).
 ALLOWED_CUSTOM_HEADERS = {
     "X-HASKP-Label",
@@ -135,8 +147,32 @@ async def test_ws_schemas_have_no_secret_fields(
     for name, (_handler, schema) in commands.items():
         keys = _schema_keys(schema) if schema else set()
         assert keys <= ALLOWED_WS_FIELDS, (name, keys - ALLOWED_WS_FIELDS)
-        for key in keys - {"type", "id"} - BOOLEAN_FLAGS_WITH_SECRET_WORDS:
+        exempt = (
+            {"type", "id"} | BOOLEAN_FLAGS_WITH_SECRET_WORDS | PUBLIC_WEBAUTHN_FIELDS
+        )
+        for key in keys - exempt:
             assert not SECRET_LOOKING.search(key), (name, key)
+
+
+def test_public_webauthn_fields_are_fixed_shapes() -> None:
+    """I1: the WebAuthn fields accept base64 ids and a 32-byte salt only."""
+    from custom_components.ha_secure_keypass.websocket_api import (  # noqa: PLC0415
+        CREDENTIAL_ID,
+        PRF_SALT,
+        QUICK_UNLOCK_BUNDLE,
+    )
+
+    assert PRF_SALT("A" * 43 + "=")
+    for bad in ("A" * 44, "hunter2", "A" * 42 + "==", "correct horse battery staple"):
+        with pytest.raises(vol.Invalid):
+            PRF_SALT(bad)
+    assert CREDENTIAL_ID("Q" * 22)
+    for bad in ("short", "has spaces in the id", "x" * 1401):
+        with pytest.raises(vol.Invalid):
+            CREDENTIAL_ID(bad)
+    for bad in ("x" * 3000, "not base64!", ""):
+        with pytest.raises(vol.Invalid):
+            QUICK_UNLOCK_BUNDLE(bad)
 
 
 def test_secret_looking_preference_names_are_booleans() -> None:
@@ -186,6 +222,26 @@ async def test_stored_bytes_are_exactly_the_upload(
     stored = setup_entry.runtime_data.manager.index.vaults[record["vault_id"]]
     for key in stored.as_dict():
         assert not SECRET_LOOKING.search(key) or key == "credentials_epoch", key
+
+
+def test_no_entities_attributes_or_diagnostics() -> None:
+    """I6: no entity, state attribute or diagnostics dump can carry vault data.
+
+    The integration exposes vaults through its own authenticated API only. A
+    platform, attribute or diagnostics handler added later needs its own I6
+    review, and this test makes that step explicit.
+    """
+    package = Path(http_views.__file__).parent
+    assert not (package / "diagnostics.py").exists()
+    for path in package.glob("*.py"):
+        source = path.read_text(encoding="utf-8")
+        for marker in (
+            "async_forward_entry_setups",
+            "extra_state_attributes",
+            "async_get_config_entry_diagnostics",
+            "async_redact_data",
+        ):
+            assert marker not in source, f"{path.name}: {marker}"
 
 
 async def test_nothing_secret_in_logs(

@@ -194,6 +194,8 @@ export class FakeHomeAssistant {
     /** Test switch: requests from these clients fail like a dropped network. */
     this.offlineClients = new Set();
     this.uploads = [];
+    /** Panel quick-unlock records (opaque bundles, M5). */
+    this.quick = [];
     this.sockets = new Set();
     // The panel harness signs in with a long-lived token of the same user.
     const panelRefresh = this.#issueRefresh(
@@ -644,14 +646,16 @@ export class FakeHomeAssistant {
         if (!this.#isKdbx(body)) return json(response, 400, { code: 'invalid_kdbx' });
         const client = request.headers['x-haskp-client'] ?? 'unknown';
         this.uploads.push({ client, data: body });
+        const rekeyed = request.headers['x-haskp-credentials-changed'] === '1';
+        // Like the integration: a new master key voids the panel's quick-unlock bundles.
+        if (rekeyed)
+          this.quick = this.quick.filter((item) => item.vault_id !== vault.meta.vault_id);
         vault.data = body;
         vault.meta = {
           ...vault.meta,
           revision: vault.meta.revision + 1,
           // Like the integration: a master key change bumps the epoch.
-          credentials_epoch:
-            (vault.meta.credentials_epoch ?? 0) +
-            (request.headers['x-haskp-credentials-changed'] === '1' ? 1 : 0),
+          credentials_epoch: (vault.meta.credentials_epoch ?? 0) + (rekeyed ? 1 : 0),
           sha256: createHash('sha256').update(body).digest('hex'),
           size: body.length,
           updated_at: now(),
@@ -772,6 +776,45 @@ export class FakeHomeAssistant {
         ok({});
         this.publish(user.id, { event: 'lock_requested' });
         return;
+      case 'ha_secure_keypass/quick_unlock/list':
+        return ok({
+          passkeys: this.quick
+            .filter(
+              (item) =>
+                (!message.vault_id || item.vault_id === message.vault_id) &&
+                item.epoch === this.vaults.get(item.vault_id)?.meta.credentials_epoch,
+            )
+            .map((item) => ({ ...item })),
+        });
+      case 'ha_secure_keypass/quick_unlock/put': {
+        const vault = this.vaults.get(message.vault_id);
+        if (!vault) return fail('not_found');
+        if (message.epoch !== (vault.meta.credentials_epoch ?? 0)) return fail('stale_epoch');
+        const others = this.quick.filter(
+          (item) =>
+            !(item.vault_id === message.vault_id && item.credential_id === message.credential_id),
+        );
+        if (others.filter((item) => item.vault_id === message.vault_id).length >= 10) {
+          return fail('quota_exceeded');
+        }
+        const saved = {
+          vault_id: message.vault_id,
+          credential_id: message.credential_id,
+          label: message.label,
+          prf_salt: message.prf_salt,
+          epoch: message.epoch,
+          bundle: message.bundle,
+          created_at: now(),
+        };
+        this.quick = [...others, saved];
+        return ok({ ...saved });
+      }
+      case 'ha_secure_keypass/quick_unlock/delete':
+        this.quick = this.quick.filter(
+          (item) =>
+            !(item.vault_id === message.vault_id && item.credential_id === message.credential_id),
+        );
+        return ok({});
       case 'ha_secure_keypass/devices/list':
         return ok({
           devices: this.devicesOf(user.id).map((device) =>

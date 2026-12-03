@@ -15,8 +15,11 @@ from homeassistant.core import HomeAssistant, callback
 import voluptuous as vol
 
 from .const import (
+    CREDENTIAL_ID_RE,
     DOMAIN,
     ERR_NOT_LOADED,
+    PRF_SALT_RE,
+    QUICK_UNLOCK_BUNDLE_RE,
     WS_EVENT_LOCK_REQUESTED,
     WS_EVENT_PREFS_UPDATED,
 )
@@ -29,6 +32,10 @@ SUPPORTED_LANGUAGES = ("auto", "en", "ko")
 VAULT_ID = vol.All(str, vol.Match(r"^[0-9a-f]{32}$"))
 DEVICE_ID = vol.All(str, vol.Match(r"^[0-9a-f]{32}$"))
 REVISION = vol.All(int, vol.Range(min=1))
+CREDENTIAL_ID = vol.All(str, vol.Match(CREDENTIAL_ID_RE))
+PRF_SALT = vol.All(str, vol.Match(PRF_SALT_RE))
+QUICK_UNLOCK_BUNDLE = vol.All(str, vol.Match(QUICK_UNLOCK_BUNDLE_RE))
+EPOCH = vol.All(int, vol.Range(min=0, max=0xFFFFFFFF))
 
 # Entry table columns the panel can show (KeePassXC EntryModel).
 TABLE_COLUMNS = (
@@ -125,6 +132,9 @@ def async_register_commands(hass: HomeAssistant) -> None:
         ws_devices_list,
         ws_devices_rename,
         ws_devices_revoke,
+        ws_quick_unlock_list,
+        ws_quick_unlock_put,
+        ws_quick_unlock_delete,
     ):
         websocket_api.async_register_command(hass, command)
 
@@ -461,3 +471,94 @@ async def ws_devices_revoke(
     with defer() if own and defer is not None else nullcontext():
         await data.devices.revoke(user_id, record.device_id)
         connection.send_result(msg["id"], result)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/quick_unlock/list",
+        vol.Optional("vault_id"): VAULT_ID,
+    }
+)
+@callback
+def ws_quick_unlock_list(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """The user's panel quick-unlock bundles (opaque ciphertext, M5)."""
+    if (data := _data_or_error(hass, connection, msg["id"])) is None:
+        return
+    try:
+        records = data.manager.list_quick_unlock(
+            connection.user.id, msg.get("vault_id")
+        )
+    except VaultError as err:
+        _send_vault_error(connection, msg["id"], err)
+        return
+    connection.send_result(
+        msg["id"], {"passkeys": [record.public() for record in records]}
+    )
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/quick_unlock/put",
+        vol.Required("vault_id"): VAULT_ID,
+        vol.Required("credential_id"): CREDENTIAL_ID,
+        vol.Required("label"): str,
+        vol.Required("prf_salt"): PRF_SALT,
+        vol.Required("epoch"): EPOCH,
+        vol.Required("bundle"): QUICK_UNLOCK_BUNDLE,
+    }
+)
+@websocket_api.async_response
+async def ws_quick_unlock_put(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Store a bundle sealed in the panel frame for one passkey."""
+    if (data := _data_or_error(hass, connection, msg["id"])) is None:
+        return
+    try:
+        check_rate(data, connection.user.id)
+        record = await data.manager.put_quick_unlock(
+            connection.user.id,
+            msg["vault_id"],
+            credential_id=msg["credential_id"],
+            label=msg["label"],
+            prf_salt=msg["prf_salt"],
+            epoch=msg["epoch"],
+            bundle=msg["bundle"],
+        )
+    except VaultError as err:
+        _send_vault_error(connection, msg["id"], err)
+        return
+    connection.send_result(msg["id"], record.public())
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/quick_unlock/delete",
+        vol.Required("vault_id"): VAULT_ID,
+        vol.Required("credential_id"): CREDENTIAL_ID,
+    }
+)
+@websocket_api.async_response
+async def ws_quick_unlock_delete(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Forget the bundle of one passkey."""
+    if (data := _data_or_error(hass, connection, msg["id"])) is None:
+        return
+    try:
+        check_rate(data, connection.user.id)
+        await data.manager.delete_quick_unlock(
+            connection.user.id, msg["vault_id"], msg["credential_id"]
+        )
+    except VaultError as err:
+        _send_vault_error(connection, msg["id"], err)
+        return
+    connection.send_result(msg["id"], {})

@@ -58,6 +58,16 @@ export interface ShellListeners {
 }
 
 export const REQUEST_TIMEOUT_MS = 60_000;
+/** WebAuthn waits for the user (and registration may need two ceremonies). */
+export const WEBAUTHN_TIMEOUT_MS = 300_000;
+
+/** A passkey's PRF output, handed over by the shell (M5 panel quick unlock). */
+export interface WebAuthnReply {
+  credential_id: string;
+  prf_salt: string;
+  /** Base64 of 32 secret bytes: decode, use and wipe at once. */
+  prf_output: string;
+}
 
 export class ShellLink {
   readonly #port: PortLike;
@@ -84,13 +94,17 @@ export class ShellLink {
     this.#port.postMessage(message, transfer);
   }
 
-  #request(message: Request, transfer: Transferable[] = []): Promise<ShellToFrame> {
+  #request(
+    message: Request,
+    transfer: Transferable[] = [],
+    timeoutMs = REQUEST_TIMEOUT_MS,
+  ): Promise<ShellToFrame> {
     const req = this.#nextReq++;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.#pending.delete(req);
         reject(new ShellError('timeout'));
-      }, REQUEST_TIMEOUT_MS);
+      }, timeoutMs);
       this.#pending.set(req, { resolve, reject, timer });
       try {
         this.send({ ...message, req } as FrameToShell, transfer);
@@ -102,11 +116,22 @@ export class ShellLink {
     });
   }
 
-  async requestBlob(vaultId: string): Promise<{ revision: number; data: ArrayBuffer }> {
+  /**
+   * The vault's current ciphertext. `seen` is set when this browser saw a
+   * newer revision before (the server went back in time, M5).
+   */
+  async requestBlob(
+    vaultId: string,
+  ): Promise<{ revision: number; data: ArrayBuffer; seen?: number }> {
     const reply = await this.#request({ type: 'request_blob', vault_id: vaultId });
     if (reply.type !== 'blob') throw new ShellError('bad_reply');
     if (!reply.ok) throw new ShellError(reply.code, reply.status);
-    return { revision: reply.revision, data: reply.data };
+    const result: { revision: number; data: ArrayBuffer; seen?: number } = {
+      revision: reply.revision,
+      data: reply.data,
+    };
+    if (reply.seen !== undefined) result.seen = reply.seen;
+    return result;
   }
 
   /** A backup's ciphertext (`revision` is the backup's revision). */
@@ -163,6 +188,39 @@ export class ShellLink {
     return reply.result;
   }
 
+  /** Registers a passkey with the PRF extension in the shell (M5). */
+  async webauthnCreate(name: string, label: string): Promise<WebAuthnReply> {
+    const reply = await this.#request(
+      { type: 'webauthn_create', name, label },
+      [],
+      WEBAUTHN_TIMEOUT_MS,
+    );
+    return this.#webauthnReply(reply);
+  }
+
+  /** Asks one of the given passkeys for its PRF output (M5). */
+  async webauthnGet(
+    passkeys: { credential_id: string; prf_salt: string }[],
+  ): Promise<WebAuthnReply> {
+    const reply = await this.#request({ type: 'webauthn_get', passkeys }, [], WEBAUTHN_TIMEOUT_MS);
+    return this.#webauthnReply(reply);
+  }
+
+  #webauthnReply(reply: ShellToFrame): WebAuthnReply {
+    if (reply.type !== 'webauthn_result') throw new ShellError('bad_reply');
+    if (!reply.ok) throw new ShellError(reply.code);
+    return {
+      credential_id: reply.credential_id,
+      prf_salt: reply.prf_salt,
+      prf_output: reply.prf_output,
+    };
+  }
+
+  /** The user accepted an older server copy of a vault (M5 rollback warning). */
+  acceptRevision(vaultId: string, revision: number): void {
+    this.send({ type: 'accept_revision', vault_id: vaultId, revision });
+  }
+
   /** Only on a user click: the one message that carries vault data (I2). */
   openUrl(url: string): void {
     this.send({ type: 'open_url', url });
@@ -191,7 +249,8 @@ export class ShellLink {
     switch (message.type) {
       case 'blob':
       case 'upload_result':
-      case 'ws_result': {
+      case 'ws_result':
+      case 'webauthn_result': {
         const pending = this.#pending.get(message.req);
         if (!pending) return;
         this.#pending.delete(message.req);

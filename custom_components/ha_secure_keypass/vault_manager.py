@@ -31,17 +31,20 @@ from .const import (
     ERR_NOT_FOUND,
     ERR_QUOTA_EXCEEDED,
     ERR_REVISION_CONFLICT,
+    ERR_STALE_EPOCH,
     ERR_TOO_LARGE,
     EVENT_VAULT_UPDATED,
     ICON_RE,
     KNOWN_CLIENTS,
     LABEL_MAX_LENGTH,
+    MAX_QUICK_UNLOCK_PER_VAULT,
+    QUICK_UNLOCK_LABEL_MAX_LENGTH,
     TRASH_RETENTION_DAYS,
     VAULT_ID_RE,
     WS_EVENT_VAULT_DELETED,
     WS_EVENT_VAULT_UPDATED,
 )
-from .index_store import IndexStore, VaultRecord
+from .index_store import IndexStore, QuickUnlockRecord, VaultRecord
 from .kdbx_header import KdbxHeaderError, KdbxHeaderInfo, parse_kdbx_header
 
 _LOGGER = logging.getLogger(__name__)
@@ -104,6 +107,8 @@ class VaultManager:
         self._publish = publish
         self._locks: dict[str, asyncio.Lock] = {}
         self._create_lock = asyncio.Lock()
+        # Called after the stored vaults changed (repair issues re-check).
+        self.on_change: Callable[[], None] | None = None
 
     def _lock(self, vault_id: str) -> asyncio.Lock:
         return self._locks.setdefault(vault_id, asyncio.Lock())
@@ -240,6 +245,8 @@ class VaultManager:
                 )
             if credentials_changed:
                 record.credentials_epoch += 1
+                # Bundles of the old master key can never open the vault again.
+                self.index.drop_quick_unlock(vault_id)
             await self._write_new_revision(record, data, header, client, device_id)
         self._notify_updated(record, user_id)
         return record
@@ -332,9 +339,102 @@ class VaultManager:
                 self.blobs.move_to_trash, vault_id, datetime.now(tz=UTC)
             )
             self.index.vaults.pop(vault_id, None)
+            self.index.drop_quick_unlock(vault_id)
             await self.index.async_save()
         self._locks.pop(vault_id, None)
         self._publish(audience, WS_EVENT_VAULT_DELETED, {"vault_id": vault_id})
+        self._changed()
+
+    # ----------------------------------------------------------- quick unlock
+
+    def list_quick_unlock(
+        self, user_id: str, vault_id: str | None = None
+    ) -> list[QuickUnlockRecord]:
+        """The user's panel quick-unlock bundles of the current master keys."""
+        if vault_id is not None:
+            self.get_record(user_id, vault_id)
+        return [
+            record
+            for record in self.index.quick_unlock_for(user_id, vault_id)
+            if (vault := self.index.vaults.get(record.vault_id)) is not None
+            and vault.can_access(user_id)
+            and vault.credentials_epoch == record.epoch
+        ]
+
+    async def put_quick_unlock(
+        self,
+        user_id: str,
+        vault_id: str,
+        *,
+        credential_id: str,
+        label: str,
+        prf_salt: str,
+        epoch: int,
+        bundle: str,
+    ) -> QuickUnlockRecord:
+        """Store (or replace) the user's bundle for one passkey and vault."""
+        clean_label = " ".join(label.split())
+        if (
+            not clean_label
+            or len(clean_label) > QUICK_UNLOCK_LABEL_MAX_LENGTH
+            or not clean_label.isprintable()
+        ):
+            raise VaultError(ERR_INVALID_REQUEST, 400, field="label")
+        async with self._lock(vault_id):
+            record = self.get_record(user_id, vault_id)
+            if epoch != record.credentials_epoch:
+                raise VaultError(
+                    ERR_STALE_EPOCH, 409, credentials_epoch=record.credentials_epoch
+                )
+            others = [
+                item
+                for item in self.index.quick_unlock_for(user_id, vault_id)
+                if item.credential_id != credential_id
+            ]
+            if len(others) >= MAX_QUICK_UNLOCK_PER_VAULT:
+                raise VaultError(
+                    ERR_QUOTA_EXCEEDED, 403, max_passkeys=MAX_QUICK_UNLOCK_PER_VAULT
+                )
+            stored = QuickUnlockRecord(
+                user_id=user_id,
+                vault_id=vault_id,
+                credential_id=credential_id,
+                label=clean_label,
+                prf_salt=prf_salt,
+                epoch=epoch,
+                bundle=bundle,
+                created_at=dt_util.utcnow().isoformat(),
+            )
+            self.index.quick_unlock = [
+                item
+                for item in self.index.quick_unlock
+                if not (
+                    item.user_id == user_id
+                    and item.vault_id == vault_id
+                    and item.credential_id == credential_id
+                )
+            ]
+            self.index.quick_unlock.append(stored)
+            await self.index.async_save()
+        return stored
+
+    async def delete_quick_unlock(
+        self, user_id: str, vault_id: str, credential_id: str
+    ) -> None:
+        """Forget the user's bundle for one passkey (no error if absent)."""
+        async with self._lock(vault_id):
+            before = len(self.index.quick_unlock)
+            self.index.quick_unlock = [
+                item
+                for item in self.index.quick_unlock
+                if not (
+                    item.user_id == user_id
+                    and item.vault_id == vault_id
+                    and item.credential_id == credential_id
+                )
+            ]
+            if len(self.index.quick_unlock) != before:
+                await self.index.async_save()
 
     async def purge_trash(self) -> list[str]:
         """Remove trashed vaults past the retention period."""
@@ -348,7 +448,12 @@ class VaultManager:
     def _audience(record: VaultRecord) -> set[str]:
         return {record.owner_user_id, *record.members}
 
+    def _changed(self) -> None:
+        if self.on_change is not None:
+            self.on_change()
+
     def _notify_updated(self, record: VaultRecord, user_id: str) -> None:
+        self._changed()
         client = record.updated_by.get("client")
         self._publish(
             self._audience(record),

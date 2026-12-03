@@ -51,6 +51,9 @@ async function createVault(page: Page, path = '/'): Promise<FrameLocator> {
   await f.locator('#confirm').fill(MASTER);
   await f.getByRole('checkbox').check();
   await f.getByRole('button', { name: 'Create vault' }).click();
+  // The wizard ends with the emergency kit offer (M5).
+  await f.locator('#kit-dialog').getByRole('button', { name: 'Later' }).click();
+  await expect(f.locator('#kit-dialog')).toHaveCount(0);
   await expect(f.getByText('No logins yet. Add your first one.')).toBeVisible();
   return f;
 }

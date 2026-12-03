@@ -1,0 +1,7 @@
+{
+  "services": {
+    "lock_all": {
+      "service": "mdi:lock-alert-outline"
+    }
+  }
+}

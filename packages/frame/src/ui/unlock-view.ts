@@ -1,6 +1,6 @@
-/** "Unlock vault": vault choice, master password, kept-changes notices. */
+/** "Unlock vault": vault choice, master password or passkey, kept-changes notices. */
 import { css, html, LitElement, nothing } from 'lit';
-import { mdiEye, mdiEyeOff, mdiShieldKeyOutline } from '@mdi/js';
+import { mdiEye, mdiEyeOff, mdiFingerprint, mdiShieldKeyOutline } from '@mdi/js';
 import type { FrameController, FrameState } from '../controller';
 import { baseStyles, icon, onEnter, readFile, type T } from './shared';
 
@@ -86,6 +86,12 @@ export class UnlockView extends LitElement {
     });
   };
 
+  readonly #passkey = (): void => {
+    const vaultId = this.state.selectedVaultId;
+    if (this.state.busy || !vaultId) return;
+    void this.controller.unlockWithPasskey(vaultId);
+  };
+
   #discardPending(vaultId: string): void {
     if (window.confirm(this.t('unlock.discard_pending_confirm'))) {
       this.controller.discardPending(vaultId);
@@ -100,6 +106,7 @@ export class UnlockView extends LitElement {
       : undefined;
     const unreadable = selected ? state.unreadablePending.includes(selected.vault_id) : false;
     const busy = state.busy === 'unlocking';
+    const passkeys = this.controller.passkeysFor(state.selectedVaultId);
     return html`
       <form class="card" @keydown=${onEnter(this.#submit)}>
         <div class="badge">${icon(mdiShieldKeyOutline)}</div>
@@ -201,6 +208,21 @@ export class UnlockView extends LitElement {
             : nothing
         }
         ${state.error ? html`<p class="error" role="alert">${t(state.error)}</p>` : nothing}
+        ${
+          passkeys.length > 0
+            ? html`<div class="actions">
+                <button
+                  type="button"
+                  class="outlined"
+                  id="passkey-unlock"
+                  ?disabled=${busy}
+                  @click=${this.#passkey}
+                >
+                  ${icon(mdiFingerprint)} ${t('quick.unlock')}
+                </button>
+              </div>`
+            : nothing
+        }
 
         <div class="actions">
           <button type="button" @click=${() => this.controller.showCreate()}>

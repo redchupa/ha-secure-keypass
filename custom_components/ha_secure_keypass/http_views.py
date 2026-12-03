@@ -169,7 +169,12 @@ def info_payload(data: HaSecureKeyPassData) -> dict[str, Any]:
             "max_vaults_per_user": limits.max_vaults_per_user,
             "writes_per_minute": WRITES_PER_MINUTE,
         },
-        "features": {"backups": True, "restore_backup": True, "devices": True},
+        "features": {
+            "backups": True,
+            "restore_backup": True,
+            "devices": True,
+            "quick_unlock": True,
+        },
     }
 
 

@@ -9,7 +9,23 @@
  * Offline, the pending copy waits and is merged after the next unlock or
  * reconnect, so changes are never dropped silently (PLAN.md §4.6).
  */
-import { SyncClient, SyncConflictError } from '@haskp/core/sync';
+import {
+  credentialsFromKeyParts,
+  isSealedBundle,
+  isValidPin,
+  keyPartsOf,
+  newPinSalt,
+  openKeyParts,
+  pinKey,
+  pinSalt,
+  prfKey,
+  QuickUnlockError,
+  sealKeyParts,
+  wipeKeyParts,
+  type KeyParts,
+  type SealedBundle,
+} from '@haskp/core/quickunlock';
+import { ServerRolledBackError, SyncClient, SyncConflictError } from '@haskp/core/sync';
 import { generateTotp, secondsRemaining } from '@haskp/core/totp';
 import {
   addLogin,
@@ -54,6 +70,7 @@ import {
   type GroupChoice,
   type LockReason,
   type Notice,
+  type QuickPasskey,
   type SyncState,
   type TotpCode,
   type VaultSummary,
@@ -66,6 +83,8 @@ import { ApiError, HttpVaultTransport, isTransient, type VaultApi } from './ha-a
 const PUSH_DEBOUNCE_MS = 300;
 const RETRY_DELAYS_MS = [5_000, 15_000, 30_000, 60_000, 300_000];
 const LOCK_WAIT_MS = 10_000;
+/** Passkeys one vault may have for quick unlock in this browser. */
+export const MAX_PASSKEYS_PER_VAULT = 10;
 
 export interface EventControl {
   start(): void;
@@ -81,6 +100,8 @@ export interface EngineDeps {
   notify?(status: EngineStatus): void;
   /** This browser was revoked in the panel. */
   revoked?(deviceId: string): void;
+  /** The session PIN must go (null: whatever vault it is for). */
+  pinVoid?(vaultId: string | null): void;
   deviceId?(): string | null;
   now?(): number;
   /** Delays for retries (tests use short ones). */
@@ -115,6 +136,17 @@ function isOfflineError(error: unknown): boolean {
 /** The service worker has no sign-in anymore (revoked, token refused, logged out). */
 function isSignedOut(error: unknown): boolean {
   return error instanceof ExtensionError && error.code === 'not_logged_in';
+}
+
+function toPasskey(record: {
+  vaultId: string;
+  credentialId: string;
+  label: string;
+  createdAt: number;
+  prfSalt: string;
+}): QuickPasskey {
+  const { vaultId, credentialId, label, createdAt, prfSalt } = record;
+  return { vaultId, credentialId, label, createdAt, prfSalt };
 }
 
 /** The key-file part of the composite key; a malformed key file is the user's to fix. */
@@ -220,6 +252,7 @@ export class VaultEngine {
     try {
       const vaults = await this.#deps.api.listVaults();
       await this.#deps.cache.putVaultList(vaults);
+      await this.#pruneQuick(vaults);
       return vaults;
     } catch (error) {
       if (isOfflineError(error)) return this.#deps.cache.getVaultList();
@@ -244,77 +277,94 @@ export class VaultEngine {
     return this.#enqueue(async () => {
       if (this.#session) await this.#teardown('manual');
       const key = keyFile ? await keyOf(keyFile) : await this.#deps.cache.getKeyFile(vaultId);
-      const credentials = makeCredentials(password, key);
-      const transport = this.#transport(vaultId);
-      const pending = await this.#deps.cache.getPending(vaultId);
-      this.#pending = pending !== undefined;
-      this.#pendingUnreadable = false;
-
-      let client: SyncClient | undefined;
-      let offline = false;
-      if (pending) {
-        try {
-          client = await SyncClient.restore(
-            transport,
-            credentials,
-            pending.data.slice(0),
-            pending.snapshot,
-          );
-        } catch (error) {
-          if (!isKdbxError(error)) throw error;
-          // Wrong password, or the master key changed since these changes were made.
-        }
-      }
-      if (!client) {
-        try {
-          client = await SyncClient.open(transport, credentials);
-        } catch (error) {
-          if (isKdbxError(error, ErrorCodes.InvalidKey)) throw new ExtensionError('wrong_password');
-          if (isKdbxError(error)) throw new ExtensionError('corrupt');
-          if (error instanceof ApiError && error.code === 'not_found') {
-            await this.#deps.cache.deleteVault(vaultId);
-            await this.#deps.cache.deleteKeyFile(vaultId);
-            throw new ExtensionError('not_found');
-          }
-          if (!isOfflineError(error)) throw error;
-          const cached = await this.#deps.cache.getVault(vaultId);
-          if (!cached) throw new ExtensionError('offline_no_cache');
-          try {
-            client = await SyncClient.restore(transport, credentials, cached.data, {
-              revisionSeen: cached.revision,
-              dirty: false,
-              lastSyncedAt: cached.cachedAt,
-              editState: {},
-            });
-          } catch (restoreError) {
-            if (isKdbxError(restoreError, ErrorCodes.InvalidKey))
-              throw new ExtensionError('wrong_password');
-            throw new ExtensionError('corrupt');
-          }
-          offline = true;
-        }
-        // The password opens the vault but not the kept changes: they were
-        // made with an older master key. Keep them for export.
-        if (pending) this.#pendingUnreadable = true;
-      }
-
+      const status = await this.#open(vaultId, makeCredentials(password, key));
       // The chosen key file opened the vault: only now is it worth keeping.
       if (keyFile && key && rememberKeyFile) await this.#deps.cache.putKeyFile(vaultId, key);
-      if (!offline) await this.vaults().catch(() => undefined);
-      this.#session = { vaultId, client, credentials, offline, events: undefined };
-      this.#lastVaultId = vaultId;
-      this.#rescuedSeen = 0;
-      this.#rolledBack = null;
-      this.#notices = this.#notices.filter((n) => n.key !== 'sync.credentials_changed');
-      if (this.#pendingUnreadable) {
-        this.#notice({ key: 'unlock.pending_unreadable', tone: 'warning' });
-      }
-      this.#sync = client.dirty ? 'pending' : 'saved';
-      this.#startEvents(this.#session);
-      if (client.dirty) this.#schedulePush(0);
-      this.#changed();
-      return this.status();
+      return status;
     });
+  }
+
+  /** Opens a vault with credentials (password, quick unlock). Runs inside the queue. */
+  async #open(vaultId: string, credentials: kdbxweb.KdbxCredentials): Promise<EngineStatus> {
+    if (this.#session) await this.#teardown('manual');
+    const transport = this.#transport(vaultId);
+    const pending = await this.#deps.cache.getPending(vaultId);
+    this.#pending = pending !== undefined;
+    this.#pendingUnreadable = false;
+
+    let client: SyncClient | undefined;
+    let offline = false;
+    let rolledBack: ServerRolledBackError | null = null;
+    if (pending) {
+      try {
+        client = await SyncClient.restore(
+          transport,
+          credentials,
+          pending.data.slice(0),
+          pending.snapshot,
+        );
+      } catch (error) {
+        if (!isKdbxError(error)) throw error;
+        // Wrong password, or the master key changed since these changes were made.
+      }
+    }
+    if (!client) {
+      try {
+        client = await SyncClient.open(transport, credentials);
+      } catch (error) {
+        if (isKdbxError(error, ErrorCodes.InvalidKey)) throw new ExtensionError('wrong_password');
+        if (isKdbxError(error)) throw new ExtensionError('corrupt');
+        if (error instanceof ApiError && error.code === 'not_found') {
+          await this.#deps.cache.deleteVault(vaultId);
+          await this.#deps.cache.deleteKeyFile(vaultId);
+          await this.#deps.cache.deleteQuick(vaultId);
+          throw new ExtensionError('not_found');
+        }
+        if (error instanceof ServerRolledBackError) rolledBack = error;
+        else if (!isOfflineError(error)) throw error;
+        const cached = await this.#deps.cache.getVault(vaultId);
+        if (!cached) throw new ExtensionError('offline_no_cache');
+        try {
+          client = await SyncClient.restore(transport, credentials, cached.data, {
+            revisionSeen: cached.revision,
+            dirty: false,
+            lastSyncedAt: cached.cachedAt,
+            editState: {},
+          });
+        } catch (restoreError) {
+          if (isKdbxError(restoreError, ErrorCodes.InvalidKey))
+            throw new ExtensionError('wrong_password');
+          throw new ExtensionError('corrupt');
+        }
+        // Rolled back: work from the newer cached copy until the user chooses.
+        offline = rolledBack === null;
+      }
+      // The password opens the vault but not the kept changes: they were
+      // made with an older master key. Keep them for export.
+      if (pending) this.#pendingUnreadable = true;
+    }
+
+    if (!offline) await this.vaults().catch(() => undefined);
+    this.#session = { vaultId, client, credentials, offline, events: undefined };
+    this.#lastVaultId = vaultId;
+    this.#rescuedSeen = 0;
+    this.#rolledBack = null;
+    this.#notices = this.#notices.filter((n) => n.key !== 'sync.credentials_changed');
+    if (this.#pendingUnreadable) {
+      this.#notice({ key: 'unlock.pending_unreadable', tone: 'warning' });
+    }
+    this.#sync = client.dirty ? 'pending' : 'saved';
+    this.#startEvents(this.#session);
+    if (rolledBack) this.#markRolledBack(rolledBack.server, rolledBack.seen);
+    else if (client.dirty) this.#schedulePush(0);
+    this.#changed();
+    return this.status();
+  }
+
+  #markRolledBack(server: number, seen: number): void {
+    this.#rolledBack = { server };
+    this.#setSync('rolled_back');
+    this.#notice({ key: 'sync.rolled_back', params: { server, seen }, tone: 'warning' });
   }
 
   // --------------------------------------------------------------- lock
@@ -354,6 +404,183 @@ export class VaultEngine {
     this.#changed();
   }
 
+  // ------------------------------------------------------- quick unlock
+
+  /** Passkeys registered in this browser (metadata only). */
+  async quickList(): Promise<QuickPasskey[]> {
+    return (await this.#deps.cache.listQuick())
+      .map(toPasskey)
+      .sort((a, b) => a.createdAt - b.createdAt);
+  }
+
+  /** The vault's `credentials_epoch` (refreshed from the server when asked and reachable). */
+  async #epochOf(vaultId: string, refresh: boolean): Promise<number> {
+    let list: VaultSummary[];
+    try {
+      list = await this.vaults(refresh);
+    } catch (error) {
+      if (isSignedOut(error)) throw error;
+      list = await this.#deps.cache.getVaultList();
+    }
+    const vault = list.find((item) => item.vault_id === vaultId);
+    if (!vault) throw new ExtensionError('not_found');
+    return vault.credentials_epoch;
+  }
+
+  /** Drops passkeys whose bundle is from an older master key or a removed vault. */
+  async #pruneQuick(vaults: VaultSummary[]): Promise<void> {
+    const epochs = new Map(vaults.map((vault) => [vault.vault_id, vault.credentials_epoch]));
+    for (const record of await this.#deps.cache.listQuick()) {
+      if (epochs.get(record.vaultId) !== record.bundle.epoch) {
+        await this.#deps.cache.deleteQuick(record.vaultId, record.credentialId);
+      }
+    }
+  }
+
+  /** The master key of `vaultId` changed or the vault is gone: forget its quick unlock. */
+  async #voidQuick(vaultId: string): Promise<void> {
+    await this.#deps.cache.deleteQuick(vaultId).catch(() => undefined);
+    this.#deps.pinVoid?.(vaultId);
+  }
+
+  /**
+   * Registers a passkey for the open vault: its PRF output seals the
+   * composite key parts in this browser (PLAN.md §4.10).
+   */
+  quickRegister(
+    vaultId: string,
+    credentialId: string,
+    prfSalt: string,
+    prfOutput: Uint8Array,
+    label: string,
+  ): Promise<QuickPasskey[]> {
+    return this.#enqueue(async () => {
+      try {
+        const session = this.#require();
+        if (session.vaultId !== vaultId) throw new ExtensionError('locked');
+        const existing = (await this.#deps.cache.listQuick()).filter(
+          (record) => record.vaultId === vaultId && record.credentialId !== credentialId,
+        );
+        if (existing.length >= MAX_PASSKEYS_PER_VAULT) throw new ExtensionError('quick_limit');
+        const epoch = await this.#epochOf(vaultId, !session.offline);
+        const parts = await keyPartsOf(session.credentials);
+        try {
+          const bundle = await sealKeyParts(parts, await prfKey(prfOutput, vaultId), {
+            kind: 'prf',
+            vaultId,
+            epoch,
+          });
+          await this.#deps.cache.putQuick({
+            vaultId,
+            credentialId,
+            label,
+            createdAt: this.#now(),
+            prfSalt,
+            bundle,
+          });
+        } finally {
+          wipeKeyParts(parts);
+        }
+      } finally {
+        prfOutput.fill(0);
+      }
+      return this.quickList();
+    });
+  }
+
+  async quickRemove(vaultId: string, credentialId: string): Promise<QuickPasskey[]> {
+    await this.#deps.cache.deleteQuick(vaultId, credentialId);
+    return this.quickList();
+  }
+
+  /** Unlocks with a passkey's PRF output. */
+  quickUnlock(vaultId: string, credentialId: string, prfOutput: Uint8Array): Promise<EngineStatus> {
+    return this.#enqueue(async () => {
+      let parts: KeyParts;
+      try {
+        const record = await this.#deps.cache.getQuick(vaultId, credentialId);
+        if (!record) throw new ExtensionError('quick_unknown');
+        const epoch = await this.#epochOf(vaultId, true);
+        try {
+          parts = await openKeyParts(
+            record.bundle,
+            await prfKey(prfOutput, vaultId),
+            vaultId,
+            epoch,
+          );
+        } catch (error) {
+          if (!(error instanceof QuickUnlockError)) throw error;
+          if (error.code === 'wrong_key') throw new ExtensionError('quick_failed');
+          // Older master key (or a damaged record): this passkey has to be set up again.
+          await this.#deps.cache.deleteQuick(vaultId, credentialId);
+          throw new ExtensionError('quick_stale');
+        }
+      } finally {
+        prfOutput.fill(0);
+      }
+      return this.#openWithParts(vaultId, parts);
+    });
+  }
+
+  /** Seals the open vault's key parts with a PIN for this browser session. */
+  pinSeal(pin: string): Promise<SealedBundle> {
+    return this.#enqueue(async () => {
+      const session = this.#require();
+      if (!isValidPin(pin)) throw new ExtensionError('pin_invalid');
+      const epoch = await this.#epochOf(session.vaultId, false);
+      const parts = await keyPartsOf(session.credentials);
+      const salt = newPinSalt();
+      try {
+        return await sealKeyParts(parts, await pinKey(pin, salt), {
+          kind: 'pin',
+          vaultId: session.vaultId,
+          epoch,
+          salt,
+        });
+      } finally {
+        wipeKeyParts(parts);
+      }
+    });
+  }
+
+  /** Unlocks with the session PIN bundle the service worker keeps. */
+  pinUnlock(vaultId: string, pin: string, bundle: SealedBundle): Promise<EngineStatus> {
+    return this.#enqueue(async () => {
+      if (!isSealedBundle(bundle) || bundle.kind !== 'pin' || bundle.vault_id !== vaultId) {
+        throw new ExtensionError('pin_unavailable');
+      }
+      const epoch = await this.#epochOf(vaultId, true);
+      let parts: KeyParts;
+      try {
+        if (!isValidPin(pin)) throw new QuickUnlockError('bad_pin');
+        parts = await openKeyParts(bundle, await pinKey(pin, pinSalt(bundle)), vaultId, epoch);
+      } catch (error) {
+        if (!(error instanceof QuickUnlockError)) throw error;
+        if (error.code === 'wrong_key' || error.code === 'bad_pin') {
+          throw new ExtensionError('pin_wrong');
+        }
+        throw new ExtensionError('quick_stale');
+      }
+      return this.#openWithParts(vaultId, parts);
+    });
+  }
+
+  async #openWithParts(vaultId: string, parts: KeyParts): Promise<EngineStatus> {
+    const credentials = await credentialsFromKeyParts(parts);
+    wipeKeyParts(parts);
+    try {
+      return await this.#open(vaultId, credentials);
+    } catch (error) {
+      if (error instanceof ExtensionError && error.code === 'wrong_password') {
+        // The master key changed without the server telling us (another
+        // client): the bundle is useless now.
+        await this.#voidQuick(vaultId);
+        throw new ExtensionError('quick_stale');
+      }
+      throw error;
+    }
+  }
+
   // ---------------------------------------------------------- key files
 
   /** Vaults whose key file this browser remembers. */
@@ -377,6 +604,7 @@ export class VaultEngine {
     await this.lock('logout');
     await this.#deps.cache.clearSynced();
     await this.#deps.cache.clearKeyFiles();
+    await this.#deps.cache.clearQuick();
     this.#lastVaultId = null;
     this.#notices = [];
     this.#changed();
@@ -623,13 +851,7 @@ export class VaultEngine {
       session.offline = false;
       if (outcome === 'server_rolled_back') {
         const server = await this.#transport(session.vaultId).latestRevision();
-        this.#rolledBack = { server };
-        this.#setSync('rolled_back');
-        this.#notice({
-          key: 'sync.rolled_back',
-          params: { server, seen: session.client.revisionSeen },
-          tone: 'warning',
-        });
+        this.#markRolledBack(server, session.client.revisionSeen);
         return;
       }
       if (outcome === 'unchanged') {
@@ -660,15 +882,24 @@ export class VaultEngine {
   }
 
   async #handleSyncError(session: Session, error: unknown): Promise<void> {
+    if (error instanceof ServerRolledBackError) {
+      // Our upload met an older server copy: keep the changes, ask the user.
+      if (session.client.dirty) await this.#persistPending(session).catch(() => undefined);
+      this.#markRolledBack(error.server, error.seen);
+      return;
+    }
     if (isKdbxError(error, ErrorCodes.InvalidKey)) {
       // Re-encrypted on another device: keep our state as pending and lock.
+      // Quick unlock holds the old master key: it goes too.
       if (session.client.dirty) await this.#persistPending(session).catch(() => undefined);
+      await this.#voidQuick(session.vaultId);
       this.#notice({ key: 'sync.credentials_changed', tone: 'warning' });
       await this.#teardown('remote');
       return;
     }
     if (error instanceof ApiError && error.code === 'not_found') {
       await this.#deps.cache.deleteVault(session.vaultId);
+      await this.#voidQuick(session.vaultId);
       await this.#teardown('deleted');
       return;
     }
@@ -703,6 +934,8 @@ export class VaultEngine {
         await this.#persistPending(session);
         this.#schedulePush(0);
       } else {
+        // The cached copy is what refuses an older download: the user chose.
+        await this.#deps.cache.deleteVault(session.vaultId);
         session.client = await SyncClient.open(
           this.#transport(session.vaultId),
           session.credentials,
@@ -760,6 +993,9 @@ export class VaultEngine {
     const session = this.#session;
     switch (event.event) {
       case 'lock_requested':
+        // "Lock all" (panel, HA service): the next unlock needs the master
+        // password or a passkey, not the session PIN.
+        this.#deps.pinVoid?.(null);
         await this.lock('remote');
         return;
       case 'device_revoked':
@@ -772,6 +1008,7 @@ export class VaultEngine {
         if (session?.vaultId === event.vault_id) {
           await this.#enqueue(async () => {
             await this.#deps.cache.deleteVault(event.vault_id);
+            await this.#voidQuick(event.vault_id);
             await this.#teardown('deleted');
           });
         }

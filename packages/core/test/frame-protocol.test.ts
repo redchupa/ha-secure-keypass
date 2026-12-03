@@ -11,6 +11,7 @@ import {
   toBackupInfo,
   toDeviceInfo,
   toPrefs,
+  toQuickUnlockInfo,
   toVaultMeta,
 } from '../src/frame-protocol';
 
@@ -323,5 +324,97 @@ describe('M3 messages', () => {
     expect(toBackupInfo({ ...backup, path: '/config/x' })).toEqual(backup);
     expect(toBackupInfo({ ...backup, revision: 0 })).toBeNull();
     expect(toBackupInfo('x')).toBeNull();
+  });
+});
+
+describe('M5 messages', () => {
+  const VAULT = 'a'.repeat(32);
+  const CREDENTIAL = 'Q'.repeat(22);
+  const B64_32 = 'A'.repeat(43) + '=';
+  const ws = (command: string, payload: Record<string, unknown>) =>
+    parseFrameMessage({ type: 'ws_call', req: 5, command, payload });
+  const put = {
+    vault_id: VAULT,
+    credential_id: CREDENTIAL,
+    label: 'Laptop',
+    prf_salt: B64_32,
+    epoch: 2,
+    bundle: btoa(JSON.stringify({ v: 1, kind: 'prf' })),
+  };
+
+  it('allows the quick unlock commands with exact payloads', () => {
+    expect(ws('quick_unlock/list', {})).not.toBeNull();
+    expect(ws('quick_unlock/list', { vault_id: VAULT })).not.toBeNull();
+    expect(ws('quick_unlock/put', put)).not.toBeNull();
+    expect(
+      ws('quick_unlock/delete', { vault_id: VAULT, credential_id: CREDENTIAL }),
+    ).not.toBeNull();
+    // A put can never carry anything but the sealed bundle: no PRF output, no key parts.
+    expect(ws('quick_unlock/put', { ...put, prf_output: B64_32 })).toBeNull();
+    expect(ws('quick_unlock/put', { ...put, password_hash: B64_32 })).toBeNull();
+    expect(ws('quick_unlock/put', { ...put, bundle: 'not base64!' })).toBeNull();
+    expect(ws('quick_unlock/put', { ...put, bundle: 'A'.repeat(4000) })).toBeNull();
+    expect(ws('quick_unlock/put', { ...put, prf_salt: 'A'.repeat(44) })).toBeNull();
+    expect(ws('quick_unlock/put', { ...put, epoch: -1 })).toBeNull();
+    expect(ws('quick_unlock/put', { ...put, epoch: 2 ** 32 })).toBeNull();
+    expect(ws('quick_unlock/put', { ...put, label: ' ' })).toBeNull();
+    expect(ws('quick_unlock/put', { ...put, label: 'x'.repeat(65) })).toBeNull();
+    expect(ws('quick_unlock/put', { ...put, credential_id: 'short' })).toBeNull();
+    expect(ws('quick_unlock/delete', { vault_id: VAULT })).toBeNull();
+  });
+
+  it('asks the shell for WebAuthn ceremonies with exact shapes', () => {
+    const create = { type: 'webauthn_create', req: 1, name: 'Personal', label: 'Laptop' };
+    expect(parseFrameMessage(create)).not.toBeNull();
+    expect(parseFrameMessage({ ...create, label: '' })).toBeNull();
+    expect(parseFrameMessage({ ...create, password: 'x' })).toBeNull();
+    const ref = { credential_id: CREDENTIAL, prf_salt: B64_32 };
+    const get = { type: 'webauthn_get', req: 2, passkeys: [ref] };
+    expect(parseFrameMessage(get)).not.toBeNull();
+    expect(parseFrameMessage({ ...get, passkeys: [] })).toBeNull();
+    expect(parseFrameMessage({ ...get, passkeys: Array(11).fill(ref) })).toBeNull();
+    expect(parseFrameMessage({ ...get, passkeys: [{ ...ref, bundle: 'AAAA' }] })).toBeNull();
+    expect(parseFrameMessage({ ...get, passkeys: [{ credential_id: CREDENTIAL }] })).toBeNull();
+  });
+
+  it('accepts an older server copy only for a positive revision', () => {
+    const accept = { type: 'accept_revision', vault_id: VAULT, revision: 3 };
+    expect(parseFrameMessage(accept)).not.toBeNull();
+    expect(parseFrameMessage({ ...accept, revision: 0 })).toBeNull();
+    expect(parseFrameMessage({ ...accept, vault_id: 'x' })).toBeNull();
+  });
+
+  it('passes WebAuthn results and the seen revision to the frame', () => {
+    const ok = {
+      type: 'webauthn_result',
+      req: 1,
+      ok: true,
+      credential_id: CREDENTIAL,
+      prf_salt: B64_32,
+      prf_output: B64_32,
+    };
+    expect(parseShellMessage(ok)).not.toBeNull();
+    expect(parseShellMessage({ ...ok, prf_output: 'A'.repeat(10) })).toBeNull();
+    expect(parseShellMessage({ ...ok, extra: 1 })).toBeNull();
+    expect(
+      parseShellMessage({ type: 'webauthn_result', req: 1, ok: false, code: 'not_allowed' }),
+    ).not.toBeNull();
+    expect(
+      parseShellMessage({ type: 'webauthn_result', req: 1, ok: false, code: 'x'.repeat(41) }),
+    ).toBeNull();
+    const blob = { type: 'blob', req: 1, ok: true, revision: 2, data: new ArrayBuffer(4) };
+    expect(parseShellMessage({ ...blob, seen: 5 })).not.toBeNull();
+    expect(parseShellMessage({ ...blob, seen: 0 })).toBeNull();
+    expect(parseShellMessage({ ...blob, seen: '5' })).toBeNull();
+  });
+
+  it('keeps well-formed quick unlock records only', () => {
+    const record = { ...put, created_at: '2026-12-03T00:00:00+00:00' };
+    expect(toQuickUnlockInfo(record)).toEqual(record);
+    expect(toQuickUnlockInfo({ ...record, user_id: 'u1' })).toEqual(record);
+    expect(toQuickUnlockInfo({ ...record, prf_salt: 'x' })).toBeNull();
+    expect(toQuickUnlockInfo({ ...record, epoch: 1.5 })).toBeNull();
+    expect(toQuickUnlockInfo({ ...record, created_at: 'x'.repeat(41) })).toBeNull();
+    expect(toQuickUnlockInfo([])).toBeNull();
   });
 });

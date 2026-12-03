@@ -20,6 +20,8 @@ import {
   type IntegrationInfo,
   type LoginDetail,
   type LoginSummary,
+  type QuickPasskey,
+  type QuickState,
   type UiRequest,
   type UiState,
   type UiStatus,
@@ -45,6 +47,8 @@ import {
   pagesEnabled,
   syncContentScripts,
 } from './page-integration';
+import type { SealedBundle } from '@haskp/core/quickunlock/format';
+import { clearPin, failedPinAttempt, loadPin, pinState, savePin } from './pin';
 import { chromeTabs, fillTab, fillTabTotp, readTab, tabLogins, type EngineApi } from './tabs';
 
 // Content scripts exist now (M4): keep stored tokens and settings, and the
@@ -59,6 +63,8 @@ void chrome.storage.session
 const AUTOLOCK_ALARM = 'haskp-autolock';
 const POPUP_URL = chrome.runtime.getURL('popup.html');
 const OPTIONS_URL = chrome.runtime.getURL('options.html');
+/** M5: WebAuthn quick unlock window (the toolbar popup closes when the OS dialog opens). */
+const QUICK_URL = chrome.runtime.getURL('quick-unlock.html');
 const OFFSCREEN_URL = chrome.runtime.getURL('offscreen.html');
 
 const engine: EngineApi = {
@@ -98,11 +104,17 @@ async function currentState(): Promise<UiState> {
   ]);
   applyLanguage(settings.language);
   const status = statusOf(settings, auth !== null, engineStatus);
-  const vaults =
-    status === 'locked' || status === 'ready'
-      ? await toEngine<VaultSummary[]>({ op: 'vaults', refresh: false }).catch(() => [])
-      : [];
-  return { status, settings, user: auth?.userName ?? null, vaults, engine: engineStatus };
+  const signedIn = status === 'locked' || status === 'ready';
+  const vaults = signedIn
+    ? await toEngine<VaultSummary[]>({ op: 'vaults', refresh: false }).catch(() => [])
+    : [];
+  const quick: QuickState = { pin: null, passkeyVaults: [] };
+  if (signedIn) {
+    quick.pin = await pinState(vaults);
+    const passkeys = await toEngine<QuickPasskey[]>({ op: 'quick_list' }).catch(() => []);
+    quick.passkeyVaults = [...new Set(passkeys.map((passkey) => passkey.vaultId))];
+  }
+  return { status, settings, user: auth?.userName ?? null, vaults, engine: engineStatus, quick };
 }
 
 async function refreshBadge(engineStatus?: EngineStatus | null): Promise<void> {
@@ -134,7 +146,42 @@ async function lockEngine(reason: 'idle' | 'screen' | 'manual'): Promise<void> {
  */
 async function forgetVault(): Promise<void> {
   await chrome.alarms.clear(AUTOLOCK_ALARM);
+  await clearPin().catch(() => undefined);
   await toEngine({ op: 'forget' }).catch(() => undefined);
+}
+
+/** After any successful unlock: matching settings, last vault, timer, badge. */
+async function afterUnlock(vaultId: string, status: EngineStatus): Promise<EngineStatus> {
+  const settings = await loadSettings();
+  if (settings.vaultId !== vaultId) await saveSettings({ ...settings, vaultId });
+  await touch();
+  await refreshBadge(status);
+  return status;
+}
+
+async function unlockWithPin(vaultId: string, pin: string): Promise<EngineStatus> {
+  const stored = await loadPin();
+  if (!stored || stored.bundle.vault_id !== vaultId) throw new ExtensionError('pin_unavailable');
+  await configureEngine(await loadSettings());
+  try {
+    const status = await toEngine<EngineStatus>({
+      op: 'pin_unlock',
+      vaultId,
+      pin,
+      bundle: stored.bundle,
+    });
+    await savePin({ ...stored, attempts: 0 });
+    return await afterUnlock(vaultId, status);
+  } catch (error) {
+    const code = errorCode(error);
+    if (code === 'pin_wrong') {
+      throw new ExtensionError((await failedPinAttempt(stored)) ? 'pin_locked_out' : 'pin_wrong');
+    }
+    if (code === 'quick_stale' || code === 'pin_unavailable' || code === 'not_found') {
+      await clearPin();
+    }
+    throw error;
+  }
 }
 
 chrome.alarms.onAlarm.addListener((alarm) => {
@@ -210,8 +257,7 @@ async function handleUi(request: UiRequest): Promise<unknown> {
       return toEngine<VaultSummary[]>({ op: 'vaults', refresh: true });
     case 'vault.unlock': {
       await requireSignedIn();
-      const settings = await loadSettings();
-      await configureEngine(settings);
+      await configureEngine(await loadSettings());
       const status = await toEngine<EngineStatus>({
         op: 'unlock',
         vaultId: request.vaultId,
@@ -220,12 +266,49 @@ async function handleUi(request: UiRequest): Promise<unknown> {
           ? {}
           : { keyFile: request.keyFile, rememberKeyFile: request.rememberKeyFile === true }),
       });
-      if (settings.vaultId !== request.vaultId)
-        await saveSettings({ ...settings, vaultId: request.vaultId });
-      await touch();
-      await refreshBadge(status);
-      return status;
+      return afterUnlock(request.vaultId, status);
     }
+    case 'quick.list':
+      return toEngine<QuickPasskey[]>({ op: 'quick_list' });
+    case 'quick.register':
+      await requireSignedIn();
+      return toEngine<QuickPasskey[]>({
+        op: 'quick_register',
+        vaultId: request.vaultId,
+        credentialId: request.credentialId,
+        prfSalt: request.prfSalt,
+        prfOutput: request.prfOutput,
+        label: request.label,
+      });
+    case 'quick.unlock': {
+      await requireSignedIn();
+      await configureEngine(await loadSettings());
+      const status = await toEngine<EngineStatus>({
+        op: 'quick_unlock',
+        vaultId: request.vaultId,
+        credentialId: request.credentialId,
+        prfOutput: request.prfOutput,
+      });
+      return afterUnlock(request.vaultId, status);
+    }
+    case 'quick.remove':
+      return toEngine<QuickPasskey[]>({
+        op: 'quick_remove',
+        vaultId: request.vaultId,
+        credentialId: request.credentialId,
+      });
+    case 'pin.set': {
+      await requireSignedIn();
+      const bundle = await toEngine<SealedBundle>({ op: 'pin_seal', pin: request.pin });
+      await savePin({ bundle, attempts: 0 });
+      return pinState();
+    }
+    case 'pin.unlock':
+      await requireSignedIn();
+      return unlockWithPin(request.vaultId, request.pin);
+    case 'pin.clear':
+      await clearPin();
+      return pinState();
     case 'vault.key_files':
       return toEngine<string[]>({ op: 'key_files' });
     case 'vault.key_file_set':
@@ -381,6 +464,9 @@ async function handleEngineEvent(event: EngineEvent): Promise<unknown> {
       await clearAuth();
       await refreshBadge();
       return { ok: true };
+    case 'engine.pin_void':
+      await clearPin(event.vaultId);
+      return { ok: true };
     case 'engine.changed': {
       if (!event.status.unlocked) await chrome.alarms.clear(AUTOLOCK_ALARM);
       await refreshBadge(event.status);
@@ -406,7 +492,12 @@ function senderPage(
 ): 'ui' | 'engine' | 'menu' | 'banner' | 'auth' | 'content' | null {
   if (sender.id !== chrome.runtime.id || !sender.url) return null;
   if (sender.url === OFFSCREEN_URL) return 'engine';
-  if (sender.url.startsWith(POPUP_URL) || sender.url.startsWith(OPTIONS_URL)) return 'ui';
+  if (
+    sender.url.startsWith(POPUP_URL) ||
+    sender.url.startsWith(OPTIONS_URL) ||
+    sender.url.startsWith(QUICK_URL)
+  )
+    return 'ui';
   const page = extensionPageOf(sender);
   if (page) return page;
   return frameOf(sender) ? 'content' : null;

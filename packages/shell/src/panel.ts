@@ -6,6 +6,12 @@
  * the frame and the HTTP API, relays allowlisted WebSocket calls and events,
  * and forwards theme and language. Over plain HTTP it refuses to start the
  * frame (D7).
+ *
+ * M5: it remembers the highest vault revision this browser saw (rollback
+ * warning) and runs WebAuthn for panel quick unlock, which the sandboxed
+ * frame cannot (no origin). The PRF output then passes through this shell:
+ * the documented, opt-in exception to "the shell never sees key material"
+ * (PLAN.md §4.10, SECURITY.md).
  */
 import {
   isHttpUrlString,
@@ -24,9 +30,11 @@ import {
   type VaultMeta,
 } from '@haskp/core/frame-protocol';
 import { Translator, type Catalog } from '@haskp/core/i18n';
+import { evaluatePrf, registerPrfPasskey, WebAuthnError } from '@haskp/core/quickunlock/webauthn';
 import en from '../../../locales/en.json';
 import ko from '../../../locales/ko.json';
 import { deleteStash, loadStashes, saveStash } from './pending-store';
+import { acceptRevision, forgetSeen, highestSeen, noteSeen } from './seen-store';
 
 interface HassConnection {
   subscribeMessage<T>(
@@ -49,6 +57,8 @@ interface PanelInfo {
 }
 
 const API = '/api/ha_secure_keypass';
+/** Relying party name shown by the passkey dialog (same as the extension). */
+const RP_NAME = 'HA Secure KeyPass';
 const DEFAULT_FRAME_URL = '/ha_secure_keypass/frame.html';
 const READY_TIMEOUT_MS = 15_000;
 
@@ -72,6 +82,10 @@ async function errorCode(response: Response): Promise<{ code: string; current_re
   } catch {
     return { code: `http_${response.status}` };
   }
+}
+
+function webauthnCode(error: unknown): string {
+  return error instanceof WebAuthnError ? error.code : 'failed';
 }
 
 /** Keeps only the fields of a known event; anything else is dropped. */
@@ -283,6 +297,7 @@ export class SecureKeyPassPanel extends HTMLElement {
       this.#unsubscribe = await hass.connection.subscribeMessage<unknown>(
         (raw) => {
           const data = cleanEvent(raw);
+          if (data?.event === 'vault_deleted') forgetSeen(data.vault_id);
           if (data) this.#post({ type: 'event', data });
         },
         { type: 'ha_secure_keypass/subscribe' },
@@ -328,6 +343,13 @@ export class SecureKeyPassPanel extends HTMLElement {
         return;
       case 'stash_clear':
         return deleteStash(message.vault_id);
+      case 'webauthn_create':
+        return this.#webauthnCreate(message);
+      case 'webauthn_get':
+        return this.#webauthnGet(message);
+      case 'accept_revision':
+        acceptRevision(message.vault_id, message.revision);
+        return;
       case 'pong':
         return;
     }
@@ -346,6 +368,14 @@ export class SecureKeyPassPanel extends HTMLElement {
       }
       const revision = Number(response.headers.get('X-HASKP-Revision'));
       const body = await response.arrayBuffer();
+      // An older copy than this browser saw before: say so, and keep the
+      // higher number until the user accepts the older copy (M5).
+      const seen = highestSeen(vault_id);
+      if (seen > revision) {
+        this.#post({ type: 'blob', req, ok: true, revision, data: body, seen }, [body]);
+        return;
+      }
+      noteSeen(vault_id, revision);
       this.#post({ type: 'blob', req, ok: true, revision, data: body }, [body]);
     } catch {
       this.#post({ type: 'blob', req, ok: false, status: 0, code: 'offline' });
@@ -396,6 +426,7 @@ export class SecureKeyPassPanel extends HTMLElement {
     if (response.ok) {
       const meta = toVaultMeta(await response.json());
       await deleteStash(vault_id);
+      if (meta) noteSeen(vault_id, meta.revision);
       if (meta) this.#post({ type: 'upload_result', req, ok: true, vault: meta });
       else this.#post({ type: 'upload_result', req, ok: false, status: 500, code: 'bad_response' });
       return;
@@ -441,10 +472,60 @@ export class SecureKeyPassPanel extends HTMLElement {
         return;
       }
       const meta = toVaultMeta(await response.json());
+      if (meta) noteSeen(meta.vault_id, meta.revision);
       if (meta) this.#post({ type: 'upload_result', req, ok: true, vault: meta });
       else this.#post({ type: 'upload_result', req, ok: false, status: 500, code: 'bad_response' });
     } catch {
       this.#post({ type: 'upload_result', req, ok: false, status: 0, code: 'offline' });
+    }
+  }
+
+  // ------------------------------------------------------ quick unlock (M5)
+
+  /**
+   * Registers a passkey with the PRF extension in the Home Assistant origin
+   * and hands its PRF output to the frame, which seals the vault key with it.
+   * Nothing is kept here.
+   */
+  async #webauthnCreate(
+    message: Extract<FrameToShell, { type: 'webauthn_create' }>,
+  ): Promise<void> {
+    const { req, name, label } = message;
+    try {
+      const result = await registerPrfPasskey({ rpName: RP_NAME, name, displayName: label });
+      this.#post({
+        type: 'webauthn_result',
+        req,
+        ok: true,
+        credential_id: result.credentialId,
+        prf_salt: result.prfSalt,
+        prf_output: result.prfOutput,
+      });
+    } catch (error) {
+      this.#post({ type: 'webauthn_result', req, ok: false, code: webauthnCode(error) });
+    }
+  }
+
+  /** Asks one of the vault's registered passkeys for its PRF output. */
+  async #webauthnGet(message: Extract<FrameToShell, { type: 'webauthn_get' }>): Promise<void> {
+    const { req, passkeys } = message;
+    try {
+      const result = await evaluatePrf(
+        passkeys.map((passkey) => ({
+          credentialId: passkey.credential_id,
+          prfSalt: passkey.prf_salt,
+        })),
+      );
+      this.#post({
+        type: 'webauthn_result',
+        req,
+        ok: true,
+        credential_id: result.credentialId,
+        prf_salt: result.prfSalt,
+        prf_output: result.prfOutput,
+      });
+    } catch (error) {
+      this.#post({ type: 'webauthn_result', req, ok: false, code: webauthnCode(error) });
     }
   }
 

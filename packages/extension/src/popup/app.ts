@@ -21,6 +21,7 @@ import {
   mdiEyeOffOutline,
   mdiEyeOutline,
   mdiFileKeyOutline,
+  mdiFingerprint,
   mdiFormTextboxPassword,
   mdiKeyOutline,
   mdiLockOutline,
@@ -108,6 +109,7 @@ export class PopupApp extends LitElement {
     keyFiles: { state: true },
     keyFile: { state: true },
     rememberKeyFile: { state: true },
+    usePassword: { state: true },
     totp: { state: true },
     groups: { state: true },
     groupId: { state: true },
@@ -134,6 +136,8 @@ export class PopupApp extends LitElement {
   /** Key file chosen for the next unlock (base64). */
   declare keyFile: { name: string; data: string } | null;
   declare rememberKeyFile: boolean;
+  /** Show the master password even though a session PIN exists (M5). */
+  declare usePassword: boolean;
   /** Current code of the login shown in the details (M4). */
   declare totp: TotpCode | null;
   /** Groups for a new login (M4), null until loaded or when locked. */
@@ -173,6 +177,7 @@ export class PopupApp extends LitElement {
     this.selectedVault = null;
     this.keyFiles = [];
     this.keyFile = null;
+    this.usePassword = false;
     this.rememberKeyFile = true;
     this.totp = null;
     this.groups = null;
@@ -305,10 +310,12 @@ export class PopupApp extends LitElement {
 
   override updated(): void {
     // Dynamically inserted inputs ignore `autofocus`; focus the master password once.
-    const master = this.renderRoot.querySelector<HTMLInputElement>('#master');
-    if (master && !master.dataset.focused) {
-      master.dataset.focused = '1';
-      master.focus();
+    const first =
+      this.renderRoot.querySelector<HTMLInputElement>('#pin') ??
+      this.renderRoot.querySelector<HTMLInputElement>('#master');
+    if (first && !first.dataset.focused) {
+      first.dataset.focused = '1';
+      first.focus();
     }
   }
 
@@ -454,6 +461,32 @@ export class PopupApp extends LitElement {
     ) {
       this.error = 'ext.popup.wrong_password_key_file';
     }
+  }
+
+  /** Session PIN (M5): five tries, then the master password again. */
+  async #pinUnlock(): Promise<void> {
+    const input = this.renderRoot.querySelector<HTMLInputElement>('#pin');
+    const pin = input?.value ?? '';
+    const vaultId = this.selectedVault;
+    if (!vaultId || !pin) return;
+    await this.#run(() => askBackground<EngineStatus>({ kind: 'pin.unlock', vaultId, pin }));
+    if (input) input.value = '';
+    const error = this.error;
+    await this.#refresh();
+    this.error = error;
+  }
+
+  /**
+   * Passkey quick unlock (M5) runs in its own small window: the toolbar
+   * popup closes as soon as Windows Hello or a security key dialog opens.
+   */
+  async #passkeyUnlock(): Promise<void> {
+    const vaultId = this.selectedVault;
+    if (!vaultId) return;
+    const url = chrome.runtime.getURL(`quick-unlock.html?vault=${vaultId}`);
+    await this.#run(() =>
+      chrome.windows.create({ url, type: 'popup', width: 420, height: 440, focused: true }),
+    );
   }
 
   async #lock(): Promise<void> {
@@ -928,27 +961,92 @@ export class PopupApp extends LitElement {
             </label>`
           : html`<p class="muted ellipsis">${this.vaults[0]?.label}</p>`
       }
-      <label
-        >${t('unlock.password_label')}
-        <input
-          id="master"
-          type="password"
-          autocomplete="current-password"
-          @keydown=${onEnter(() => void this.#unlock())}
-        />
-      </label>
-      ${this.#keyFileField()}
-      <div>
-        <button
-          class="primary"
-          id="unlock"
-          ?disabled=${this.busy}
-          @click=${() => void this.#unlock()}
-        >
-          ${this.busy ? t('unlock.unlocking') : t('unlock.submit')}
-        </button>
-      </div>
+      ${this.#quickUnlock(state)}
+      ${
+        this.#pinFor(state)
+          ? nothing
+          : html`<label
+                >${t('unlock.password_label')}
+                <input
+                  id="master"
+                  type="password"
+                  autocomplete="current-password"
+                  @keydown=${onEnter(() => void this.#unlock())}
+                />
+              </label>
+              ${this.#keyFileField()}
+              <div>
+                <button
+                  class="primary"
+                  id="unlock"
+                  ?disabled=${this.busy}
+                  @click=${() => void this.#unlock()}
+                >
+                  ${this.busy ? t('unlock.unlocking') : t('unlock.submit')}
+                </button>
+              </div>`
+      }
     </section>`;
+  }
+
+  /** The session PIN of the selected vault, unless the user asked for the password. */
+  #pinFor(state: UiState): { attemptsLeft: number } | null {
+    const pin = state.quick?.pin;
+    if (!pin || this.usePassword || pin.vaultId !== this.selectedVault) return null;
+    return pin;
+  }
+
+  /** PIN field and passkey button when this browser has them for the vault (M5). */
+  #quickUnlock(state: UiState): TemplateResult | typeof nothing {
+    const pin = this.#pinFor(state);
+    const passkey =
+      this.selectedVault !== null &&
+      (state.quick?.passkeyVaults ?? []).includes(this.selectedVault);
+    if (!pin && !passkey) return nothing;
+    return html`${
+      pin
+        ? html`<label
+              >${t('ext.quick.pin_label')}
+              <input
+                id="pin"
+                type="password"
+                inputmode="numeric"
+                autocomplete="off"
+                @keydown=${onEnter(() => void this.#pinUnlock())}
+              />
+            </label>
+            <p class="muted small" id="pin-attempts">
+              ${t('ext.quick.pin_attempts', { count: pin.attemptsLeft })}
+            </p>
+            <div class="actions">
+              <button
+                class="primary"
+                id="pin-unlock"
+                ?disabled=${this.busy}
+                @click=${() => void this.#pinUnlock()}
+              >
+                ${this.busy ? t('unlock.unlocking') : t('ext.quick.pin_submit')}
+              </button>
+              <button id="use-password" @click=${() => (this.usePassword = true)}>
+                ${t('ext.quick.use_password')}
+              </button>
+            </div>`
+        : nothing
+    }
+    ${
+      passkey
+        ? html`<div>
+            <button
+              class="outlined"
+              id="passkey-unlock"
+              ?disabled=${this.busy}
+              @click=${() => void this.#passkeyUnlock()}
+            >
+              ${icon(mdiFingerprint)} ${t('ext.quick.passkey_submit')}
+            </button>
+          </div>`
+        : nothing
+    }`;
   }
 
   /**

@@ -13,7 +13,12 @@
  * - shell → frame carries server data and events. No shell message can make
  *   the frame reveal, copy or export a secret; those start from user input in
  *   the frame.
+ * - Panel quick unlock (M5, PLAN.md §4.10) is the documented exception the
+ *   user opts into: WebAuthn runs in the shell (the sandboxed frame has no
+ *   origin to run it), so the PRF output reaches the frame through the shell.
  */
+import { isBase64Of32, isCredentialId } from './quickunlock/webauthn';
+
 export const PROTOCOL_VERSION = 1;
 
 const VAULT_ID = /^[0-9a-f]{32}$/;
@@ -22,6 +27,10 @@ const MAX_LABEL = 100;
 const MAX_DEVICE_NAME = 64;
 const MAX_URL = 2048;
 const MAX_LANGUAGE = 35;
+const MAX_PASSKEY_LABEL = 64;
+const MAX_PASSKEYS = 10;
+/** A sealed quick-unlock bundle as the server stores it (opaque base64). */
+const QUICK_BUNDLE = /^[A-Za-z0-9+/]{4,2048}={0,2}$/;
 
 // ------------------------------------------------------------------- shared
 
@@ -48,6 +57,20 @@ export interface VaultMeta {
   icon: string | null;
   /** Bumped by the server whenever an upload carries a new master key. */
   credentials_epoch: number;
+}
+
+/** A passkey registered for panel quick unlock (`quick_unlock/list`, M5). */
+export interface QuickUnlockInfo {
+  vault_id: string;
+  credential_id: string;
+  label: string;
+  /** Public PRF input for this passkey (base64, 32 bytes). */
+  prf_salt: string;
+  /** `credentials_epoch` the bundle was sealed under. */
+  epoch: number;
+  /** The sealed key parts: base64 of the bundle JSON, opaque to the server. */
+  bundle: string;
+  created_at: string;
 }
 
 /** One file of the server's backup ring (`vaults/backups`). */
@@ -238,6 +261,9 @@ export const FRAME_WS_COMMANDS = [
   'devices/list',
   'devices/rename',
   'devices/revoke',
+  'quick_unlock/list',
+  'quick_unlock/put',
+  'quick_unlock/delete',
 ] as const;
 export type FrameWsCommand = (typeof FRAME_WS_COMMANDS)[number];
 
@@ -258,6 +284,16 @@ export type FrameToShell =
   | { type: 'ws_call'; req: number; command: FrameWsCommand; payload: Record<string, unknown> }
   | { type: 'open_url'; url: string }
   | { type: 'stash_clear'; vault_id: string }
+  /** Panel quick unlock: register a passkey with the PRF extension (M5). */
+  | { type: 'webauthn_create'; req: number; name: string; label: string }
+  /** Panel quick unlock: ask a registered passkey for its PRF output (M5). */
+  | {
+      type: 'webauthn_get';
+      req: number;
+      passkeys: { credential_id: string; prf_salt: string }[];
+    }
+  /** The user accepted an older server copy: this browser forgets the newer revision (M5). */
+  | { type: 'accept_revision'; vault_id: string; revision: number }
   | { type: 'pong' };
 
 export type FrameToShellType = FrameToShell['type'];
@@ -269,6 +305,9 @@ export const FRAME_TO_SHELL: readonly FrameToShellType[] = [
   'ws_call',
   'open_url',
   'stash_clear',
+  'webauthn_create',
+  'webauthn_get',
+  'accept_revision',
   'pong',
 ];
 
@@ -281,7 +320,15 @@ export type ServerEvent =
   | { event: 'prefs_updated'; prefs: Prefs };
 
 export type ShellToFrame =
-  | { type: 'blob'; req: number; ok: true; revision: number; data: ArrayBuffer }
+  | {
+      type: 'blob';
+      req: number;
+      ok: true;
+      revision: number;
+      data: ArrayBuffer;
+      /** This browser saw a newer revision before (the server rolled back, M5). */
+      seen?: number;
+    }
   | { type: 'blob'; req: number; ok: false; status: number; code: string }
   | { type: 'upload_result'; req: number; ok: true; vault: VaultMeta }
   | {
@@ -298,6 +345,16 @@ export type ShellToFrame =
   | { type: 'event'; data: ServerEvent }
   | { type: 'theme_changed'; theme: ThemeInfo }
   | { type: 'language_changed'; language: string }
+  | {
+      type: 'webauthn_result';
+      req: number;
+      ok: true;
+      credential_id: string;
+      prf_salt: string;
+      /** PRF output (base64, 32 bytes): the quick-unlock key material. */
+      prf_output: string;
+    }
+  | { type: 'webauthn_result'; req: number; ok: false; code: string }
   | { type: 'ping' };
 
 export type ShellToFrameType = ShellToFrame['type'];
@@ -308,6 +365,7 @@ export const SHELL_TO_FRAME: readonly ShellToFrameType[] = [
   'event',
   'theme_changed',
   'language_changed',
+  'webauthn_result',
   'ping',
 ];
 
@@ -336,6 +394,11 @@ const isOptionalIcon = (value: unknown): boolean =>
   value === null ||
   value === '' ||
   (typeof value === 'string' && /^mdi:[a-z0-9-]{1,64}$/.test(value));
+const isPasskeyLabel = (value: unknown): boolean =>
+  typeof value === 'string' && value.trim().length > 0 && value.length <= MAX_PASSKEY_LABEL;
+const isEpoch = (value: unknown): boolean => isInt(value) && (value as number) <= 0xffffffff;
+const isQuickBundle = (value: unknown): boolean =>
+  typeof value === 'string' && QUICK_BUNDLE.test(value);
 const isLanguage = (value: unknown): boolean =>
   typeof value === 'string' && /^(auto|[a-z]{2,3}(-[a-z0-9]{2,8})*)$/i.test(value);
 
@@ -458,7 +521,21 @@ const WS_PAYLOADS: Record<FrameWsCommand, (payload: unknown) => boolean> = {
   'devices/list': (p) => matches(p, {}),
   'devices/rename': (p) => matches(p, { device_id: isDeviceId, name: isDeviceName }),
   'devices/revoke': (p) => matches(p, { device_id: isDeviceId }),
+  'quick_unlock/list': (p) => matches(p, {}, { vault_id: isVaultId }),
+  'quick_unlock/put': (p) =>
+    matches(p, {
+      vault_id: isVaultId,
+      credential_id: isCredentialId,
+      label: isPasskeyLabel,
+      prf_salt: isBase64Of32,
+      epoch: isEpoch,
+      bundle: isQuickBundle,
+    }),
+  'quick_unlock/delete': (p) => matches(p, { vault_id: isVaultId, credential_id: isCredentialId }),
 };
+
+const isPasskeyRef = (value: unknown): boolean =>
+  matches(value, { credential_id: isCredentialId, prf_salt: isBase64Of32 });
 
 const FRAME_SHAPES: Record<FrameToShellType, (message: unknown) => boolean> = {
   request_blob: (m) => matches(m, { type: isString(20), req: isInt, vault_id: isVaultId }),
@@ -489,15 +566,29 @@ const FRAME_SHAPES: Record<FrameToShellType, (message: unknown) => boolean> = {
     WS_PAYLOADS[(m as { command: FrameWsCommand }).command]((m as { payload: unknown }).payload),
   open_url: (m) => matches(m, { type: isString(20), url: isHttpUrlString }),
   stash_clear: (m) => matches(m, { type: isString(20), vault_id: isVaultId }),
+  webauthn_create: (m) =>
+    matches(m, { type: isString(20), req: isInt, name: isLabel, label: isPasskeyLabel }),
+  webauthn_get: (m) =>
+    matches(m, {
+      type: isString(20),
+      req: isInt,
+      passkeys: (list) =>
+        Array.isArray(list) &&
+        list.length > 0 &&
+        list.length <= MAX_PASSKEYS &&
+        list.every(isPasskeyRef),
+    }),
+  accept_revision: (m) =>
+    matches(m, { type: isString(20), vault_id: isVaultId, revision: isPositiveInt }),
   pong: (m) => matches(m, { type: isString(20) }),
 };
 
 /** Shell side: returns the message if it is an allowed, well-formed frame message. */
 export function parseFrameMessage(data: unknown): FrameToShell | null {
   if (!isObject(data) || typeof data.type !== 'string') return null;
-  const check = FRAME_SHAPES[data.type as FrameToShellType] as
-    ((message: unknown) => boolean) | undefined;
-  return check?.(data) ? (data as FrameToShell) : null;
+  // Own keys only: `constructor`, `toString` and friends are not message types.
+  if (!Object.hasOwn(FRAME_SHAPES, data.type)) return null;
+  return FRAME_SHAPES[data.type as FrameToShellType](data) ? (data as FrameToShell) : null;
 }
 
 const KDBX_SHAPE: Shape = {
@@ -555,6 +646,33 @@ export function toBackupInfo(value: unknown): BackupInfo | null {
     return null;
   }
   return { revision: revision as number, size: size as number, created_at };
+}
+
+/** Keeps well-formed quick-unlock records from `quick_unlock/list`. */
+export function toQuickUnlockInfo(value: unknown): QuickUnlockInfo | null {
+  if (!isObject(value)) return null;
+  const { vault_id, credential_id, label, prf_salt, epoch, bundle, created_at } = value;
+  if (
+    !isVaultId(vault_id) ||
+    !isCredentialId(credential_id) ||
+    !isPasskeyLabel(label) ||
+    !isBase64Of32(prf_salt) ||
+    !isEpoch(epoch) ||
+    !isQuickBundle(bundle) ||
+    typeof created_at !== 'string' ||
+    created_at.length > 40
+  ) {
+    return null;
+  }
+  return {
+    vault_id: vault_id as string,
+    credential_id,
+    label: label as string,
+    prf_salt,
+    epoch: epoch as number,
+    bundle: bundle as string,
+    created_at,
+  };
 }
 
 /** A connected browser as listed by `devices/list` (no tokens). */
@@ -639,13 +757,17 @@ function isServerEvent(value: unknown): value is ServerEvent {
 const SHELL_SHAPES: Record<ShellToFrameType, (message: Record<string, unknown>) => boolean> = {
   blob: (m) =>
     m.ok === true
-      ? matches(m, {
-          type: isString(20),
-          req: isInt,
-          ok: isBool,
-          revision: isPositiveInt,
-          data: isBuffer,
-        })
+      ? matches(
+          m,
+          {
+            type: isString(20),
+            req: isInt,
+            ok: isBool,
+            revision: isPositiveInt,
+            data: isBuffer,
+          },
+          { seen: isPositiveInt },
+        )
       : matches(m, {
           type: isString(20),
           req: isInt,
@@ -668,15 +790,27 @@ const SHELL_SHAPES: Record<ShellToFrameType, (message: Record<string, unknown>) 
   event: (m) => matches(m, { type: isString(20), data: isServerEvent }),
   theme_changed: (m) => matches(m, { type: isString(20), theme: isThemeInfo }),
   language_changed: (m) => matches(m, { type: isString(20), language: isString(MAX_LANGUAGE) }),
+  webauthn_result: (m) =>
+    m.ok === true
+      ? matches(m, {
+          type: isString(20),
+          req: isInt,
+          ok: isBool,
+          credential_id: isCredentialId,
+          prf_salt: isBase64Of32,
+          prf_output: isBase64Of32,
+        })
+      : matches(m, { type: isString(20), req: isInt, ok: isBool, code: isString(40) }),
   ping: (m) => matches(m, { type: isString(20) }),
 };
 
 /** Frame side: returns the message if it is an allowed, well-formed shell message. */
 export function parseShellMessage(data: unknown): ShellToFrame | null {
   if (!isObject(data) || typeof data.type !== 'string') return null;
-  const check = SHELL_SHAPES[data.type as ShellToFrameType] as
-    ((message: Record<string, unknown>) => boolean) | undefined;
-  return check?.(data) ? (data as unknown as ShellToFrame) : null;
+  if (!Object.hasOwn(SHELL_SHAPES, data.type)) return null;
+  return SHELL_SHAPES[data.type as ShellToFrameType](data)
+    ? (data as unknown as ShellToFrame)
+    : null;
 }
 
 export function isReadyMessage(data: unknown): data is ReadyMessage {

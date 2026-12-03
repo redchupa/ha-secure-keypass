@@ -70,6 +70,11 @@ class SubscriptionHub:
             for listener in list(self._listeners.get(user_id, ())):
                 listener(event, data)
 
+    @callback
+    def publish_all(self, event: str, data: dict[str, Any]) -> None:
+        """Send ``event`` to every subscription of every user (``lock_all``)."""
+        self.publish(set(self._listeners), event, data)
+
     def subscriber_count(self) -> int:
         """Number of live subscriptions (for tests and diagnostics)."""
         return sum(len(listeners) for listeners in self._listeners.values())

@@ -12,6 +12,11 @@ export class PortTransport implements VaultTransport {
   readonly #lastSyncedAt: () => number;
   /** Set after a master key change until an upload carrying it succeeds. */
   credentialsChanged = false;
+  /**
+   * After a download: the newer revision this browser saw before, when the
+   * server's copy is older (M5 rollback warning); undefined otherwise.
+   */
+  olderThanSeen: number | undefined;
 
   constructor(link: ShellLink, vaultId: string, lastSyncedAt: () => number) {
     this.#link = link;
@@ -28,8 +33,10 @@ export class PortTransport implements VaultTransport {
     return meta.revision;
   }
 
-  download(): Promise<{ revision: number; data: ArrayBuffer }> {
-    return this.#link.requestBlob(this.#vaultId);
+  async download(): Promise<{ revision: number; data: ArrayBuffer }> {
+    const { revision, data, seen } = await this.#link.requestBlob(this.#vaultId);
+    this.olderThanSeen = seen !== undefined && seen > revision ? seen : undefined;
+    return { revision, data };
   }
 
   async upload(data: ArrayBuffer, ifMatchRevision: number): Promise<UploadResult> {

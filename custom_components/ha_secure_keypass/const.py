@@ -38,6 +38,18 @@ DEVICE_NAME_MAX_LENGTH: Final = 64
 CLIENT_VERSION_RE: Final = re.compile(r"^[0-9A-Za-z.+-]{1,32}$")
 MAX_DEVICES_PER_USER: Final = 50
 
+# Panel quick unlock (PLAN.md §4.10, M5): opaque bundles sealed in the
+# browser with a passkey's PRF output. The credential id and the PRF salt are
+# public WebAuthn values; the server never sees the PRF output.
+MAX_QUICK_UNLOCK_PER_VAULT: Final = 10
+QUICK_UNLOCK_LABEL_MAX_LENGTH: Final = 64
+CREDENTIAL_ID_RE: Final = re.compile(r"^[A-Za-z0-9_-]{16,1400}$")
+PRF_SALT_RE: Final = re.compile(r"^[A-Za-z0-9+/]{43}=$")
+QUICK_UNLOCK_BUNDLE_RE: Final = re.compile(r"^[A-Za-z0-9+/]{4,2048}={0,2}$")
+
+# Services.
+SERVICE_LOCK_ALL: Final = "lock_all"
+
 # Options flow.
 CONF_MAX_VAULT_MB: Final = "max_vault_mb"
 CONF_BACKUP_KEEP_RECENT: Final = "backup_keep_recent"
@@ -105,3 +117,5 @@ ERR_QUOTA_EXCEEDED: Final = "quota_exceeded"
 ERR_RATE_LIMITED: Final = "rate_limited"
 ERR_NOT_LOADED: Final = "not_loaded"
 ERR_UNSUPPORTED_API_VERSION: Final = "unsupported_api_version"
+# Quick unlock: the bundle was sealed under an older master key.
+ERR_STALE_EPOCH: Final = "stale_epoch"

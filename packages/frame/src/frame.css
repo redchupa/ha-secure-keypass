@@ -55,3 +55,66 @@ body {
   top: 0;
   opacity: 0;
 }
+
+/* Emergency kit (M5): printed on its own, never shown on screen. */
+.print-kit {
+  display: none;
+}
+
+@media print {
+  html.printing-kit,
+  html.printing-kit body {
+    background: #ffffff;
+    color: #000000;
+  }
+  html.printing-kit #app {
+    display: none !important;
+  }
+  html.printing-kit .print-kit {
+    display: block;
+    font-size: 12pt;
+    line-height: 1.45;
+  }
+  .print-kit h1 {
+    font-size: 18pt;
+    margin: 0 0 6pt;
+  }
+  .print-kit h2 {
+    font-size: 13pt;
+    margin: 16pt 0 4pt;
+  }
+  .print-kit table {
+    border-collapse: collapse;
+    width: 100%;
+    margin: 12pt 0;
+  }
+  .print-kit th,
+  .print-kit td {
+    text-align: start;
+    vertical-align: top;
+    padding: 4pt 6pt;
+    border-bottom: 1px solid #999999;
+  }
+  .print-kit th {
+    width: 34%;
+  }
+  .print-kit td {
+    word-break: break-all;
+    font-family: ui-monospace, Consolas, monospace;
+  }
+  .print-kit .blank span {
+    display: block;
+    font-weight: 600;
+    margin: 14pt 0 22pt;
+  }
+  .print-kit .blank hr {
+    border: 0;
+    border-bottom: 1px solid #000000;
+    margin: 0;
+  }
+  .print-kit footer {
+    margin-top: 20pt;
+    font-size: 9pt;
+    color: #444444;
+  }
+}

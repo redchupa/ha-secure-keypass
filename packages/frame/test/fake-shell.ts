@@ -2,6 +2,10 @@
  * In-memory stand-in for the panel shell and the Home Assistant API, wired to
  * the frame code through a real MessageChannel. Records every message the
  * frame sends so tests can check invariant I2.
+ *
+ * M5: quick unlock records on the "server", a simulated passkey
+ * authenticator (PRF = HMAC-SHA256 per credential), and the shell's memory of
+ * the highest revision seen (rollback warnings).
  */
 import {
   DEFAULT_PREFS,
@@ -10,6 +14,7 @@ import {
   type InitMessage,
   type PendingStash,
   type Prefs,
+  type QuickUnlockInfo,
   type ServerEvent,
   type ShellToFrame,
   type VaultMeta,
@@ -19,6 +24,22 @@ interface StoredVault {
   meta: VaultMeta;
   data: ArrayBuffer;
 }
+
+function toBase64(bytes: Uint8Array): string {
+  let binary = '';
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary);
+}
+
+function fromBase64(text: string): Uint8Array<ArrayBuffer> {
+  const binary = atob(text);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+const toBase64Url = (bytes: Uint8Array) =>
+  toBase64(bytes).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
 
 export class FakeShell {
   readonly framePort: MessagePort;
@@ -41,6 +62,22 @@ export class FakeShell {
     string,
     { revision: number; data: ArrayBuffer; created_at: string }[]
   >();
+  /** Quick unlock records on the server (M5). */
+  quick: QuickUnlockInfo[] = [];
+  /**
+   * The server filters records by epoch and drops them on a new master key.
+   * Tests turn this off to check that the frame does not rely on it.
+   */
+  quickServerChecks = true;
+  /** The shell's highest revision seen per vault (localStorage in the real shell). */
+  readonly seen = new Map<string, number>();
+  readonly accepted: { vault_id: string; revision: number }[] = [];
+  /** Simulated authenticator: credential id → PRF key. */
+  readonly authenticator = new Map<string, CryptoKey>();
+  /** Every PRF output handed to the frame, to check none comes back out. */
+  readonly prfOutputs: string[] = [];
+  /** WebAuthn error code to answer with instead of a result. */
+  webauthnError: string | null = null;
   #nextId = 1;
 
   constructor() {
@@ -144,13 +181,17 @@ export class FakeShell {
           this.post({ type: 'blob', req: message.req, ok: false, status: 404, code: 'not_found' });
         } else {
           const copy = stored.data.slice(0);
+          const revision = stored.meta.revision;
+          const highest = this.seen.get(message.vault_id) ?? 0;
+          if (highest <= revision) this.seen.set(message.vault_id, revision);
           this.post(
             {
               type: 'blob',
               req: message.req,
               ok: true,
-              revision: stored.meta.revision,
+              revision,
               data: copy,
+              ...(highest > revision ? { seen: highest } : {}),
             },
             [copy],
           );
@@ -210,6 +251,10 @@ export class FakeShell {
           size: message.data.byteLength,
           credentials_epoch: stored.meta.credentials_epoch + (message.credentials_changed ? 1 : 0),
         };
+        if (message.credentials_changed && this.quickServerChecks) {
+          this.quick = this.quick.filter((record) => record.vault_id !== message.vault_id);
+        }
+        this.#noteSeen(message.vault_id, stored.meta.revision);
         this.post({ type: 'upload_result', req: message.req, ok: true, vault: stored.meta });
         return;
       }
@@ -230,6 +275,7 @@ export class FakeShell {
       }
       case 'create_vault': {
         const meta = this.addVault(message.label, message.data);
+        this.#noteSeen(meta.vault_id, meta.revision);
         this.post({ type: 'upload_result', req: message.req, ok: true, vault: meta });
         return;
       }
@@ -304,6 +350,47 @@ export class FakeShell {
             });
             return;
           }
+          case 'quick_unlock/list': {
+            const vaultId = message.payload.vault_id as string | undefined;
+            reply({
+              passkeys: this.quick.filter(
+                (record) =>
+                  (!vaultId || record.vault_id === vaultId) &&
+                  (!this.quickServerChecks ||
+                    record.epoch === this.vaults.get(record.vault_id)?.meta.credentials_epoch),
+              ),
+            });
+            return;
+          }
+          case 'quick_unlock/put': {
+            const record = message.payload as unknown as Omit<QuickUnlockInfo, 'created_at'>;
+            const stored = this.vaults.get(record.vault_id);
+            const fail = (code: string) =>
+              this.post({ type: 'ws_result', req: message.req, ok: false, code });
+            if (!stored) return fail('not_found');
+            if (record.epoch !== stored.meta.credentials_epoch) return fail('stale_epoch');
+            const others = this.quick.filter(
+              (item) =>
+                !(item.vault_id === record.vault_id && item.credential_id === record.credential_id),
+            );
+            if (others.filter((item) => item.vault_id === record.vault_id).length >= 10) {
+              return fail('quota_exceeded');
+            }
+            const saved = { ...record, created_at: new Date().toISOString() };
+            this.quick = [...others, saved];
+            reply(saved);
+            return;
+          }
+          case 'quick_unlock/delete':
+            this.quick = this.quick.filter(
+              (item) =>
+                !(
+                  item.vault_id === message.payload.vault_id &&
+                  item.credential_id === message.payload.credential_id
+                ),
+            );
+            reply({});
+            return;
         }
         return;
       }
@@ -313,9 +400,75 @@ export class FakeShell {
       case 'stash_clear':
         this.stashes.delete(message.vault_id);
         return;
+      case 'webauthn_create':
+        void this.#webauthnCreate(message.req);
+        return;
+      case 'webauthn_get':
+        void this.#webauthnGet(message.req, message.passkeys);
+        return;
+      case 'accept_revision':
+        this.seen.set(message.vault_id, message.revision);
+        this.accepted.push({ vault_id: message.vault_id, revision: message.revision });
+        return;
       case 'pong':
         return;
     }
+  }
+
+  #noteSeen(vaultId: string, revision: number): void {
+    if (revision > (this.seen.get(vaultId) ?? 0)) this.seen.set(vaultId, revision);
+  }
+
+  async #prf(credentialId: string, salt: string): Promise<string> {
+    const key = this.authenticator.get(credentialId)!;
+    const output = toBase64(
+      new Uint8Array(await crypto.subtle.sign('HMAC', key, fromBase64(salt))),
+    );
+    this.prfOutputs.push(output);
+    return output;
+  }
+
+  async #webauthnCreate(req: number): Promise<void> {
+    if (this.webauthnError) {
+      this.post({ type: 'webauthn_result', req, ok: false, code: this.webauthnError });
+      return;
+    }
+    const credentialId = toBase64Url(crypto.getRandomValues(new Uint8Array(16)));
+    const key = await crypto.subtle.generateKey({ name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+    this.authenticator.set(credentialId, key);
+    const salt = toBase64(crypto.getRandomValues(new Uint8Array(32)));
+    this.post({
+      type: 'webauthn_result',
+      req,
+      ok: true,
+      credential_id: credentialId,
+      prf_salt: salt,
+      prf_output: await this.#prf(credentialId, salt),
+    });
+  }
+
+  async #webauthnGet(
+    req: number,
+    passkeys: { credential_id: string; prf_salt: string }[],
+  ): Promise<void> {
+    const passkey = passkeys.find((item) => this.authenticator.has(item.credential_id));
+    if (this.webauthnError || !passkey) {
+      this.post({
+        type: 'webauthn_result',
+        req,
+        ok: false,
+        code: this.webauthnError ?? 'not_allowed',
+      });
+      return;
+    }
+    this.post({
+      type: 'webauthn_result',
+      req,
+      ok: true,
+      credential_id: passkey.credential_id,
+      prf_salt: passkey.prf_salt,
+      prf_output: await this.#prf(passkey.credential_id, passkey.prf_salt),
+    });
   }
 }
 

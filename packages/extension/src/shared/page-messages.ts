@@ -11,7 +11,7 @@
  * one entry's values go, at fill time, to the one document that asked (I3).
  */
 import type { LoginSummary } from '@haskp/core/vault';
-import { ENTRY_LIMITS, matches } from './messages';
+import { ENTRY_LIMITS, matches, shapeOf } from './messages';
 import type { BannerPosition } from './settings';
 import type { CustomFields, SiteBehaviour } from './site-rules';
 
@@ -128,7 +128,7 @@ export function parseContentRequest(message: unknown): ContentRequest | null {
   if (typeof message !== 'object' || message === null) return null;
   const value = message as Record<string, unknown>;
   if (value.to !== 'background' || typeof value.kind !== 'string') return null;
-  const shape = CONTENT_SHAPES[value.kind as ContentRequest['kind']];
+  const shape = shapeOf(CONTENT_SHAPES, value.kind);
   if (!shape) return null;
   const { to: _to, ...rest } = value;
   return matches(rest, { kind: () => true, ...shape[0] }, shape[1])
@@ -259,7 +259,7 @@ export function parsePageRequest(message: unknown, page: PageKind): PageRequest 
   if (typeof message !== 'object' || message === null) return null;
   const value = message as Record<string, unknown>;
   if (value.to !== 'background' || typeof value.kind !== 'string') return null;
-  const entry = PAGE_SHAPES[value.kind as PageRequest['kind']];
+  const entry = shapeOf(PAGE_SHAPES, value.kind);
   if (!entry || entry[0] !== page) return null;
   const { to: _to, ...rest } = value;
   return matches(rest, { kind: () => true, ...entry[1] }) ? (rest as unknown as PageRequest) : null;

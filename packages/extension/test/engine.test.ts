@@ -2,7 +2,9 @@
  * Offscreen vault engine (PLAN.md §4.6, §4.8): unlock online and from the
  * encrypted cache, edits saved as pending and uploaded, offline edits kept
  * and merged later, concurrent edits from another client, events, and the
- * page checks behind filling (I3, I4).
+ * page checks behind filling (I3, I4), quick unlock with a passkey or a
+ * session PIN and its end when the master key changes (M5), and a server
+ * that went back to an older copy (rollback, M5).
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { UploadResult } from '@haskp/core/sync';
@@ -34,6 +36,8 @@ class FakeServer implements VaultApi {
   /** The service worker lost the sign-in (revoked, token refused). */
   signedOut = false;
   revisions: ArrayBuffer[] = [];
+  /** `credentials_epoch`: Home Assistant bumps it when the master key changes. */
+  epoch = 0;
   uploads = 0;
   downloads = 0;
 
@@ -49,7 +53,14 @@ class FakeServer implements VaultApi {
   async listVaults(): Promise<VaultSummary[]> {
     this.#check();
     return this.revisions.length
-      ? [{ vault_id: VAULT_ID, label: 'Family', revision: this.revision }]
+      ? [
+          {
+            vault_id: VAULT_ID,
+            label: 'Family',
+            revision: this.revision,
+            credentials_epoch: this.epoch,
+          },
+        ]
       : [];
   }
 
@@ -73,6 +84,19 @@ class FakeServer implements VaultApi {
 
   async latest() {
     return openVault(this.revisions.at(-1)!.slice(0), makeCredentials(PASSWORD));
+  }
+
+  /** Home Assistant restored from an older backup: the newest revisions are gone. */
+  rollBack(count = 1): void {
+    this.revisions.splice(this.revisions.length - count, count);
+  }
+
+  /** Another client changes the master key (the upload bumps `credentials_epoch`). */
+  async otherClientChangesMasterKey(password: string, bumpEpoch = true): Promise<void> {
+    const db = await this.latest();
+    db.credentials = makeCredentials(password);
+    this.revisions.push(await saveVault(db));
+    if (bumpEpoch) this.epoch++;
   }
 
   /** Another client (the panel) edits and uploads. */
@@ -124,10 +148,18 @@ interface Harness {
   events: FakeEvents[];
   revoked: string[];
   copied: { text: string; seconds: number }[];
+  /** Vaults whose session PIN the engine told the service worker to drop. */
+  pinVoids: (string | null)[];
 }
 
 async function harness(server?: FakeServer, cache = new MemoryCache()): Promise<Harness> {
-  const h: Partial<Harness> = { statuses: [], events: [], revoked: [], copied: [] };
+  const h: Partial<Harness> = {
+    statuses: [],
+    events: [],
+    revoked: [],
+    copied: [],
+    pinVoids: [],
+  };
   h.server = server ?? (await seededServer());
   h.cache = cache;
   h.engine = new VaultEngine({
@@ -146,6 +178,7 @@ async function harness(server?: FakeServer, cache = new MemoryCache()): Promise<
       },
     },
     revoked: (id) => h.revoked!.push(id),
+    pinVoid: (id) => h.pinVoids!.push(id),
     deviceId: () => 'd'.repeat(32),
     retryDelaysMs: [20, 20, 20],
   });
@@ -218,7 +251,9 @@ describe('unlock', () => {
       'Example Shop',
     ]);
     expect(h.engine.search('router').map((l) => l.title)).toEqual(['Router']);
-    expect(await h.engine.vaults()).toEqual([{ vault_id: VAULT_ID, label: 'Family', revision: 1 }]);
+    expect(await h.engine.vaults()).toEqual([
+      { vault_id: VAULT_ID, label: 'Family', revision: 1, credentials_epoch: 0 },
+    ]);
   });
 
   it('says so when offline without a cached copy', async () => {
@@ -555,5 +590,308 @@ describe('filling and copying (I3, I4)', () => {
     await expect(
       h.engine.add({ title: 'x', url: '', userName: '', password: '', notes: '' }),
     ).rejects.toMatchObject({ code: 'locked' });
+  });
+});
+
+describe('quick unlock with a passkey (M5, PLAN.md §4.10)', () => {
+  const CREDENTIAL = 'Q'.repeat(22);
+  const prf = (seed: number) => new Uint8Array(32).fill(seed);
+
+  it('seals the open vault’s key for a passkey and opens it with the PRF output', async () => {
+    const h = await harness();
+    engines.push(h.engine);
+    await h.engine.unlock(VAULT_ID, PASSWORD);
+    const output = prf(7);
+    const list = await h.engine.quickRegister(VAULT_ID, CREDENTIAL, 'salt', output, 'Laptop');
+    expect(list).toEqual([
+      expect.objectContaining({ vaultId: VAULT_ID, credentialId: CREDENTIAL, label: 'Laptop' }),
+    ]);
+    // The PRF output is wiped after use; the record holds only the sealed bundle.
+    expect(output.every((byte) => byte === 0)).toBe(true);
+    const record = await h.cache.getQuick(VAULT_ID, CREDENTIAL);
+    expect(record?.bundle).toMatchObject({ v: 1, kind: 'prf', vault_id: VAULT_ID, epoch: 0 });
+    expect(JSON.stringify(record)).not.toContain(PASSWORD);
+
+    await h.engine.lock('manual');
+    expect(await h.engine.quickUnlock(VAULT_ID, CREDENTIAL, prf(7))).toMatchObject({
+      unlocked: true,
+      vaultId: VAULT_ID,
+      offline: false,
+    });
+    expect(h.engine.search('shop').map((login) => login.title)).toEqual(['Example Shop']);
+  });
+
+  it('opens the cached copy with a passkey while Home Assistant is off', async () => {
+    const h = await harness();
+    engines.push(h.engine);
+    await h.engine.unlock(VAULT_ID, PASSWORD);
+    await h.engine.quickRegister(VAULT_ID, CREDENTIAL, 'salt', prf(7), 'Laptop');
+    await h.engine.lock('manual');
+    h.server.online = false;
+    expect(await h.engine.quickUnlock(VAULT_ID, CREDENTIAL, prf(7))).toMatchObject({
+      unlocked: true,
+      offline: true,
+    });
+  });
+
+  it('refuses a wrong PRF output, an unknown passkey and a locked vault', async () => {
+    const h = await harness();
+    engines.push(h.engine);
+    await expect(
+      h.engine.quickRegister(VAULT_ID, CREDENTIAL, 'salt', prf(7), 'Laptop'),
+    ).rejects.toMatchObject({ code: 'locked' });
+    await h.engine.unlock(VAULT_ID, PASSWORD);
+    await h.engine.quickRegister(VAULT_ID, CREDENTIAL, 'salt', prf(7), 'Laptop');
+    await h.engine.lock('manual');
+    await expect(h.engine.quickUnlock(VAULT_ID, CREDENTIAL, prf(8))).rejects.toMatchObject({
+      code: 'quick_failed',
+    });
+    await expect(h.engine.quickUnlock(VAULT_ID, 'R'.repeat(22), prf(7))).rejects.toMatchObject({
+      code: 'quick_unknown',
+    });
+    // A wrong output does not cost the passkey.
+    expect(await h.engine.quickList()).toHaveLength(1);
+    expect(h.engine.status().unlocked).toBe(false);
+  });
+
+  it('keeps at most ten passkeys per vault and replaces a re-registered one', async () => {
+    const h = await harness();
+    engines.push(h.engine);
+    await h.engine.unlock(VAULT_ID, PASSWORD);
+    for (let i = 0; i < 10; i++) {
+      await h.engine.quickRegister(VAULT_ID, `${'K'.repeat(20)}${i}0`, 's', prf(i + 1), `#${i}`);
+    }
+    await expect(
+      h.engine.quickRegister(VAULT_ID, 'L'.repeat(22), 's', prf(99), 'eleventh'),
+    ).rejects.toMatchObject({ code: 'quick_limit' });
+    const again = await h.engine.quickRegister(VAULT_ID, `${'K'.repeat(20)}00`, 's', prf(1), 'new');
+    expect(again).toHaveLength(10);
+    expect(await h.engine.quickRemove(VAULT_ID, `${'K'.repeat(20)}00`)).toHaveLength(9);
+  });
+
+  it('forgets every passkey when the browser signs out', async () => {
+    const h = await harness();
+    await h.engine.unlock(VAULT_ID, PASSWORD);
+    await h.engine.quickRegister(VAULT_ID, CREDENTIAL, 'salt', prf(7), 'Laptop');
+    await h.engine.forget();
+    expect(await h.engine.quickList()).toEqual([]);
+  });
+});
+
+describe('quick unlock ends with the master key (M5 acceptance)', () => {
+  const CREDENTIAL = 'Q'.repeat(22);
+  const NEW_PASSWORD = 'a brand new master password 2026';
+  const prf = (seed: number) => new Uint8Array(32).fill(seed);
+
+  async function registered(): Promise<Harness> {
+    const h = await harness();
+    engines.push(h.engine);
+    await h.engine.unlock(VAULT_ID, PASSWORD);
+    await h.engine.quickRegister(VAULT_ID, CREDENTIAL, 'salt', prf(7), 'Laptop');
+    return h;
+  }
+
+  it('drops the passkey bundle as soon as the vault list shows a new epoch', async () => {
+    const h = await registered();
+    await h.engine.lock('manual');
+    await h.server.otherClientChangesMasterKey(NEW_PASSWORD);
+    expect(await h.engine.quickList()).toHaveLength(1);
+    await h.engine.vaults();
+    expect(await h.engine.quickList()).toEqual([]);
+    expect(await h.cache.listQuick()).toEqual([]);
+  });
+
+  it('refuses a passkey sealed under the old master key and deletes it', async () => {
+    const h = await registered();
+    await h.engine.lock('manual');
+    await h.server.otherClientChangesMasterKey(NEW_PASSWORD);
+    await expect(h.engine.quickUnlock(VAULT_ID, CREDENTIAL, prf(7))).rejects.toMatchObject({
+      code: 'quick_stale',
+    });
+    expect(await h.engine.quickList()).toEqual([]);
+    expect(h.engine.status().unlocked).toBe(false);
+  });
+
+  it('voids passkeys and the session PIN when the open vault is re-encrypted elsewhere', async () => {
+    const h = await registered();
+    await h.server.otherClientChangesMasterKey(NEW_PASSWORD);
+    h.events[0]!.handlers.onEvent({ event: 'vault_updated', vault_id: VAULT_ID, revision: 2 });
+    await until(() => !h.engine.status().unlocked);
+    expect(h.engine.status().notices.map((notice) => notice.key)).toContain(
+      'sync.credentials_changed',
+    );
+    expect(await h.engine.quickList()).toEqual([]);
+    expect(h.pinVoids).toContain(VAULT_ID);
+  });
+
+  it('voids the bundle when the master key changed without a new epoch', async () => {
+    // An older client changed the key without telling Home Assistant.
+    const h = await registered();
+    await h.engine.lock('manual');
+    await h.server.otherClientChangesMasterKey(NEW_PASSWORD, false);
+    await expect(h.engine.quickUnlock(VAULT_ID, CREDENTIAL, prf(7))).rejects.toMatchObject({
+      code: 'quick_stale',
+    });
+    expect(await h.engine.quickList()).toEqual([]);
+    expect(h.pinVoids).toContain(VAULT_ID);
+  });
+
+  it('refuses a session PIN sealed under the old master key', async () => {
+    const h = await registered();
+    const bundle = await h.engine.pinSeal('2468');
+    await h.engine.lock('manual');
+    await h.server.otherClientChangesMasterKey(NEW_PASSWORD);
+    await expect(h.engine.pinUnlock(VAULT_ID, '2468', bundle)).rejects.toMatchObject({
+      code: 'quick_stale',
+    });
+  });
+});
+
+describe('session PIN (M5, PLAN.md §4.10)', () => {
+  it('seals the open vault with a PIN and opens it again; a wrong PIN fails', async () => {
+    const h = await harness();
+    engines.push(h.engine);
+    await expect(h.engine.pinSeal('2468')).rejects.toMatchObject({ code: 'locked' });
+    await h.engine.unlock(VAULT_ID, PASSWORD);
+    await expect(h.engine.pinSeal('12')).rejects.toMatchObject({ code: 'pin_invalid' });
+    const bundle = await h.engine.pinSeal('2468');
+    expect(bundle).toMatchObject({ v: 1, kind: 'pin', vault_id: VAULT_ID, epoch: 0 });
+    expect(JSON.stringify(bundle)).not.toContain('2468');
+    await h.engine.lock('manual');
+
+    await expect(h.engine.pinUnlock(VAULT_ID, '1357', bundle)).rejects.toMatchObject({
+      code: 'pin_wrong',
+    });
+    await expect(h.engine.pinUnlock(VAULT_ID, '', bundle)).rejects.toMatchObject({
+      code: 'pin_wrong',
+    });
+    expect(h.engine.status().unlocked).toBe(false);
+    expect(await h.engine.pinUnlock(VAULT_ID, '2468', bundle)).toMatchObject({ unlocked: true });
+  });
+
+  it('accepts only a PIN bundle of the vault it is asked to open', async () => {
+    const h = await harness();
+    engines.push(h.engine);
+    await h.engine.unlock(VAULT_ID, PASSWORD);
+    const bundle = await h.engine.pinSeal('2468');
+    await h.engine.lock('manual');
+    const other = 'b'.repeat(32);
+    await expect(h.engine.pinUnlock(other, '2468', bundle)).rejects.toMatchObject({
+      code: 'pin_unavailable',
+    });
+    await expect(
+      h.engine.pinUnlock(VAULT_ID, '2468', { ...bundle, kind: 'prf' }),
+    ).rejects.toMatchObject({ code: 'pin_unavailable' });
+    await expect(
+      h.engine.pinUnlock(VAULT_ID, '2468', { ...bundle, epoch: 1 } as typeof bundle),
+    ).rejects.toMatchObject({ code: 'quick_stale' });
+  });
+
+  it('tells the service worker to drop the PIN on "lock all"', async () => {
+    const h = await harness();
+    await h.engine.unlock(VAULT_ID, PASSWORD);
+    h.events[0]!.handlers.onEvent({ event: 'lock_requested' });
+    await until(() => !h.engine.status().unlocked);
+    expect(h.pinVoids).toEqual([null]);
+  });
+
+  it('drops passkeys and the PIN of a vault deleted elsewhere', async () => {
+    const h = await harness();
+    await h.engine.unlock(VAULT_ID, PASSWORD);
+    await h.engine.quickRegister(VAULT_ID, 'Q'.repeat(22), 'salt', new Uint8Array(32), 'x');
+    h.events[0]!.handlers.onEvent({ event: 'vault_deleted', vault_id: VAULT_ID });
+    await until(() => !h.engine.status().unlocked);
+    expect(await h.engine.quickList()).toEqual([]);
+    expect(h.pinVoids).toContain(VAULT_ID);
+  });
+});
+
+describe('rollback: the server has an older copy (M5)', () => {
+  it('opens the newer cached copy and asks before taking the older server copy', async () => {
+    const h = await harness();
+    engines.push(h.engine);
+    await h.engine.unlock(VAULT_ID, PASSWORD);
+    await h.engine.add({
+      title: 'Newer entry',
+      url: 'https://newer.example.com',
+      userName: 'n',
+      password: 'n',
+      notes: '',
+    });
+    await until(() => h.server.revision === 2 && !h.cache.pending.has(VAULT_ID));
+    await h.engine.lock('manual');
+
+    // Home Assistant restored from a backup made before that save.
+    h.server.rollBack();
+    const status = await h.engine.unlock(VAULT_ID, PASSWORD);
+    expect(status).toMatchObject({ unlocked: true, offline: false, sync: 'rolled_back' });
+    expect(status.notices.find((notice) => notice.key === 'sync.rolled_back')).toMatchObject({
+      params: { server: 1, seen: 2 },
+    });
+    // The cached copy (revision 2) was not replaced by the older one.
+    expect((await h.cache.getVault(VAULT_ID))?.revision).toBe(2);
+    expect(h.engine.search('newer').map((login) => login.title)).toEqual(['Newer entry']);
+    // Nothing is uploaded until the user chooses.
+    await h.engine.sync();
+    expect(h.server.revision).toBe(1);
+
+    const kept = await h.engine.rollback('keep_mine');
+    expect(kept.notices.map((notice) => notice.key)).not.toContain('sync.rolled_back');
+    await until(() => h.server.revision === 2 && !h.cache.pending.has(VAULT_ID));
+    expect(await titles(h.server)).toContain('Newer entry');
+  });
+
+  it('takes the server copy when the user chooses it', async () => {
+    const h = await harness();
+    engines.push(h.engine);
+    await h.engine.unlock(VAULT_ID, PASSWORD);
+    await h.engine.add({
+      title: 'Lost on purpose',
+      url: 'https://lost.example.com',
+      userName: 'l',
+      password: 'l',
+      notes: '',
+    });
+    await until(() => h.server.revision === 2 && !h.cache.pending.has(VAULT_ID));
+    await h.engine.lock('manual');
+    h.server.rollBack();
+    await h.engine.unlock(VAULT_ID, PASSWORD);
+    const status = await h.engine.rollback('use_server');
+    expect(status).toMatchObject({ unlocked: true, sync: 'saved' });
+    expect(h.engine.search('lost')).toEqual([]);
+    expect((await h.cache.getVault(VAULT_ID))?.revision).toBe(1);
+  });
+
+  it('stops uploading when an upload meets an older server copy', async () => {
+    const h = await harness();
+    engines.push(h.engine);
+    await h.engine.unlock(VAULT_ID, PASSWORD);
+    await h.engine.add({
+      title: 'First',
+      url: 'https://first.example.com',
+      userName: 'f',
+      password: 'f',
+      notes: '',
+    });
+    await until(() => h.server.revision === 2 && !h.cache.pending.has(VAULT_ID));
+    h.server.rollBack();
+    const uploads = h.server.uploads;
+    await h.engine.add({
+      title: 'Second',
+      url: 'https://second.example.com',
+      userName: 's',
+      password: 's',
+      notes: '',
+    });
+    await until(() => h.engine.status().sync === 'rolled_back');
+    // One refused upload, then it waits for the user instead of retrying.
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    expect(h.server.uploads - uploads).toBe(1);
+    expect(h.server.revision).toBe(1);
+    expect(h.cache.pending.has(VAULT_ID)).toBe(true);
+
+    await h.engine.rollback('keep_mine');
+    await until(() => h.server.revision === 2 && !h.cache.pending.has(VAULT_ID));
+    expect(await titles(h.server)).toEqual(expect.arrayContaining(['First', 'Second']));
   });
 });

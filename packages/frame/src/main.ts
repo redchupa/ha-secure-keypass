@@ -46,7 +46,7 @@ async function boot(): Promise<void> {
     link,
     init,
     clipboard: new ClipboardService(browserClipboard(document)),
-    download: (name, data) => saveFile(name, data),
+    download: (name, data, type) => saveFile(name, data, type),
   });
   await controller.start();
 

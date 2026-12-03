@@ -9,6 +9,12 @@
  * `credentials_epoch`, and restoring the newest backup makes a new revision
  * that still opens and holds the login. No CSP violations in the console.
  *
+ * M5 on the same server: a passkey (CDP virtual authenticator with PRF) is
+ * registered for panel quick unlock behind its warning, stored on the server
+ * as an opaque bundle, and opens the vault; a master key change removes it;
+ * the emergency kit downloads without secrets; the repairs match the server's
+ * URL settings; the `lock_all` service locks the open panel.
+ *
  *   $env:HASKP_DEV_CREDS  = '\\wsl.localhost\<distro>\home\<user>\haskp-dev\dev-credentials.json'
  *   $env:HASKP_DEV_CONFIG = '\\wsl.localhost\<distro>\home\<user>\haskp-dev\config'
  *   npm run build; node scripts/verify-dev-ha.mjs
@@ -159,10 +165,15 @@ try {
     await frame.locator('#confirm').fill(MASTER);
     await frame.getByRole('checkbox').check();
     await frame.getByRole('button', { name: 'Create vault' }).click();
+    // The wizard ends with the emergency kit offer (M5).
+    await frame
+      .locator('#kit-dialog')
+      .getByRole('button', { name: 'Later' })
+      .click({ timeout: 60_000 });
     report.mode = 'created';
   } else {
     await frame.locator('#password').fill(MASTER);
-    await frame.getByRole('button', { name: 'Unlock' }).click();
+    await frame.getByRole('button', { name: 'Unlock', exact: true }).click();
     report.mode = 'unlocked';
   }
   await frame.getByRole('button', { name: 'Add login' }).waitFor({ timeout: 60_000 });
@@ -205,7 +216,7 @@ try {
   await frame.locator('#lock').click();
   await unlockHeading.waitFor();
   await frame.locator('#password').fill(MASTER);
-  await frame.getByRole('button', { name: 'Unlock' }).click();
+  await frame.getByRole('button', { name: 'Unlock', exact: true }).click();
   await row.waitFor();
   check('lock_unlock', true);
   check(
@@ -274,6 +285,145 @@ try {
   );
   await frame.locator('#vault-settings').getByRole('button', { name: 'Close' }).last().click();
   await row.waitFor();
+
+  // ---- M5: quick unlock, its removal on a new master key, the emergency kit,
+  // repairs and the lock_all service.
+  const closeSettings = () =>
+    frame.locator('#vault-settings').getByRole('button', { name: 'Close' }).last().click();
+  const openSettings = async (tab) => {
+    await frame.locator('#menu-tools').click();
+    await frame.locator('#open-vault-settings').click();
+    await frame.locator(tab).click();
+  };
+  const cdp = await context.newCDPSession(page);
+  await cdp.send('WebAuthn.enable', { enableUI: false });
+  await cdp.send('WebAuthn.addVirtualAuthenticator', {
+    options: {
+      protocol: 'ctap2',
+      ctap2Version: 'ctap2_1',
+      transport: 'internal',
+      hasResidentKey: true,
+      hasUserVerification: true,
+      isUserVerified: true,
+      hasPrf: true,
+      automaticPresenceSimulation: true,
+    },
+  });
+  await openSettings('#vs-quick');
+  const warned = (await frame.locator('#quick-warning').innerText()).includes(
+    'passes through the Home Assistant page',
+  );
+  await frame.locator('#passkey-label').fill('Dev check key');
+  await frame.locator('#add-passkey').click();
+  await frame
+    .locator('#passkey-list li', { hasText: 'Dev check key' })
+    .waitFor({ timeout: 30_000 });
+  const epochBefore = readIndex().vaults[vaultId].credentials_epoch;
+  const stored = await poll(() =>
+    (readIndex().quick_unlock ?? []).find(
+      (item) => item.vault_id === vaultId && item.epoch === epochBefore,
+    ),
+  );
+  const indexText = JSON.stringify(readIndex());
+  check(
+    'm5_passkey_stored_as_opaque_bundle',
+    warned && Boolean(stored) && !indexText.includes(MASTER) && !indexText.includes(login.password),
+    stored ? `epoch ${stored.epoch}, fields ${Object.keys(stored).sort().join(',')}` : 'missing',
+  );
+  await closeSettings();
+  await frame.locator('#lock').click();
+  await unlockHeading.waitFor();
+  await frame.locator('#passkey-unlock').click();
+  await row.waitFor({ timeout: 30_000 });
+  check('m5_passkey_unlock', true);
+
+  await openSettings('#vs-master');
+  await frame.locator('input[name="current-password"]').fill(MASTER);
+  await frame.locator('input[name="new-password"]').fill(MASTER);
+  await frame.locator('input[name="confirm-password"]').fill(MASTER);
+  await frame.locator('#change-master-key').click();
+  await frame.locator('#vault-settings').getByText('Master key changed.').waitFor();
+  const voided = await poll(() => {
+    const index = readIndex();
+    return index.vaults[vaultId].credentials_epoch === epochBefore + 1 &&
+      !(index.quick_unlock ?? []).some((item) => item.vault_id === vaultId)
+      ? index.vaults[vaultId]
+      : null;
+  });
+  await frame.locator('#vs-quick').click();
+  await frame.locator('#passkeys-empty').waitFor();
+  await closeSettings();
+  await frame.locator('#lock').click();
+  await unlockHeading.waitFor();
+  await sleep(2_000); // the locked screen asks the server for passkeys
+  const passkeyButtons = await frame.locator('#passkey-unlock').count();
+  check(
+    'm5_master_key_change_removes_passkeys',
+    voided !== null && passkeyButtons === 0,
+    `epoch ${epochBefore} → ${voided?.credentials_epoch}, passkey buttons ${passkeyButtons}`,
+  );
+  await frame.locator('#password').fill(MASTER);
+  await frame.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await row.waitFor();
+
+  await openSettings('#vs-master');
+  const kitDownload = page.waitForEvent('download');
+  await frame.locator('#kit-download-settings').click();
+  const kitFile = await kitDownload;
+  const kitText = readFileSync(await kitFile.path(), 'utf8');
+  check(
+    'm5_emergency_kit_without_secrets',
+    kitText.includes(vaultId) &&
+      kitText.includes("default-src 'none'") &&
+      !kitText.includes(MASTER) &&
+      !kitText.includes(login.password) &&
+      !/<script/i.test(kitText),
+    kitFile.suggestedFilename(),
+  );
+  await closeSettings();
+  await row.waitFor();
+
+  let coreConfig = {};
+  try {
+    coreConfig = JSON.parse(readFileSync(join(configDir, '.storage', 'core.config'), 'utf8')).data;
+  } catch {
+    // Never saved from the UI: no URLs set.
+  }
+  const httpsKnown = [coreConfig.internal_url, coreConfig.external_url].some(
+    (url) => typeof url === 'string' && url.startsWith('https://'),
+  );
+  const issueIds = await page.evaluate(async () => {
+    const { issues } = await document
+      .querySelector('home-assistant')
+      .hass.callWS({ type: 'repairs/list_issues' });
+    return issues
+      .filter((issue) => issue.domain === 'ha_secure_keypass')
+      .map((issue) => issue.issue_id);
+  });
+  check(
+    'm5_repairs_match_server',
+    issueIds.includes('insecure_connection') === !httpsKnown &&
+      !issueIds.includes('weak_kdf') &&
+      !issueIds.includes('frontend_missing'),
+    `issues: ${issueIds.join(', ') || '(none)'}; HTTPS URL configured: ${httpsKnown}`,
+  );
+
+  const services = await page.evaluate(() =>
+    Object.keys(document.querySelector('home-assistant').hass.services.ha_secure_keypass ?? {}),
+  );
+  await page.evaluate(() =>
+    document.querySelector('home-assistant').hass.callService('ha_secure_keypass', 'lock_all', {}),
+  );
+  const lockedByService = await unlockHeading
+    .waitFor({ timeout: 15_000 })
+    .then(() => true)
+    .catch(() => false);
+  check(
+    'm5_lock_all_service_locks_panel',
+    services.includes('lock_all') && lockedByService,
+    `services: ${services.join(', ')}`,
+  );
+
   check(
     'm3_no_csp_violations',
     !consoleErrors.some((text) => /Content Security Policy|Refused to/i.test(text)),

@@ -8,7 +8,12 @@
  * browser" keeps the key file's 32-byte part of the composite key (PARITY A,
  * key file). It never leaves this browser and is useless without the master
  * password; signing out forgets it.
+ *
+ * M5 quick unlock: per passkey, the composite key parts sealed with a key
+ * derived from that passkey's WebAuthn PRF output (useless without the
+ * authenticator). Signing out forgets them too.
  */
+import type { SealedBundle } from '@haskp/core/quickunlock';
 import type { SyncSnapshot } from '@haskp/core/sync';
 import type { VaultSummary } from '../shared/messages';
 
@@ -24,6 +29,16 @@ export interface PendingVault {
   data: ArrayBuffer;
   snapshot: SyncSnapshot;
   savedAt: number;
+}
+
+/** A passkey registered for quick unlock and its sealed bundle. */
+export interface QuickRecord {
+  vaultId: string;
+  credentialId: string;
+  label: string;
+  createdAt: number;
+  prfSalt: string;
+  bundle: SealedBundle;
 }
 
 export interface VaultCache {
@@ -44,6 +59,13 @@ export interface VaultCache {
   /** Vaults with a remembered key file. */
   keyFileVaults(): Promise<string[]>;
   clearKeyFiles(): Promise<void>;
+  /** Quick unlock passkeys (all vaults). */
+  listQuick(): Promise<QuickRecord[]>;
+  getQuick(vaultId: string, credentialId: string): Promise<QuickRecord | undefined>;
+  putQuick(record: QuickRecord): Promise<void>;
+  /** One passkey, or every passkey of the vault when `credentialId` is omitted. */
+  deleteQuick(vaultId: string, credentialId?: string): Promise<void>;
+  clearQuick(): Promise<void>;
 }
 
 interface RememberedKeyFile {
@@ -52,12 +74,16 @@ interface RememberedKeyFile {
 }
 
 const DB_NAME = 'haskp-extension';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 const VAULTS = 'vaults';
 const PENDING = 'pending';
 const META = 'meta';
 /** Added in version 2. */
 const KEY_FILES = 'keyfiles';
+/** Added in version 3. */
+const QUICK = 'quick';
+
+const quickKey = (vaultId: string, credentialId: string): string => `${vaultId}:${credentialId}`;
 
 function request<T>(req: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -81,6 +107,7 @@ export class IndexedDbCache implements VaultCache {
         if (!db.objectStoreNames.contains(META)) db.createObjectStore(META);
         if (!db.objectStoreNames.contains(KEY_FILES))
           db.createObjectStore(KEY_FILES, { keyPath: 'vaultId' });
+        if (!db.objectStoreNames.contains(QUICK)) db.createObjectStore(QUICK);
       };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error ?? new Error('indexeddb'));
@@ -166,6 +193,43 @@ export class IndexedDbCache implements VaultCache {
   async clearKeyFiles(): Promise<void> {
     await request((await this.#store(KEY_FILES, 'readwrite')).clear());
   }
+
+  async listQuick(): Promise<QuickRecord[]> {
+    return request<QuickRecord[]>((await this.#store(QUICK, 'readonly')).getAll());
+  }
+
+  async getQuick(vaultId: string, credentialId: string): Promise<QuickRecord | undefined> {
+    return request<QuickRecord | undefined>(
+      (await this.#store(QUICK, 'readonly')).get(quickKey(vaultId, credentialId)),
+    );
+  }
+
+  async putQuick(record: QuickRecord): Promise<void> {
+    await request(
+      (await this.#store(QUICK, 'readwrite')).put(
+        record,
+        quickKey(record.vaultId, record.credentialId),
+      ),
+    );
+  }
+
+  async deleteQuick(vaultId: string, credentialId?: string): Promise<void> {
+    const store = await this.#store(QUICK, 'readwrite');
+    if (credentialId !== undefined) {
+      await request(store.delete(quickKey(vaultId, credentialId)));
+      return;
+    }
+    const keys = await request<IDBValidKey[]>(store.getAllKeys());
+    await Promise.all(
+      keys
+        .filter((key) => String(key).startsWith(`${vaultId}:`))
+        .map((key) => request(store.delete(key))),
+    );
+  }
+
+  async clearQuick(): Promise<void> {
+    await request((await this.#store(QUICK, 'readwrite')).clear());
+  }
 }
 
 /** Same contract in memory, for tests. */
@@ -173,6 +237,7 @@ export class MemoryCache implements VaultCache {
   readonly vaults = new Map<string, CachedVault>();
   readonly pending = new Map<string, PendingVault>();
   readonly keyFiles = new Map<string, ArrayBuffer>();
+  readonly quick = new Map<string, QuickRecord>();
   list: VaultSummary[] = [];
 
   async getVault(vaultId: string) {
@@ -219,5 +284,27 @@ export class MemoryCache implements VaultCache {
   }
   async clearKeyFiles() {
     this.keyFiles.clear();
+  }
+  async listQuick() {
+    return [...this.quick.values()].map((record) => structuredClone(record));
+  }
+  async getQuick(vaultId: string, credentialId: string) {
+    const record = this.quick.get(quickKey(vaultId, credentialId));
+    return record ? structuredClone(record) : undefined;
+  }
+  async putQuick(record: QuickRecord) {
+    this.quick.set(quickKey(record.vaultId, record.credentialId), structuredClone(record));
+  }
+  async deleteQuick(vaultId: string, credentialId?: string) {
+    for (const [key, record] of [...this.quick]) {
+      if (
+        record.vaultId === vaultId &&
+        (credentialId === undefined || record.credentialId === credentialId)
+      )
+        this.quick.delete(key);
+    }
+  }
+  async clearQuick() {
+    this.quick.clear();
   }
 }

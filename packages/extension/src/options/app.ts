@@ -2,7 +2,7 @@
  * Options page (PLAN.md §4.8, §4.9): Home Assistant addresses with their
  * optional host permissions, sign-in (OAuth or a pasted long-lived token),
  * this browser's device name, the vault to use and its key file, locking,
- * matching, language.
+ * matching, language. M5: quick unlock (passkeys, session PIN).
  */
 import { css, html, LitElement, nothing, type TemplateResult } from 'lit';
 import {
@@ -33,6 +33,7 @@ import {
 } from '../shared/settings';
 import { baseStyles, icon, LANGUAGE_NAMES, onEnter } from '../shared/ui';
 import './integration';
+import './quick';
 
 interface AuthInfo {
   server: string;
@@ -72,6 +73,13 @@ export class OptionsApp extends LitElement {
 
   readonly #onStorage = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
     if (area === 'local' && ('settings' in changes || 'auth' in changes)) void this.#refresh();
+    // M5: the session PIN changed (set, used up, dropped by a remote lock).
+    if (area === 'session' && 'pin' in changes) void this.#refresh();
+  };
+  readonly #onMessage = (message: unknown): boolean => {
+    // Lock and unlock decide what quick unlock can offer; never answered here.
+    if ((message as { kind?: unknown } | null)?.kind === 'engine.changed') void this.#refresh();
+    return false;
   };
 
   constructor() {
@@ -153,6 +161,7 @@ export class OptionsApp extends LitElement {
   override connectedCallback(): void {
     super.connectedCallback();
     chrome.storage.onChanged.addListener(this.#onStorage);
+    chrome.runtime.onMessage.addListener(this.#onMessage);
     translator.onChange(() => {
       document.title = t('ext.options.title');
       this.requestUpdate();
@@ -162,6 +171,7 @@ export class OptionsApp extends LitElement {
 
   override disconnectedCallback(): void {
     chrome.storage.onChanged.removeListener(this.#onStorage);
+    chrome.runtime.onMessage.removeListener(this.#onMessage);
     super.disconnectedCallback();
   }
 
@@ -367,7 +377,7 @@ export class OptionsApp extends LitElement {
           : nothing
       }
       ${this.#connection(settings)} ${this.#account()} ${this.#device(settings)}
-      ${this.#vault(settings)} ${this.#security(settings)}
+      ${this.#vault(settings)} ${this.#security(settings)} ${this.#quick(settings)}
       <haskp-integration-settings
         .settings=${settings}
         .save=${(patch: Partial<ExtensionSettings>) => this.#save(patch)}
@@ -604,6 +614,18 @@ export class OptionsApp extends LitElement {
             </label>`
       }
     </div>`;
+  }
+
+  #quick(settings: ExtensionSettings): TemplateResult | typeof nothing {
+    const state = this.state;
+    if (!this.auth || !state || !settings.vaultId) return nothing;
+    const vaultId = settings.vaultId;
+    return html`<haskp-quick-settings
+      .vaultId=${vaultId}
+      .vaultLabel=${this.vaults.find((vault) => vault.vault_id === vaultId)?.label ?? ''}
+      .unlocked=${state.engine?.unlocked === true && state.engine.vaultId === vaultId}
+      .pin=${state.quick?.pin ?? null}
+    ></haskp-quick-settings>`;
   }
 
   #security(settings: ExtensionSettings): TemplateResult {

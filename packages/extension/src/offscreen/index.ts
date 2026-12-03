@@ -68,6 +68,11 @@ const engine = new VaultEngine({
       .sendMessage({ to: 'background', kind: 'engine.revoked', deviceId })
       .catch(() => undefined);
   },
+  pinVoid: (vaultId) => {
+    void chrome.runtime
+      .sendMessage({ to: 'background', kind: 'engine.pin_void', vaultId })
+      .catch(() => undefined);
+  },
 });
 
 /** Page match options from a request (only the fields it set). */
@@ -153,6 +158,28 @@ async function handle(request: EngineRequest): Promise<unknown> {
       lastGrant = undefined;
       await engine.forget();
       return engine.status();
+    case 'quick_list':
+      return engine.quickList();
+    case 'quick_register':
+      return engine.quickRegister(
+        request.vaultId,
+        request.credentialId,
+        request.prfSalt,
+        new Uint8Array(base64ToBytes(request.prfOutput)),
+        request.label,
+      );
+    case 'quick_unlock':
+      return engine.quickUnlock(
+        request.vaultId,
+        request.credentialId,
+        new Uint8Array(base64ToBytes(request.prfOutput)),
+      );
+    case 'quick_remove':
+      return engine.quickRemove(request.vaultId, request.credentialId);
+    case 'pin_seal':
+      return engine.pinSeal(request.pin);
+    case 'pin_unlock':
+      return engine.pinUnlock(request.vaultId, request.pin, request.bundle);
   }
 }
 

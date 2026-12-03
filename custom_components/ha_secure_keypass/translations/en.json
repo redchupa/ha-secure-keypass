@@ -34,5 +34,34 @@
     "error": {
       "invalid_title": "Enter a title of 1 to 50 characters."
     }
+  },
+  "issues": {
+    "frontend_missing": {
+      "title": "HA Secure KeyPass panel files are missing",
+      "description": "The panel files (the frontend folder) were not found, so the vault panel cannot open. Reinstall the integration from HACS or copy the release files again, then restart Home Assistant."
+    },
+    "insecure_connection": {
+      "title": "HA Secure KeyPass needs an HTTPS address",
+      "description": "Home Assistant has no HTTPS address. The vault panel opens only over HTTPS, and the browser extension warns on HTTP. If a reverse proxy serves HTTPS, enter that address under Settings > System > Network."
+    },
+    "weak_kdf": {
+      "title": "Vaults with weak key derivation",
+      "description": "{count} vault(s) use weak key derivation settings, which make guessing the master password from a leaked backup cheaper. Open the vault in the panel and use Argon2id with at least 64 MiB under Vault settings > Security."
+    },
+    "storage_near_limit": {
+      "title": "Vaults close to the size limit",
+      "description": "{count} vault(s) use more than 80% of the {limit_mb} MB limit. Uploads above the limit are refused. Remove large attachments or raise the limit in the integration options."
+    }
+  },
+  "services": {
+    "lock_all": {
+      "name": "Lock all vaults",
+      "description": "Locks every open vault in the panel and in connected browser extensions, for all users. Extensions also forget their session PIN."
+    }
+  },
+  "exceptions": {
+    "not_loaded": {
+      "message": "HA Secure KeyPass is not loaded."
+    }
   }
 }

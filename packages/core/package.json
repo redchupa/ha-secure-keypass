@@ -21,7 +21,10 @@
     "./placeholders": "./src/placeholders/index.ts",
     "./totp": "./src/totp/index.ts",
     "./totp/qr": "./src/totp/qr.ts",
-    "./io": "./src/io/index.ts"
+    "./io": "./src/io/index.ts",
+    "./quickunlock": "./src/quickunlock/index.ts",
+    "./quickunlock/webauthn": "./src/quickunlock/webauthn.ts",
+    "./quickunlock/format": "./src/quickunlock/format.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"

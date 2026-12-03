@@ -6,7 +6,7 @@
  * told the sign-in is gone. Server addresses are tried in order on network
  * errors (internal and external address of the same Home Assistant).
  */
-import type { UploadResult, VaultTransport } from '@haskp/core/sync';
+import { ServerRolledBackError, type UploadResult, type VaultTransport } from '@haskp/core/sync';
 import { ExtensionError, type AuthGrant, type VaultSummary } from '../shared/messages';
 import type { VaultCache } from './cache';
 
@@ -59,10 +59,13 @@ function toSummary(value: unknown): VaultSummary | null {
   ) {
     return null;
   }
+  const epoch = record.credentials_epoch;
   return {
     vault_id: record.vault_id,
     label: record.label.slice(0, 100),
     revision: record.revision as number,
+    credentials_epoch:
+      Number.isSafeInteger(epoch) && (epoch as number) >= 0 ? (epoch as number) : 0,
   };
 }
 
@@ -233,6 +236,12 @@ export class HttpVaultTransport implements VaultTransport {
     if (!fresh) {
       if (!cached) throw new ApiError('bad_response', 304);
       return { revision: cached.revision, data: cached.data };
+    }
+    // The cached copy is the newest this browser has seen. An older server
+    // copy (HA restored from a backup, a rollback) must not replace it
+    // before the user chooses; dropping the cache entry is that choice.
+    if (cached && fresh.revision < cached.revision) {
+      throw new ServerRolledBackError(fresh.revision, cached.revision);
     }
     await this.#cache.putVault({
       vaultId: this.#vaultId,

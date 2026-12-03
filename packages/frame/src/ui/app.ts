@@ -3,9 +3,10 @@
  * and visibility for auto-lock, and keeps the UI language in sync.
  */
 import { css, html, LitElement, nothing } from 'lit';
-import { mdiAlertOutline, mdiClose } from '@mdi/js';
+import { mdiAlertOutline, mdiClose, mdiFileDownloadOutline, mdiPrinterOutline } from '@mdi/js';
 import type { Translator } from '@haskp/core/i18n';
 import type { FrameController, FrameState, Toast } from '../controller';
+import { downloadKit, kitSheet, printKit } from './kit';
 import { baseStyles, icon } from './shared';
 import './create-view';
 import './unlock-view';
@@ -148,8 +149,21 @@ export class FrameApp extends LitElement {
     const t = this.#t;
     const { state } = this;
     const rolledBack = state.screen === 'unlocked' ? state.rolledBack : null;
-    if (state.notices.length === 0 && !rolledBack) return nothing;
+    // The in-session choice comes first; the cross-session warning waits for it.
+    const older = state.screen === 'unlocked' && !rolledBack ? state.olderServerCopy : null;
+    if (state.notices.length === 0 && !rolledBack && !older) return nothing;
     return html`<div class="notices" role="status">
+      ${
+        older
+          ? html`<div class="notice" data-tone="warning" id="older-server-copy">
+              ${icon(mdiAlertOutline)}
+              <p>${t('sync.older_server', { server: older.server, seen: older.seen })}</p>
+              <button type="button" @click=${() => this.controller.acceptOlderCopy()}>
+                ${t('sync.accept_older')}
+              </button>
+            </div>`
+          : nothing
+      }
       ${
         rolledBack
           ? html`<div class="notice" data-tone="warning">
@@ -207,15 +221,52 @@ export class FrameApp extends LitElement {
     </dialog>`;
   }
 
+  /** Right after a vault is created: print the emergency kit (M5). */
+  #kitDialog() {
+    const t = this.#t;
+    if (!this.state.kitOffer || this.state.screen !== 'unlocked') return nothing;
+    const sheet = () => kitSheet(this.controller, t, this.translator.language);
+    return html`<dialog id="kit-dialog" @cancel=${() => this.controller.dismissKitOffer()}>
+      <h2>${t('kit.offer_title')}</h2>
+      <p>${t('kit.offer_body')}</p>
+      <div class="actions">
+        <button type="button" @click=${() => this.controller.dismissKitOffer()}>
+          ${t('kit.later')}
+        </button>
+        <button
+          type="button"
+          class="outlined"
+          id="kit-download"
+          @click=${() => downloadKit(this.controller, sheet())}
+        >
+          ${icon(mdiFileDownloadOutline)} ${t('kit.download')}
+        </button>
+        <button
+          type="button"
+          class="primary"
+          id="kit-print"
+          @click=${() => {
+            printKit(sheet());
+            this.controller.dismissKitOffer();
+          }}
+        >
+          ${icon(mdiPrinterOutline)} ${t('kit.print')}
+        </button>
+      </div>
+    </dialog>`;
+  }
+
   override updated(): void {
-    const dialog = this.renderRoot.querySelector<HTMLDialogElement>('#unsaved-dialog');
-    if (dialog && !dialog.open) dialog.showModal();
+    for (const id of ['#unsaved-dialog', '#kit-dialog']) {
+      const dialog = this.renderRoot.querySelector<HTMLDialogElement>(id);
+      if (dialog && !dialog.open) dialog.showModal();
+    }
   }
 
   override render() {
     const t = this.#t;
     return html`
-      ${this.#notices()} ${this.#screen()} ${this.#unsavedDialog()}
+      ${this.#notices()} ${this.#screen()} ${this.#unsavedDialog()} ${this.#kitDialog()}
       ${
         this.toast
           ? html`<div class="toast" role="status" aria-live="polite">

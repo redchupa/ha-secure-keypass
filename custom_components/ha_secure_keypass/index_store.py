@@ -125,6 +125,43 @@ class DeviceRecord:
         return cls(**known)
 
 
+@dataclass(slots=True)
+class QuickUnlockRecord:
+    """A panel quick-unlock bundle of one user for one vault (PLAN.md §4.10).
+
+    ``bundle`` is ciphertext sealed in the browser with a key derived from a
+    passkey's PRF output; the server cannot open it. ``credential_id`` and
+    ``prf_salt`` are public WebAuthn values, useless without the
+    authenticator. ``epoch`` is the vault's ``credentials_epoch`` at sealing
+    time: a new master key voids the bundle and the record is deleted.
+    """
+
+    user_id: str
+    vault_id: str
+    credential_id: str
+    label: str
+    prf_salt: str
+    epoch: int
+    bundle: str
+    created_at: str
+
+    def as_dict(self) -> dict[str, Any]:
+        """Serialisable form for storage."""
+        return asdict(self)
+
+    def public(self) -> dict[str, Any]:
+        """What the owner's panel receives (no user id)."""
+        data = asdict(self)
+        data.pop("user_id")
+        return data
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> QuickUnlockRecord:
+        """Rebuild a record from storage, ignoring unknown keys."""
+        known = {name: data[name] for name in cls.__dataclass_fields__ if name in data}
+        return cls(**known)
+
+
 class IndexStore:
     """Async access to the index; callers hold the vault lock while mutating."""
 
@@ -136,6 +173,7 @@ class IndexStore:
         self.vaults: dict[str, VaultRecord] = {}
         self.prefs: dict[str, dict[str, Any]] = {}
         self.devices: dict[str, DeviceRecord] = {}
+        self.quick_unlock: list[QuickUnlockRecord] = []
 
     async def async_load(self) -> None:
         """Load the index from disk."""
@@ -151,6 +189,10 @@ class IndexStore:
             device_id: DeviceRecord.from_dict(record)
             for device_id, record in data.get("devices", {}).items()
         }
+        self.quick_unlock = [
+            QuickUnlockRecord.from_dict(record)
+            for record in data.get("quick_unlock", [])
+        ]
 
     async def async_save(self) -> None:
         """Write the index to disk now (atomic)."""
@@ -165,8 +207,31 @@ class IndexStore:
                     device_id: record.as_dict()
                     for device_id, record in self.devices.items()
                 },
+                "quick_unlock": [record.as_dict() for record in self.quick_unlock],
             }
         )
+
+    def quick_unlock_for(
+        self, user_id: str, vault_id: str | None = None
+    ) -> list[QuickUnlockRecord]:
+        """The user's quick-unlock records (of one vault), oldest first."""
+        return sorted(
+            (
+                record
+                for record in self.quick_unlock
+                if record.user_id == user_id
+                and (vault_id is None or record.vault_id == vault_id)
+            ),
+            key=lambda record: record.created_at,
+        )
+
+    def drop_quick_unlock(self, vault_id: str) -> int:
+        """Forget every quick-unlock record of a vault (all users)."""
+        before = len(self.quick_unlock)
+        self.quick_unlock = [
+            record for record in self.quick_unlock if record.vault_id != vault_id
+        ]
+        return before - len(self.quick_unlock)
 
     def devices_for_user(self, user_id: str) -> list[DeviceRecord]:
         """Devices registered by the user, oldest first."""

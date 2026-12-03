@@ -9,12 +9,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from homeassistant.core import HomeAssistant
+from homeassistant.const import EVENT_CORE_CONFIG_UPDATE
+from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.loader import async_get_integration
 
-from . import panel
+from . import issues, panel
 from .blob_store import BlobStore
 from .const import (
     CONF_BACKUP_KEEP_DAYS,
@@ -31,6 +32,7 @@ from .devices import DeviceRegistry
 from .http_views import async_register_views
 from .index_store import IndexStore
 from .models import HaSecureKeyPassConfigEntry, HaSecureKeyPassData, SubscriptionHub
+from .services import async_setup_services
 from .vault_manager import Limits, VaultManager
 from .websocket_api import async_register_commands
 
@@ -38,13 +40,14 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Register the HTTP views and WebSocket commands once per run.
+    """Register the HTTP views, WebSocket commands and services once per run.
 
     aiohttp routes cannot be removed, so they live for the whole run and look
     up the loaded config entry on every request (503 while unloaded).
     """
     async_register_views(hass)
     async_register_commands(hass)
+    async_setup_services(hass)
     return True
 
 
@@ -86,6 +89,17 @@ async def async_setup_entry(
         shell_version=shell_version,
     )
     await panel.async_register_panel(hass, entry, entry.runtime_data)
+
+    # Repair issues: now, after every vault change and when the URLs change.
+    @callback
+    def update_issues(_event: Event | None = None) -> None:
+        issues.async_update_issues(hass, entry.runtime_data)
+
+    manager.on_change = update_issues
+    update_issues()
+    entry.async_on_unload(
+        hass.bus.async_listen(EVENT_CORE_CONFIG_UPDATE, update_issues)
+    )
     entry.async_create_background_task(
         hass, manager.purge_trash(), f"{DOMAIN} purge trash"
     )
@@ -98,4 +112,6 @@ async def async_unload_entry(
 ) -> bool:
     """Remove the panel; views answer 503 until the entry is loaded again."""
     panel.async_remove_panel(hass)
+    entry.runtime_data.manager.on_change = None
+    issues.async_clear_issues(hass)
     return True

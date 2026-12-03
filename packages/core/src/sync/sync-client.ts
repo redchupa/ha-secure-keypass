@@ -42,6 +42,21 @@ export class SyncConflictError extends Error {
   }
 }
 
+/**
+ * The server has an older revision than this client has seen (HA restored
+ * from a backup, or a rollback). Nothing is uploaded or replaced until the
+ * user chooses (PLAN.md §4.3 "롤백", §4.6).
+ */
+export class ServerRolledBackError extends Error {
+  constructor(
+    readonly server: number,
+    readonly seen: number,
+  ) {
+    super(`server revision ${server} is older than the revision ${seen} seen here`);
+    this.name = 'ServerRolledBackError';
+  }
+}
+
 export const CONFLICT_GROUP_NAME = 'Sync conflicts';
 
 export class SyncClient {
@@ -221,7 +236,11 @@ export class SyncClient {
         }
         return result.revision;
       }
-      await this.pull();
+      // 412: merge what the server has, then try again. A server that went
+      // back in time must not be overwritten (or merged) without the user.
+      if ((await this.pull()) === 'server_rolled_back') {
+        throw new ServerRolledBackError(result.currentRevision, this.revisionSeen);
+      }
     }
     throw new SyncConflictError(maxAttempts);
   }

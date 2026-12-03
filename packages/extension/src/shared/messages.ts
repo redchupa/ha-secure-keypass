@@ -11,6 +11,8 @@
  * Invariant I4: a fill request names a tab and an entry, never a URL. The
  * service worker reads the tab's URL from chrome.tabs itself.
  */
+import { isSealedBundle, type SealedBundle } from '@haskp/core/quickunlock/format';
+import { isBase64Of32, isCredentialId } from '@haskp/core/quickunlock/webauthn';
 import type { LoginDetail, LoginSummary } from '@haskp/core/vault';
 import type { ExtensionSettings } from './settings';
 import { isServerOrigin, sanitizeSettings } from './settings';
@@ -40,6 +42,27 @@ export interface VaultSummary {
   vault_id: string;
   label: string;
   revision: number;
+  /** Bumped by the server whenever an upload carries a new master key (voids quick unlock). */
+  credentials_epoch: number;
+}
+
+/** A passkey registered for quick unlock in this browser (no secrets). */
+export interface QuickPasskey {
+  vaultId: string;
+  /** WebAuthn credential id, base64url. */
+  credentialId: string;
+  label: string;
+  createdAt: number;
+  /** PRF input of the credential, base64 (public). */
+  prfSalt: string;
+}
+
+/** What the locked popup may offer besides the master password (M5). */
+export interface QuickState {
+  /** The vault with a session PIN and the tries left. */
+  pin: { vaultId: string; attemptsLeft: number } | null;
+  /** Vaults with at least one passkey registered in this browser. */
+  passkeyVaults: string[];
 }
 
 export interface EngineStatus {
@@ -64,6 +87,7 @@ export interface UiState {
   user: string | null;
   vaults: VaultSummary[];
   engine: EngineStatus | null;
+  quick: QuickState;
 }
 
 export interface TabLogins {
@@ -157,7 +181,21 @@ export type UiRequest =
   | { kind: 'auth.info' }
   | { kind: 'settings.save'; patch: Partial<ExtensionSettings> }
   | { kind: 'integration.info' }
-  | { kind: 'integration.forget_access' };
+  | { kind: 'integration.forget_access' }
+  | { kind: 'quick.list' }
+  | {
+      kind: 'quick.register';
+      vaultId: string;
+      credentialId: string;
+      prfSalt: string;
+      prfOutput: string;
+      label: string;
+    }
+  | { kind: 'quick.unlock'; vaultId: string; credentialId: string; prfOutput: string }
+  | { kind: 'quick.remove'; vaultId: string; credentialId: string }
+  | { kind: 'pin.set'; pin: string }
+  | { kind: 'pin.unlock'; vaultId: string; pin: string }
+  | { kind: 'pin.clear' };
 
 /** service worker → offscreen engine */
 export type EngineRequest =
@@ -192,14 +230,29 @@ export type EngineRequest =
   | { op: 'same'; url: string; userName: string }
   | { op: 'dismiss'; key: string }
   | { op: 'configure'; matchScheme: boolean; bestMatchOnly?: boolean; allowExpired?: boolean }
-  | { op: 'forget' };
+  | { op: 'forget' }
+  | { op: 'quick_list' }
+  | {
+      op: 'quick_register';
+      vaultId: string;
+      credentialId: string;
+      prfSalt: string;
+      prfOutput: string;
+      label: string;
+    }
+  | { op: 'quick_unlock'; vaultId: string; credentialId: string; prfOutput: string }
+  | { op: 'quick_remove'; vaultId: string; credentialId: string }
+  | { op: 'pin_seal'; pin: string }
+  | { op: 'pin_unlock'; vaultId: string; pin: string; bundle: SealedBundle };
 
 /** offscreen engine → service worker */
 export type EngineEvent =
   | { kind: 'engine.token'; force: boolean }
   | { kind: 'engine.unauthorized' }
   | { kind: 'engine.revoked'; deviceId: string }
-  | { kind: 'engine.changed'; status: EngineStatus };
+  | { kind: 'engine.changed'; status: EngineStatus }
+  /** The session PIN must go (remote lock, new master key, vault deleted); null = any vault. */
+  | { kind: 'engine.pin_void'; vaultId: string | null };
 
 // ------------------------------------------------------------- validation
 
@@ -231,6 +284,9 @@ const isIcon: Check = (value) =>
   value.length <= 200_000 &&
   /^[A-Za-z0-9+/]+={0,2}$/.test(value);
 const isBoolean: Check = (value) => typeof value === 'boolean';
+const isPasskeyLabel: Check = nonEmpty(64);
+/** PIN text as typed; strength rules are checked where it is used. */
+const isPin: Check = nonEmpty(64);
 
 /**
  * Largest key file accepted. KeePassXC takes any file as a key file; real
@@ -328,14 +384,33 @@ const UI_SHAPES: Record<UiRequest['kind'], [Record<string, Check>, Record<string
   'settings.save': [{ patch: isSettingsPatch }],
   'integration.info': [{}],
   'integration.forget_access': [{}],
+  'quick.list': [{}],
+  'quick.register': [
+    {
+      vaultId: isVaultId,
+      credentialId: isCredentialId,
+      prfSalt: isBase64Of32,
+      prfOutput: isBase64Of32,
+      label: isPasskeyLabel,
+    },
+  ],
+  'quick.unlock': [{ vaultId: isVaultId, credentialId: isCredentialId, prfOutput: isBase64Of32 }],
+  'quick.remove': [{ vaultId: isVaultId, credentialId: isCredentialId }],
+  'pin.set': [{ pin: isPin }],
+  'pin.unlock': [{ vaultId: isVaultId, pin: isPin }],
+  'pin.clear': [{}],
 };
+
+/** Own property only: `toString`, `__proto__` and friends are not message kinds. */
+export function shapeOf<T>(table: Record<string, T>, name: unknown): T | undefined {
+  return typeof name === 'string' && Object.hasOwn(table, name) ? table[name] : undefined;
+}
 
 /** Service worker side: a well-formed UI request (with `to` removed), else null. */
 export function parseUiRequest(message: unknown): UiRequest | null {
   if (!isObject(message) || message.to !== 'background' || typeof message.kind !== 'string')
     return null;
-  const shape = UI_SHAPES[message.kind as UiRequest['kind']] as
-    [Record<string, Check>, Record<string, Check>?] | undefined;
+  const shape = shapeOf(UI_SHAPES, message.kind);
   if (!shape) return null;
   const { to: _to, ...rest } = message;
   return matches(rest, { kind: () => true, ...shape[0] }, shape[1])
@@ -385,14 +460,27 @@ const ENGINE_SHAPES: Record<EngineRequest['op'], [Record<string, Check>, Record<
     dismiss: [{ key: nonEmpty(80) }],
     configure: [{ matchScheme: isBoolean }, { bestMatchOnly: isBoolean, allowExpired: isBoolean }],
     forget: [{}],
+    quick_list: [{}],
+    quick_register: [
+      {
+        vaultId: isVaultId,
+        credentialId: isCredentialId,
+        prfSalt: isBase64Of32,
+        prfOutput: isBase64Of32,
+        label: isPasskeyLabel,
+      },
+    ],
+    quick_unlock: [{ vaultId: isVaultId, credentialId: isCredentialId, prfOutput: isBase64Of32 }],
+    quick_remove: [{ vaultId: isVaultId, credentialId: isCredentialId }],
+    pin_seal: [{ pin: isPin }],
+    pin_unlock: [{ vaultId: isVaultId, pin: isPin, bundle: isSealedBundle }],
   };
 
 /** Offscreen side: a well-formed engine request, else null. */
 export function parseEngineRequest(message: unknown): EngineRequest | null {
   if (!isObject(message) || message.to !== 'offscreen' || !isObject(message.request)) return null;
   const request = message.request;
-  const shape = ENGINE_SHAPES[request.op as EngineRequest['op']] as
-    [Record<string, Check>, Record<string, Check>?] | undefined;
+  const shape = shapeOf(ENGINE_SHAPES, request.op);
   return shape && matches(request, { op: () => true, ...shape[0] }, shape[1])
     ? (request as unknown as EngineRequest)
     : null;
@@ -421,6 +509,14 @@ export function parseEngineEvent(message: unknown): EngineEvent | null {
     case 'engine.changed':
       return matches(message, { to: () => true, kind: () => true, status: isObject })
         ? { kind: 'engine.changed', status: message.status as unknown as EngineStatus }
+        : null;
+    case 'engine.pin_void':
+      return matches(message, {
+        to: () => true,
+        kind: () => true,
+        vaultId: (v) => v === null || isVaultId(v),
+      })
+        ? { kind: 'engine.pin_void', vaultId: message.vaultId as string | null }
         : null;
     default:
       return null;

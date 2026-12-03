@@ -230,6 +230,8 @@ test('creates a vault in the panel and a login for the shop', async () => {
   await f.locator('#confirm').fill(MASTER);
   await f.getByRole('checkbox').check();
   await f.getByRole('button', { name: 'Create vault' }).click();
+  // The wizard ends with the emergency kit offer (M5).
+  await f.locator('#kit-dialog').getByRole('button', { name: 'Later' }).click();
   await f.getByRole('button', { name: 'Add login' }).click();
   const dialog = f.locator('#entry-dialog');
   await dialog.locator('input[name="title"]').fill(SHOP.title);

@@ -4,7 +4,7 @@
  * in web pages, the HTTP authentication window), icons, the manifest and
  * `_locales` (generated from locales/ for the manifest name, description and
  * shortcut names only). The content script is a separate classic-script build
- * (vite.content.config.ts). Everything is bundled; nothing is fetched at run
+ * (vite.content.config.ts). M5: the passkey quick unlock window. Everything is bundled; nothing is fetched at run
  * time (invariant I5).
  *
  * HASKP_EXT_TEST_HOSTS=origin/*,... makes a TEST build for Playwright: the
@@ -144,6 +144,7 @@ export default defineConfig({
         menu: resolve(root, 'menu.html'),
         banner: resolve(root, 'banner.html'),
         httpauth: resolve(root, 'httpauth.html'),
+        'quick-unlock': resolve(root, 'quick-unlock.html'),
       },
       output: {
         entryFileNames: '[name].js',

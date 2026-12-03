@@ -1,7 +1,9 @@
 /**
  * Frame state machine: create, unlock, edit, sync and lock a vault, plus the
  * M3 data management (groups, recycle bin, full entry editing, history,
- * clone, move, search, vault settings, master key, backups, import, export).
+ * clone, move, search, vault settings, master key, backups, import, export)
+ * and M5 security features (passkey quick unlock, rollback warnings across
+ * sessions, emergency kit).
  *
  * No DOM here, so it runs under Vitest with a fake shell port. Plaintext only
  * lives in the open kdbxweb database and in values returned to the frame UI;
@@ -12,9 +14,11 @@ import {
   toBackupInfo,
   toDeviceInfo,
   toPrefs,
+  toQuickUnlockInfo,
   toVaultMeta,
   type BackupInfo,
   type DeviceInfo,
+  type QuickUnlockInfo,
   type InitMessage,
   type PendingStash,
   type Prefs,
@@ -34,7 +38,20 @@ import {
 import { resolvePlaceholders } from '@haskp/core/placeholders';
 import { searchEntryIds } from '@haskp/core/search';
 import { MIN_MASTER_SCORE, passwordStrength } from '@haskp/core/strength';
-import { SyncClient, SyncConflictError } from '@haskp/core/sync';
+import {
+  bundleBase64ToBytes,
+  credentialsFromKeyParts,
+  isSealedBundle,
+  keyPartsOf,
+  openKeyParts,
+  prfKey,
+  QuickUnlockError,
+  sealKeyParts,
+  wipeKeyParts,
+  type KeyParts,
+  type SealedBundle,
+} from '@haskp/core/quickunlock';
+import { ServerRolledBackError, SyncClient, SyncConflictError } from '@haskp/core/sync';
 import { generateTotp, readTotp, type TotpSettings } from '@haskp/core/totp';
 import * as vault from '@haskp/core/vault';
 import {
@@ -62,13 +79,22 @@ import {
 } from '@haskp/core/vault';
 import type { KdbxCredentials } from 'kdbxweb';
 import type { ClipboardService } from './clipboard';
+import type { KitFacts } from './emergency-kit';
 import { ShellError, type ShellLink } from './shell-link';
 import { PortTransport } from './transport';
 
 export type Screen = 'create' | 'unlock' | 'unlocked';
 export type Busy =
-  null | 'measuring' | 'encrypting' | 'uploading' | 'unlocking' | 'saving_settings' | 'restoring';
-export type SyncStatus = 'saved' | 'saving' | 'offline' | 'stashed';
+  | null
+  | 'measuring'
+  | 'encrypting'
+  | 'uploading'
+  | 'unlocking'
+  | 'saving_settings'
+  | 'restoring'
+  | 'passkey';
+/** `paused`: the server went back in time and the user has not chosen yet. */
+export type SyncStatus = 'saved' | 'saving' | 'offline' | 'stashed' | 'paused';
 export type LockReason = 'manual' | 'idle' | 'hidden' | 'remote' | 'deleted';
 export type ExportFormat = 'kdbx' | 'csv' | 'xml' | 'html';
 
@@ -104,7 +130,10 @@ export interface FrameState {
   expiringCount: number;
   sync: SyncStatus;
   notices: Notice[];
+  /** In this session the server went back in time; we hold the newer copy. */
   rolledBack: { server: number; seen: number } | null;
+  /** The server's copy is older than one this browser opened before (M5). */
+  olderServerCopy: { server: number; seen: number } | null;
   unsavedPrompt: boolean;
   prefs: Prefs;
   pending: PendingStash[];
@@ -116,6 +145,11 @@ export interface FrameState {
   /** Backup ring of the open vault (null until loaded). */
   backups: BackupInfo[] | null;
   backupsError: boolean;
+  /** Passkeys for panel quick unlock, all vaults (null until loaded, M5). */
+  passkeys: QuickUnlockInfo[] | null;
+  passkeysError: boolean;
+  /** Offer the emergency kit (right after a vault was created, M5). */
+  kitOffer: boolean;
 }
 
 export interface ControllerDeps {
@@ -149,6 +183,45 @@ const ERROR_KEYS: Record<string, string> = {
 };
 
 const TRANSIENT = new Set(['offline', 'network', 'timeout', 'closed', 'rate_limited']);
+/** Same limit as the server (`MAX_QUICK_UNLOCK_PER_VAULT`). */
+export const MAX_PASSKEYS = 10;
+
+/** i18n keys for quick unlock failures (WebAuthn codes come from the shell). */
+const QUICK_ERROR_KEYS: Record<string, string> = {
+  not_allowed: 'quick.cancelled',
+  cancelled: 'quick.cancelled',
+  unsupported: 'quick.unsupported',
+  prf_unsupported: 'quick.prf_unsupported',
+  failed: 'quick.failed',
+  quota_exceeded: 'quick.limit',
+  stale_epoch: 'quick.save_first',
+};
+
+export function quickErrorKey(error: unknown): string {
+  if (error instanceof QuickUnlockError) {
+    return error.code === 'stale' ? 'quick.stale' : 'quick.failed';
+  }
+  if (error instanceof ShellError && Object.hasOwn(QUICK_ERROR_KEYS, error.code)) {
+    return QUICK_ERROR_KEYS[error.code]!;
+  }
+  return errorKey(error);
+}
+
+/** Bundles travel as base64 of their JSON (opaque to the server). */
+export function encodeBundle(bundle: SealedBundle): string {
+  return btoa(JSON.stringify(bundle));
+}
+
+export function decodeBundle(text: string): SealedBundle {
+  let value: unknown;
+  try {
+    value = JSON.parse(atob(text));
+  } catch {
+    throw new QuickUnlockError('bad_bundle');
+  }
+  if (!isSealedBundle(value) || value.kind !== 'prf') throw new QuickUnlockError('bad_bundle');
+  return value;
+}
 const PUSH_DEBOUNCE_MS = 300;
 const RETRY_DELAYS_MS = [5_000, 15_000, 30_000, 60_000, 300_000];
 const IDLE_CHECK_MS = 10_000;
@@ -231,6 +304,7 @@ export class FrameController {
       sync: 'saved',
       notices: [],
       rolledBack: null,
+      olderServerCopy: null,
       unsavedPrompt: false,
       prefs: { ...DEFAULT_PREFS, generator: { ...DEFAULT_PREFS.generator } },
       pending: [...deps.init.pending],
@@ -240,6 +314,9 @@ export class FrameController {
       devicesError: false,
       backups: null,
       backupsError: false,
+      passkeys: null,
+      passkeysError: false,
+      kitOffer: false,
     };
   }
 
@@ -312,6 +389,7 @@ export class FrameController {
     } catch {
       // Defaults are fine; preferences are a convenience.
     }
+    await this.loadPasskeys();
     this.#idleTimer = setInterval(() => this.checkIdle(), IDLE_CHECK_MS);
   }
 
@@ -383,6 +461,7 @@ export class FrameController {
         screen: 'unlocked',
         busy: null,
         sync: 'saved',
+        kitOffer: true,
       });
       this.#refresh();
       this.touch();
@@ -399,18 +478,28 @@ export class FrameController {
     if (!this.#state.vaults.some((vault) => vault.vault_id === vaultId)) return false;
     this.#set({ busy: 'unlocking', error: null, selectedVaultId: vaultId });
     const credentials = makeCredentials(password, keyFile);
+    return (await this.#openSession(vaultId, credentials, 'unlock.wrong_password')) === 'ok';
+  }
+
+  /** Opens a vault with credentials; on failure sets `error` (the given key for a wrong key). */
+  async #openSession(
+    vaultId: string,
+    credentials: KdbxCredentials,
+    wrongKeyError: string,
+  ): Promise<'ok' | 'wrong_key' | 'failed'> {
     const transport = this.#transport(vaultId);
     let client: SyncClient;
     try {
       client = await SyncClient.open(transport, credentials);
     } catch (caught) {
-      const error = isKdbxError(caught, ErrorCodes.InvalidKey)
-        ? 'unlock.wrong_password'
+      const wrongKey = isKdbxError(caught, ErrorCodes.InvalidKey);
+      const error = wrongKey
+        ? wrongKeyError
         : isKdbxError(caught)
           ? 'unlock.corrupt'
           : errorKey(caught);
       this.#set({ busy: null, error });
-      return false;
+      return wrongKey ? 'wrong_key' : 'failed';
     }
     this.#session = { vaultId, client, transport, credentials };
     this.#rescuedSeen = 0;
@@ -421,11 +510,18 @@ export class FrameController {
       backups: null,
       notices: this.#state.notices.filter((n) => n.key !== 'sync.credentials_changed'),
     });
+    this.#noteOlderCopy(transport, client.revisionSeen);
     this.#refresh();
     this.#countExpiring();
     this.touch();
     await this.#mergePending(vaultId, credentials);
-    return true;
+    return 'ok';
+  }
+
+  /** After a download: warn while the server's copy is older than one seen before (M5). */
+  #noteOlderCopy(transport: PortTransport, revision: number): void {
+    const seen = transport.olderThanSeen;
+    this.#set({ olderServerCopy: seen !== undefined ? { server: revision, seen } : null });
   }
 
   /** KeePassXC shows expired and soon-expiring entries after unlocking. */
@@ -466,16 +562,25 @@ export class FrameController {
       return;
     }
     session.client = restored;
+    let rolledBack = false;
     await this.#enqueue(async () => {
       try {
-        await restored.pull();
+        if ((await restored.pull()) === 'server_rolled_back') {
+          // The kept changes are newer than the server: the user chooses (PLAN.md §4.6).
+          const latest = await session.transport.latestRevision();
+          this.#set({
+            rolledBack: { server: latest, seen: restored.revisionSeen },
+            sync: 'paused',
+          });
+          rolledBack = true;
+        }
       } catch {
         // Offline: keep the restored state dirty; push retries later.
       }
     });
     this.#refresh();
     this.#set({ pending: this.#state.pending.filter((item) => item !== stash) });
-    this.#schedulePush(0);
+    if (!rolledBack) this.#schedulePush(0);
   }
 
   downloadPending(vaultId: string): void {
@@ -1128,6 +1233,12 @@ export class FrameController {
       void this.#credentialsChanged();
       return;
     }
+    if (caught instanceof ServerRolledBackError) {
+      // Nothing is uploaded over an older server copy until the user chooses.
+      clearTimeout(this.#retryTimer);
+      this.#set({ rolledBack: { server: caught.server, seen: caught.seen }, sync: 'paused' });
+      return;
+    }
     if (caught instanceof SyncConflictError) {
       this.#set({ sync: 'offline' });
       this.#scheduleRetry();
@@ -1214,10 +1325,14 @@ export class FrameController {
       const outcome = await session.client.pull();
       if (outcome === 'server_rolled_back') {
         const latest = await session.transport.latestRevision();
-        this.#set({ rolledBack: { server: latest, seen: session.client.revisionSeen } });
+        this.#set({
+          rolledBack: { server: latest, seen: session.client.revisionSeen },
+          sync: 'paused',
+        });
         return;
       }
       if (outcome === 'unchanged') return;
+      this.#noteOlderCopy(session.transport, session.client.revisionSeen);
       this.#afterRemoteChange(before);
       if (session.client.dirty) this.#schedulePush(0);
     } catch (caught) {
@@ -1232,8 +1347,10 @@ export class FrameController {
     if (!session || !rolledBack) return;
     session.client.revisionSeen = rolledBack.server;
     session.client.markDirty();
-    this.#set({ rolledBack: null });
+    this.#set({ rolledBack: null, sync: 'saving' });
     await this.flush();
+    // Our copy is on the server again: its revision is the newest one now.
+    if (!session.client.dirty) this.#acceptCurrent(session);
   }
 
   /** Rollback answer: drop local state and load the server copy. */
@@ -1243,10 +1360,205 @@ export class FrameController {
     try {
       session.client = await SyncClient.open(session.transport, session.credentials);
       this.#set({ rolledBack: null, sync: 'saved' });
+      this.#acceptCurrent(session);
       this.#refresh();
     } catch (caught) {
       this.#handleSyncError(caught);
     }
+  }
+
+  /** The user keeps working with the older server copy (cross-session warning). */
+  acceptOlderCopy(): void {
+    const session = this.#session;
+    if (!session || !this.#state.olderServerCopy) return;
+    this.#acceptCurrent(session);
+  }
+
+  #acceptCurrent(session: Session): void {
+    this.#link.acceptRevision(session.vaultId, session.client.revisionSeen);
+    this.#set({ olderServerCopy: null });
+  }
+
+  // ------------------------------------------------------------ quick unlock (M5)
+
+  /** Passkeys of every vault this user can open (the server drops void ones). */
+  async loadPasskeys(): Promise<void> {
+    try {
+      const result = (await this.#link.ws('quick_unlock/list')) as { passkeys?: unknown };
+      const passkeys = Array.isArray(result.passkeys)
+        ? result.passkeys.map(toQuickUnlockInfo).filter((p): p is QuickUnlockInfo => p !== null)
+        : [];
+      this.#set({ passkeys, passkeysError: false });
+    } catch {
+      this.#set({ passkeysError: true });
+    }
+  }
+
+  passkeysFor(vaultId: string | null): QuickUnlockInfo[] {
+    return (this.#state.passkeys ?? []).filter((passkey) => passkey.vault_id === vaultId);
+  }
+
+  /** The server's current metadata of a vault (`credentials_epoch` may have moved on). */
+  async #freshMeta(vaultId: string): Promise<VaultMeta> {
+    const result = (await this.#link.ws('vaults/list')) as { vaults?: unknown[] };
+    const meta = (result.vaults ?? [])
+      .map(toVaultMeta)
+      .find((item): item is VaultMeta => item?.vault_id === vaultId);
+    if (!meta) throw new ShellError('not_found', 404);
+    this.#set({ vaults: this.#state.vaults.map((v) => (v.vault_id === vaultId ? meta : v)) });
+    return meta;
+  }
+
+  /**
+   * Registers a passkey for the open vault (PLAN.md §4.10). The shell runs
+   * WebAuthn and hands back the PRF output; the frame seals the composite
+   * key parts with it, and only the sealed bundle goes to the server.
+   */
+  async registerPasskey(label: string): Promise<string | null> {
+    const session = this.#requireSession();
+    const cleanLabel = label.replace(/\s+/g, ' ').trim().slice(0, 64);
+    if (!cleanLabel) return 'quick.label_required';
+    if (this.passkeysFor(session.vaultId).length >= MAX_PASSKEYS) return 'quick.limit';
+    this.#set({ busy: 'passkey' });
+    try {
+      // A new master key must be on the server first, or the bundle would
+      // carry the new key under the old epoch.
+      await this.flush();
+      if (session.client.dirty || session.transport.credentialsChanged) return 'quick.save_first';
+      const meta = await this.#freshMeta(session.vaultId);
+      const reply = await this.#link.webauthnCreate(meta.label, cleanLabel);
+      const prfOutput = bundleBase64ToBytes(reply.prf_output);
+      let parts: KeyParts | null = null;
+      try {
+        const key = await prfKey(prfOutput, session.vaultId);
+        parts = await keyPartsOf(session.client.db.credentials);
+        const sealed = await sealKeyParts(parts, key, {
+          kind: 'prf',
+          vaultId: session.vaultId,
+          epoch: meta.credentials_epoch,
+        });
+        await this.#link.ws('quick_unlock/put', {
+          vault_id: session.vaultId,
+          credential_id: reply.credential_id,
+          label: cleanLabel,
+          prf_salt: reply.prf_salt,
+          epoch: meta.credentials_epoch,
+          bundle: encodeBundle(sealed),
+        });
+      } finally {
+        prfOutput.fill(0);
+        if (parts) wipeKeyParts(parts);
+      }
+      await this.loadPasskeys();
+      this.#toast('quick.registered');
+      return null;
+    } catch (caught) {
+      return quickErrorKey(caught);
+    } finally {
+      this.#set({ busy: null });
+    }
+  }
+
+  async removePasskey(vaultId: string, credentialId: string): Promise<boolean> {
+    try {
+      await this.#link.ws('quick_unlock/delete', {
+        vault_id: vaultId,
+        credential_id: credentialId,
+      });
+      await this.loadPasskeys();
+      this.#toast('quick.removed');
+      return true;
+    } catch (caught) {
+      this.#notice({ key: errorKey(caught), tone: 'error' });
+      return false;
+    }
+  }
+
+  /** A passkey whose bundle no longer opens the vault is removed for good. */
+  async #dropPasskey(vaultId: string, credentialId: string): Promise<void> {
+    this.#set({
+      passkeys: (this.#state.passkeys ?? []).filter(
+        (p) => !(p.vault_id === vaultId && p.credential_id === credentialId),
+      ),
+    });
+    try {
+      await this.#link.ws('quick_unlock/delete', {
+        vault_id: vaultId,
+        credential_id: credentialId,
+      });
+    } catch {
+      // Offline: the server drops it with the next master key change anyway.
+    }
+  }
+
+  /** Unlocks with a registered passkey instead of the master password (M5). */
+  async unlockWithPasskey(vaultId: string): Promise<boolean> {
+    if (!this.#state.vaults.some((vault) => vault.vault_id === vaultId)) return false;
+    this.#set({ busy: 'unlocking', error: null, selectedVaultId: vaultId });
+    let used: QuickUnlockInfo | undefined;
+    let credentials: KdbxCredentials;
+    try {
+      await this.loadPasskeys();
+      const passkeys = this.passkeysFor(vaultId);
+      if (passkeys.length === 0) throw new QuickUnlockError('stale');
+      const meta = await this.#freshMeta(vaultId);
+      const reply = await this.#link.webauthnGet(
+        passkeys.map(({ credential_id, prf_salt }) => ({ credential_id, prf_salt })),
+      );
+      used = passkeys.find((passkey) => passkey.credential_id === reply.credential_id);
+      if (!used) throw new QuickUnlockError('bad_bundle');
+      const bundle = decodeBundle(used.bundle);
+      const prfOutput = bundleBase64ToBytes(reply.prf_output);
+      try {
+        const key = await prfKey(prfOutput, vaultId);
+        const parts = await openKeyParts(bundle, key, vaultId, meta.credentials_epoch);
+        try {
+          credentials = await credentialsFromKeyParts(parts);
+        } finally {
+          wipeKeyParts(parts);
+        }
+      } finally {
+        prfOutput.fill(0);
+      }
+    } catch (caught) {
+      if (used && caught instanceof QuickUnlockError && caught.code === 'stale') {
+        await this.#dropPasskey(vaultId, used.credential_id);
+      }
+      this.#set({ busy: null, error: quickErrorKey(caught) });
+      return false;
+    }
+    const outcome = await this.#openSession(vaultId, credentials, 'quick.stale');
+    // The key changed without a new epoch (e.g. an older backup restored).
+    if (outcome === 'wrong_key') await this.#dropPasskey(vaultId, used.credential_id);
+    return outcome === 'ok';
+  }
+
+  // ------------------------------------------------------------ emergency kit (M5)
+
+  /** What the emergency kit of the open vault shows (never a secret). */
+  emergencyKitFacts(): KitFacts {
+    const session = this.#requireSession();
+    const meta = this.#state.vaults.find((v) => v.vault_id === session.vaultId);
+    return {
+      vaultLabel: meta?.label ?? '',
+      vaultId: session.vaultId,
+      date: isoDate(this.#now()),
+      keyFile: Boolean(session.client.db.credentials.keyFileHash),
+    };
+  }
+
+  /** Saves the kit as an HTML file inside the frame. */
+  downloadEmergencyKit(documentHtml: string): void {
+    const session = this.#requireSession();
+    this.#download(
+      `${this.#labelOf(session.vaultId)} - emergency kit.html`,
+      toBuffer(new TextEncoder().encode(documentHtml)),
+      'text/html',
+    );
+  }
+
+  dismissKitOffer(): void {
+    this.#set({ kitOffer: false });
   }
 
   // ------------------------------------------------------------ prefs
@@ -1417,6 +1729,8 @@ export class FrameController {
       expiringCount: 0,
       backups: null,
       rolledBack: null,
+      olderServerCopy: null,
+      kitOffer: false,
       unsavedPrompt: false,
       sync: 'saved',
       busy: null,
