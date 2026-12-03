@@ -4,11 +4,15 @@ from __future__ import annotations
 
 import hashlib
 from pathlib import Path
+from typing import Any
 
+from aiohttp import web
+from aiohttp.test_utils import TestClient
 from homeassistant.components import frontend
 from homeassistant.core import HomeAssistant
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 
 from custom_components.ha_secure_keypass import panel
 from custom_components.ha_secure_keypass.const import DOMAIN, NAME
@@ -36,6 +40,26 @@ def sha256_hex(data: bytes) -> str:
 @pytest.fixture(autouse=True)
 def auto_enable_custom_integrations(enable_custom_integrations: None) -> None:
     """Let Home Assistant load integrations from custom_components/."""
+
+
+@pytest.fixture
+def aiohttp_client(aiohttp_client: ClientSessionGenerator) -> ClientSessionGenerator:
+    """Keep the router open once a test client runs, as Home Assistant does.
+
+    Home Assistant registers views after its HTTP server has started, and so
+    do these tests (``repairs`` and ``diagnostics`` load on demand). The test
+    stack's own ``aiohttp_client`` allows that, but pytest-aiohttp defines one
+    by the same name and whichever plugin loads last wins. Plugins load in
+    the order of the site-packages listing, which differs between machines:
+    CI got pytest-aiohttp's, which freezes the router.
+    """
+
+    async def start(app: Any, *args: Any, **kwargs: Any) -> TestClient:
+        if isinstance(app, web.Application):
+            app.router.freeze = lambda: None  # type: ignore[method-assign]
+        return await aiohttp_client(app, *args, **kwargs)
+
+    return start
 
 
 @pytest.fixture(autouse=True)
