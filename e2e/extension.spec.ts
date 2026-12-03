@@ -260,6 +260,11 @@ test('signs in with Home Assistant (OAuth + PKCE) and registers the browser', as
   await login.locator('input[name="username"]').fill(TEST_USER.username);
   await login.locator('input[name="password"]').fill(TEST_USER.password);
   await login.locator('input[name="password"]').press('Enter');
+  // Registering comes before looking up the user's name; checking it first
+  // tells which of the two stalled if this ever fails.
+  await expect
+    .poll(() => fake.devicesOf(TEST_USER.id).length, { message: 'browser registered' })
+    .toBe(1);
   await expect(options.locator('#signed-in')).toHaveText(`Signed in as ${TEST_USER.name}.`);
 
   const devices = fake.devicesOf(TEST_USER.id);
