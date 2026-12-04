@@ -1,0 +1,127 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Configura HA Secure KeyPass",
+        "description": "HA Secure KeyPass conserva casseforti di password cifrate (KDBX 4) in Home Assistant. Le casseforti vengono decifrate solo nel tuo browser; Home Assistant non vede mai la tua password principale né i tuoi segreti."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "HA Secure KeyPass è già configurato. È consentita una sola istanza."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Opzioni di HA Secure KeyPass",
+        "description": "Limiti e backup valgono per tutti gli utenti. Il contenuto delle casseforti resta cifrato; queste impostazioni non toccano mai i tuoi segreti.",
+        "data": {
+          "max_vault_mb": "Dimensione massima della cassaforte",
+          "backup_keep_recent": "Backup recenti da conservare",
+          "backup_keep_days": "Backup giornalieri da conservare (giorni)",
+          "show_in_sidebar": "Mostra nella barra laterale",
+          "sidebar_title": "Titolo nella barra laterale",
+          "stats_sensors": "Sensori statistici"
+        },
+        "data_description": {
+          "max_vault_mb": "I caricamenti più grandi vengono rifiutati. Gli allegati fanno crescere le casseforti.",
+          "backup_keep_recent": "I backup più recenti vengono sempre conservati.",
+          "backup_keep_days": "Inoltre, il backup più recente di ogni giorno viene conservato per questo numero di giorni. 0 lo disattiva.",
+          "show_in_sidebar": "Se disattivato, il pannello resta raggiungibile al suo indirizzo.",
+          "sidebar_title": "Nome mostrato nella barra laterale.",
+          "stats_sensors": "Consente ai proprietari di pubblicare i numeri di una cassaforte (voci, password deboli, riutilizzate e scadute, prossima scadenza) come sensori. Ogni proprietario lo attiva per cassaforte nel pannello. I nomi dei sensori mostrano il nome della cassaforte e tutti gli utenti possono vederli."
+        }
+      }
+    },
+    "error": {
+      "invalid_title": "Inserisci un titolo da 1 a 50 caratteri."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "vault_count": {
+        "name": "Casseforti"
+      },
+      "entries": {
+        "name": "Voci"
+      },
+      "weak": {
+        "name": "Password deboli"
+      },
+      "reused": {
+        "name": "Password riutilizzate"
+      },
+      "expired": {
+        "name": "Voci scadute"
+      },
+      "next_expiry": {
+        "name": "Prossima scadenza"
+      },
+      "last_modified": {
+        "name": "Ultima modifica"
+      },
+      "revision": {
+        "name": "Revisione"
+      },
+      "size": {
+        "name": "Dimensione"
+      }
+    }
+  },
+  "issues": {
+    "frontend_missing": {
+      "title": "Mancano i file del pannello di HA Secure KeyPass",
+      "description": "I file del pannello (la cartella frontend) non sono stati trovati, quindi il pannello delle casseforti non può aprirsi. Reinstalla l'integrazione da HACS o copia di nuovo i file della versione, poi riavvia Home Assistant."
+    },
+    "insecure_connection": {
+      "title": "HA Secure KeyPass richiede un indirizzo HTTPS",
+      "description": "Home Assistant non ha un indirizzo HTTPS. Il pannello delle casseforti si apre solo via HTTPS e l'estensione del browser avvisa con HTTP. Se un reverse proxy fornisce HTTPS, inserisci quell'indirizzo in Impostazioni > Sistema > Rete."
+    },
+    "weak_kdf": {
+      "title": "Casseforti con derivazione della chiave debole",
+      "description": "{count} cassaforte/i usano impostazioni deboli di derivazione della chiave, che rendono meno costoso indovinare la password principale da un backup trapelato. Apri la cassaforte nel pannello e usa Argon2id con almeno 64 MiB in Impostazioni cassaforte > Sicurezza."
+    },
+    "storage_near_limit": {
+      "title": "Casseforti vicine al limite di dimensione",
+      "description": "{count} cassaforte/i occupano più dell'80% del limite di {limit_mb} MB. I caricamenti oltre il limite vengono rifiutati. Rimuovi gli allegati grandi o alza il limite nelle opzioni dell'integrazione."
+    },
+    "new_device": {
+      "title": "Nuovo browser collegato a HA Secure KeyPass",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "Nuovo browser collegato",
+            "description": "{user} ha collegato un browser chiamato «{device}» a HA Secure KeyPass il {date}. Quel browser può scaricare le casseforti cifrate di {user}; per aprirle serve comunque la password principale.\n\nSe nessuno lo riconosce, scollegalo qui e chiedi a {user} di cambiare la password di Home Assistant.",
+            "menu_options": {
+              "confirm": "Conosco questo browser",
+              "revoke": "Scollega questo browser"
+            }
+          }
+        },
+        "abort": {
+          "not_loaded": "HA Secure KeyPass non è caricato.",
+          "device_gone": "Questo browser non è più collegato."
+        }
+      }
+    }
+  },
+  "services": {
+    "lock_all": {
+      "name": "Blocca tutte le casseforti",
+      "description": "Blocca ogni cassaforte aperta nel pannello e nelle estensioni del browser collegate, per tutti gli utenti. Le estensioni dimenticano anche il loro PIN di sessione."
+    },
+    "backup_now": {
+      "name": "Esegui ora il backup delle casseforti",
+      "description": "Copia il file attuale di ogni cassaforte nel suo anello di backup, poi applica i criteri di conservazione. Restituisce il numero di casseforti salvate."
+    },
+    "prune_backups": {
+      "name": "Sfoltisci i backup delle casseforti",
+      "description": "Elimina i backup che i criteri di conservazione nelle opzioni dell'integrazione non tengono più. Restituisce il numero di backup eliminati."
+    }
+  },
+  "exceptions": {
+    "not_loaded": {
+      "message": "HA Secure KeyPass non è caricato."
+    }
+  }
+}

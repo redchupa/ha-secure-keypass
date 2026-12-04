@@ -123,7 +123,13 @@ export class FrameHost {
   #language = '';
   #themeKey = '';
   #attached = false;
+  /** Last `window_active` sent to the frame (M7 `hide_when_inactive`). */
+  #windowActive: boolean | null = null;
   readonly #onWindowMessage = (event: MessageEvent): void => void this.#handshake(event);
+  /** Focus settles after the event (it may move into the frame): look a tick later. */
+  readonly #onWindowFocus = (): void => {
+    setTimeout(() => this.#sendWindowActive(false), 0);
+  };
 
   constructor(options: FrameHostOptions) {
     this.#options = options;
@@ -149,6 +155,9 @@ export class FrameHost {
     this.#language = hassLanguage(this.#hass);
     translator.setLanguage(this.#language);
     window.addEventListener('message', this.#onWindowMessage);
+    window.addEventListener('focus', this.#onWindowFocus);
+    window.addEventListener('blur', this.#onWindowFocus);
+    document.addEventListener('visibilitychange', this.#onWindowFocus);
     this.#readyTimer = setTimeout(() => {
       if (!this.#port) this.#options.onMissing();
     }, READY_TIMEOUT_MS);
@@ -157,6 +166,10 @@ export class FrameHost {
   /** Stops everything; the frame (and any unlocked vault in it) goes away with the element. */
   detach(): void {
     window.removeEventListener('message', this.#onWindowMessage);
+    window.removeEventListener('focus', this.#onWindowFocus);
+    window.removeEventListener('blur', this.#onWindowFocus);
+    document.removeEventListener('visibilitychange', this.#onWindowFocus);
+    this.#windowActive = null;
     clearTimeout(this.#readyTimer);
     void this.#unsubscribe?.();
     this.#unsubscribe = undefined;
@@ -192,6 +205,19 @@ export class FrameHost {
       this.#themeKey = key;
       this.#post({ type: 'theme_changed', theme });
     }
+  }
+
+  /**
+   * Tells the frame whether the browser window is the active one. The top
+   * document has focus while any of its frames has it, so this also holds
+   * while the user types in the frame; the frame asks again when it loses
+   * focus, because then this document may get no event of its own.
+   */
+  #sendWindowActive(always: boolean): void {
+    const active = document.visibilityState === 'visible' && document.hasFocus();
+    if (!always && active === this.#windowActive) return;
+    this.#windowActive = active;
+    this.#post({ type: 'window_active', active });
   }
 
   // ---------------------------------------------------------- handshake
@@ -230,6 +256,7 @@ export class FrameHost {
       channel.port2,
       ...pending.map((stash) => stash.data),
     ]);
+    this.#sendWindowActive(true);
 
     try {
       this.#unsubscribe = await hass.connection.subscribeMessage<unknown>(
@@ -310,6 +337,9 @@ export class FrameHost {
         this.#post({ type: 'hibp_range_result', req: message.req, ...result });
         return;
       }
+      case 'focus_check':
+        setTimeout(() => this.#sendWindowActive(true), 0);
+        return;
       case 'pong':
         return;
     }

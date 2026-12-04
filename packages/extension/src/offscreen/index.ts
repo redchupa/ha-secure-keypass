@@ -75,6 +75,17 @@ const engine = new VaultEngine({
   },
 });
 
+// The service worker has no window to ask for the browser's light or dark
+// mode; the monochrome toolbar icon needs it (M7).
+const darkMode = matchMedia('(prefers-color-scheme: dark)');
+function reportScheme(): void {
+  void chrome.runtime
+    .sendMessage({ to: 'background', kind: 'engine.scheme', dark: darkMode.matches })
+    .catch(() => undefined);
+}
+darkMode.addEventListener('change', reportScheme);
+reportScheme();
+
 /** Page match options from a request (only the fields it set). */
 function pageOptions(request: { formUrl?: string; httpAuth?: boolean }): PageMatchOptions {
   return {

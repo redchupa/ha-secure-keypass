@@ -3,15 +3,11 @@
  * language at run time, so pages use the shared runtime with the bundled
  * `locales/` catalogs; `_locales/` only names the extension in the manifest.
  */
-import { Translator, type Catalog, type Params } from '@haskp/core/i18n';
-import en from '../../../../locales/en.json';
-import ko from '../../../../locales/ko.json';
+import { Translator, type Params } from '@haskp/core/i18n';
+import { CATALOGS } from '@haskp/core/i18n/catalogs';
 import type { LanguageSetting } from './settings';
 
-export const translator = new Translator(
-  { en: en as Catalog, ko: ko as Catalog },
-  globalThis.navigator?.language ?? 'en',
-);
+export const translator = new Translator(CATALOGS, globalThis.navigator?.language ?? 'en');
 
 export type T = (key: string, params?: Params) => string;
 export const t: T = (key, params) => translator.t(key, params);

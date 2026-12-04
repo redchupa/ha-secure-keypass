@@ -187,6 +187,10 @@ export interface Prefs {
   autogenerate_password: boolean;
   autocomplete_usernames: boolean;
   generator: GeneratorPrefs;
+  /** Tighter rows and controls (KeePassXC `GUI_CompactMode`, M7). */
+  compact: boolean;
+  /** Cover the vault while the browser window is not the active one (M7). */
+  hide_when_inactive: boolean;
 }
 
 export const DEFAULT_PREFS: Readonly<Prefs> = Object.freeze({
@@ -207,6 +211,8 @@ export const DEFAULT_PREFS: Readonly<Prefs> = Object.freeze({
   autogenerate_password: true,
   autocomplete_usernames: true,
   generator: { ...DEFAULT_GENERATOR_PREFS },
+  compact: false,
+  hide_when_inactive: false,
 });
 
 /** Theme variables the shell may forward. */
@@ -307,6 +313,8 @@ export type FrameToShell =
   | { type: 'accept_revision'; vault_id: string; revision: number }
   /** HIBP k-anonymity: the first five hex digits of a password's SHA-1, nothing else (M6). */
   | { type: 'hibp_range'; req: number; prefix: string }
+  /** The frame lost focus: is the browser window still the active one? (M7) */
+  | { type: 'focus_check' }
   | { type: 'pong' };
 
 export type FrameToShellType = FrameToShell['type'];
@@ -322,6 +330,7 @@ export const FRAME_TO_SHELL: readonly FrameToShellType[] = [
   'webauthn_get',
   'accept_revision',
   'hibp_range',
+  'focus_check',
   'pong',
 ];
 
@@ -372,6 +381,8 @@ export type ShellToFrame =
   /** The public suffix list of one HIBP range, well-formed lines only (M6). */
   | { type: 'hibp_range_result'; req: number; ok: true; body: string }
   | { type: 'hibp_range_result'; req: number; ok: false; code: string }
+  /** Whether the browser window is the active one, for `hide_when_inactive` (M7). */
+  | { type: 'window_active'; active: boolean }
   | { type: 'ping' };
 
 export type ShellToFrameType = ShellToFrame['type'];
@@ -384,6 +395,7 @@ export const SHELL_TO_FRAME: readonly ShellToFrameType[] = [
   'language_changed',
   'webauthn_result',
   'hibp_range_result',
+  'window_active',
   'ping',
 ];
 
@@ -509,6 +521,9 @@ const PREFS_EXTRA: Shape = {
   autogenerate_password: isBool,
   autocomplete_usernames: isBool,
   generator: (v) => matches(v, GENERATOR_SHAPE),
+  // M7.
+  compact: isBool,
+  hide_when_inactive: isBool,
 };
 
 const PREFS_SHAPE: Shape = { ...PREFS_BASE, ...PREFS_EXTRA };
@@ -527,6 +542,53 @@ export function toPrefs(value: unknown): Prefs | null {
     table_columns: [...(prefs.table_columns ?? DEFAULT_PREFS.table_columns)],
     generator: { ...DEFAULT_GENERATOR_PREFS, ...prefs.generator },
   };
+}
+
+// ------------------------------------------------------ settings file (M7)
+
+/** The panel's settings as a file (KeePassXC `Config::importSettings`): no secrets. */
+export const PREFS_FILE_FORMAT = 'ha-secure-keypass/panel-settings';
+export const PREFS_FILE_VERSION = 1;
+/** A settings file is a few kilobytes; anything far bigger is not one. */
+export const PREFS_FILE_MAX_BYTES = 64 * 1024;
+
+export function prefsFile(prefs: Prefs): string {
+  return `${JSON.stringify(
+    { format: PREFS_FILE_FORMAT, version: PREFS_FILE_VERSION, prefs },
+    null,
+    2,
+  )}
+`;
+}
+
+/**
+ * The settings in a file from `prefsFile`: known keys with valid values
+ * only, so a file from a newer version still brings what this one knows.
+ * Null when the text is not such a file or holds nothing usable.
+ */
+export function parsePrefsFile(text: string): Partial<Prefs> | null {
+  if (text.length > PREFS_FILE_MAX_BYTES) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (
+    !isObject(parsed) ||
+    parsed.format !== PREFS_FILE_FORMAT ||
+    !Number.isSafeInteger(parsed.version) ||
+    (parsed.version as number) < 1 ||
+    !isObject(parsed.prefs)
+  ) {
+    return null;
+  }
+  const source = parsed.prefs;
+  const picked: Record<string, unknown> = {};
+  for (const [key, check] of Object.entries(PREFS_SHAPE)) {
+    if (Object.hasOwn(source, key) && check(source[key])) picked[key] = source[key];
+  }
+  return Object.keys(picked).length > 0 ? (picked as Partial<Prefs>) : null;
 }
 
 const WS_PAYLOADS: Record<FrameWsCommand, (payload: unknown) => boolean> = {
@@ -617,6 +679,7 @@ const FRAME_SHAPES: Record<FrameToShellType, (message: unknown) => boolean> = {
   accept_revision: (m) =>
     matches(m, { type: isString(20), vault_id: isVaultId, revision: isPositiveInt }),
   hibp_range: (m) => matches(m, { type: isString(20), req: isInt, prefix: isHibpPrefix }),
+  focus_check: (m) => matches(m, { type: isString(20) }),
   pong: (m) => matches(m, { type: isString(20) }),
 };
 
@@ -843,6 +906,7 @@ const SHELL_SHAPES: Record<ShellToFrameType, (message: Record<string, unknown>) 
     m.ok === true
       ? matches(m, { type: isString(20), req: isInt, ok: isBool, body: isString(MAX_RANGE_BYTES) })
       : matches(m, { type: isString(20), req: isInt, ok: isBool, code: isString(40) }),
+  window_active: (m) => matches(m, { type: isString(20), active: isBool }),
   ping: (m) => matches(m, { type: isString(20) }),
 };
 

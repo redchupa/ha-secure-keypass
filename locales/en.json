@@ -126,7 +126,8 @@
     "totp": "TOTP",
     "strength": "Strength",
     "more": "More actions",
-    "copy_url": "Copy address"
+    "copy_url": "Copy address",
+    "label": "Entries"
   },
   "entry": {
     "add_title": "Add login",
@@ -237,7 +238,19 @@
     "copy_on_double_click": "Double-click a username or password to copy it",
     "confirm_recycle": "Ask before moving to the recycle bin",
     "autogenerate_password": "Generate a password for new entries",
-    "autocomplete_usernames": "Suggest usernames used before"
+    "autocomplete_usernames": "Suggest usernames used before",
+    "compact": "Compact mode (smaller rows and buttons)",
+    "hide_when_inactive": "Hide the vault while this window is not active",
+    "cover_text": "Hidden while this window is not active. Come back to this window to see the vault.",
+    "file": "Settings file",
+    "file_hint": "Save these settings to a file or load them from one, for example to move them to another Home Assistant. The file holds no passwords.",
+    "export": "Export settings",
+    "import": "Import settings",
+    "imported": {
+      "one": "Imported {count} setting",
+      "other": "Imported {count} settings"
+    },
+    "import_invalid": "This is not a settings file from HA Secure KeyPass."
   },
   "sync": {
     "saved": "Saved",
@@ -475,7 +488,59 @@
       "shortcuts": "Keyboard shortcuts",
       "shortcuts_change": "Change shortcuts",
       "shortcut_none": "not set",
-      "permission_needed": "Chrome did not grant the permission."
+      "permission_needed": "Chrome did not grant the permission.",
+      "appearance": "Appearance",
+      "theme": "Theme",
+      "theme_system": "Same as the browser",
+      "theme_light": "Light",
+      "theme_dark": "Dark",
+      "compact": "Compact: smaller buttons and spacing",
+      "monochrome_icon": "Black-and-white toolbar icon that follows the browser's light or dark mode",
+      "settings_file": "Settings file",
+      "settings_file_hint": "Save these settings to a file and load them in another browser. The file has no sign-in, password, key file or vault data, and leaves out this browser's name and vault choice. In the other browser, allow access to the Home Assistant addresses and page integration again.",
+      "settings_export": "Save to a file",
+      "settings_import": "Load from a file",
+      "settings_imported": {
+        "one": "Loaded {count} setting.",
+        "other": "Loaded {count} settings."
+      },
+      "settings_import_invalid": "This is not a KeyPass settings file, or it has no usable settings.",
+      "diagnostics": "Diagnostics",
+      "diagnostics_hint": "Copy this when you report a problem. It has versions and states only: no addresses, names, tokens or vault contents.",
+      "diagnostics_copy": "Copy",
+      "diagnostics_copied": "Copied."
+    },
+    "guide": {
+      "title": "Getting started",
+      "step_address": "Add your Home Assistant address below.",
+      "step_allow": "Allow access to that address when Chrome asks.",
+      "step_sign_in": "Sign in with your Home Assistant account.",
+      "step_vault": "Choose the vault to use. Vaults are created in the Home Assistant panel.",
+      "step_unlock": "Click the toolbar button and unlock with your master password.",
+      "done": "done",
+      "tier1_title": "Always:",
+      "tier1": "the extension sees a page only when you use its toolbar button, context menu or a shortcut there, and fills the login you pick.",
+      "tier2_title": "Optional, page integration:",
+      "tier2": "icons in login fields, an offer to save logins, codes and the generator in pages. Chrome then asks to let the extension read and change data on all sites. You can turn it off again below.",
+      "tier2_on": "Page integration is on.",
+      "tier2_off": "Page integration is off."
+    },
+    "help": {
+      "title": "Troubleshooting",
+      "connect_q": "Home Assistant can't be reached",
+      "connect_a": "Use the address you open Home Assistant with in this browser, with http:// or https:// and the port, and allow access to it. A certificate the browser does not trust stops the connection. The integration must be installed and set up in Home Assistant.",
+      "sign_in_q": "Signing in fails",
+      "sign_in_a": "The sign-in window is Home Assistant's own login page. If it closes without signing you in, try again, or create a long-lived access token in Home Assistant (Profile › Security) and use it under Sign-in.",
+      "icons_q": "No icons in login fields",
+      "icons_a": "Icons need page integration and an unlocked vault. Reload the page after turning page integration on. A site rule may ignore the site; some fields are found only with improved field detection in a site rule.",
+      "chrome_offers_q": "Chrome also offers to save passwords",
+      "chrome_offers_a": "Turn it off under Chrome's password saving on this page, or in Chrome's own password manager settings.",
+      "locks_q": "The vault locks by itself",
+      "locks_a": "It locks after the time set under Security without using the extension, when the computer locks (if that is on), when an administrator locks all vaults in Home Assistant, and when this browser is signed out or removed in the panel.",
+      "offline_q": "Changes made while Home Assistant was unreachable",
+      "offline_a": "They stay encrypted in this browser and are uploaded and merged when Home Assistant can be reached again. Signing out asks first while such changes wait.",
+      "removed_q": "This browser was removed in the panel",
+      "removed_a": "It is signed out and its vault locks. Sign in again here to connect it as a new browser."
     },
     "errors": {
       "not_logged_in": "Sign in to Home Assistant on the settings page.",
@@ -667,6 +732,27 @@
     "history": "Copy the history",
     "run": "Clone",
     "suffix": " - Clone"
+  },
+  "shortcuts": {
+    "title": "Keyboard shortcuts",
+    "action": "Action",
+    "keys": "Keys",
+    "search": "Search",
+    "rows": "Move between entries",
+    "edit_entry": "Edit the entry",
+    "new_entry": "New entry",
+    "clone_entry": "Clone the entry",
+    "delete_entry": "Delete the entry",
+    "copy_username": "Copy the username",
+    "copy_password": "Copy the password",
+    "copy_url": "Copy the address",
+    "open_url": "Open the address",
+    "copy_totp": "Copy the TOTP code",
+    "lock": "Lock the vault",
+    "settings": "Settings",
+    "vault_settings": "Vault settings",
+    "help": "Show this list",
+    "browser_note": "In a browser tab, Ctrl+N and Ctrl+T belong to the browser: use Alt+N and Alt+T. Shortcuts work while the vault has the keyboard focus."
   },
   "move": {
     "title": "Move to group",

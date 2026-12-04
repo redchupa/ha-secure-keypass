@@ -37,6 +37,7 @@ import {
   MAX_LENGTH,
   type GeneratorOptions,
 } from '@haskp/core/generator';
+import { applyAppearance } from '../shared/appearance';
 import { applyLanguage, t, translator } from '../shared/i18n';
 import {
   askBackground,
@@ -349,6 +350,7 @@ export class PopupApp extends LitElement {
     try {
       const state = await askBackground<UiState>({ kind: 'state' });
       applyLanguage(state.settings.language);
+      applyAppearance(state.settings);
       const wasReady = this.state?.status === 'ready';
       this.state = state;
       if (state.vaults?.length) this.vaults = state.vaults;

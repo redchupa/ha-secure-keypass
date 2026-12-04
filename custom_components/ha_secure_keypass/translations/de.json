@@ -1,0 +1,127 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "HA Secure KeyPass einrichten",
+        "description": "HA Secure KeyPass speichert verschlüsselte Passworttresore (KDBX 4) in Home Assistant. Tresore werden nur in deinem Browser entschlüsselt; Home Assistant sieht nie dein Master-Passwort oder deine Geheimnisse."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "HA Secure KeyPass ist bereits eingerichtet. Es ist nur eine Instanz erlaubt."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Optionen von HA Secure KeyPass",
+        "description": "Grenzen und Sicherungen gelten für alle Benutzer. Tresorinhalte bleiben verschlüsselt; diese Einstellungen berühren deine Geheimnisse nie.",
+        "data": {
+          "max_vault_mb": "Maximale Tresorgröße",
+          "backup_keep_recent": "Aufzubewahrende neueste Sicherungen",
+          "backup_keep_days": "Aufzubewahrende Tagessicherungen (Tage)",
+          "show_in_sidebar": "In der Seitenleiste anzeigen",
+          "sidebar_title": "Titel in der Seitenleiste",
+          "stats_sensors": "Statistiksensoren"
+        },
+        "data_description": {
+          "max_vault_mb": "Größere Uploads werden abgelehnt. Anhänge lassen Tresore wachsen.",
+          "backup_keep_recent": "Die neuesten Sicherungen werden immer aufbewahrt.",
+          "backup_keep_days": "Zusätzlich wird die neueste Sicherung jedes Tages so viele Tage aufbewahrt. 0 schaltet das aus.",
+          "show_in_sidebar": "Wenn aus, ist das Panel weiterhin unter seiner Adresse erreichbar.",
+          "sidebar_title": "Name in der Seitenleiste.",
+          "stats_sensors": "Erlaubt Tresorbesitzern, die Zahlen eines Tresors (Einträge, schwache, mehrfach verwendete und abgelaufene Passwörter, nächster Ablauf) als Sensoren zu veröffentlichen. Jeder Besitzer schaltet es im Panel pro Tresor ein. Die Sensornamen zeigen den Tresornamen, und alle Benutzer können sie sehen."
+        }
+      }
+    },
+    "error": {
+      "invalid_title": "Gib einen Titel mit 1 bis 50 Zeichen ein."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "vault_count": {
+        "name": "Tresore"
+      },
+      "entries": {
+        "name": "Einträge"
+      },
+      "weak": {
+        "name": "Schwache Passwörter"
+      },
+      "reused": {
+        "name": "Mehrfach verwendete Passwörter"
+      },
+      "expired": {
+        "name": "Abgelaufene Einträge"
+      },
+      "next_expiry": {
+        "name": "Nächster Ablauf"
+      },
+      "last_modified": {
+        "name": "Zuletzt geändert"
+      },
+      "revision": {
+        "name": "Revision"
+      },
+      "size": {
+        "name": "Größe"
+      }
+    }
+  },
+  "issues": {
+    "frontend_missing": {
+      "title": "Panel-Dateien von HA Secure KeyPass fehlen",
+      "description": "Die Panel-Dateien (der Ordner frontend) wurden nicht gefunden, daher kann das Tresor-Panel nicht geöffnet werden. Installiere die Integration über HACS neu oder kopiere die Release-Dateien erneut und starte Home Assistant dann neu."
+    },
+    "insecure_connection": {
+      "title": "HA Secure KeyPass braucht eine HTTPS-Adresse",
+      "description": "Home Assistant hat keine HTTPS-Adresse. Das Tresor-Panel öffnet sich nur über HTTPS, und die Browsererweiterung warnt bei HTTP. Wenn ein Reverse-Proxy HTTPS bereitstellt, trage diese Adresse unter Einstellungen > System > Netzwerk ein."
+    },
+    "weak_kdf": {
+      "title": "Tresore mit schwacher Schlüsselableitung",
+      "description": "{count} Tresor(e) verwenden schwache Einstellungen für die Schlüsselableitung, wodurch das Erraten des Master-Passworts aus einer abgeflossenen Sicherung billiger wird. Öffne den Tresor im Panel und verwende unter Tresoreinstellungen > Sicherheit Argon2id mit mindestens 64 MiB."
+    },
+    "storage_near_limit": {
+      "title": "Tresore nahe an der Größengrenze",
+      "description": "{count} Tresor(e) belegen mehr als 80 % der Grenze von {limit_mb} MB. Uploads über der Grenze werden abgelehnt. Entferne große Anhänge oder erhöhe die Grenze in den Optionen der Integration."
+    },
+    "new_device": {
+      "title": "Neuer Browser mit HA Secure KeyPass verbunden",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "Neuer Browser verbunden",
+            "description": "{user} hat am {date} einen Browser namens „{device}“ mit HA Secure KeyPass verbunden. Dieser Browser kann die verschlüsselten Tresore von {user} herunterladen; zum Öffnen braucht er weiterhin das Master-Passwort.\n\nWenn niemand ihn kennt, trenne ihn hier und bitte {user}, das Home-Assistant-Passwort zu ändern.",
+            "menu_options": {
+              "confirm": "Ich kenne diesen Browser",
+              "revoke": "Diesen Browser trennen"
+            }
+          }
+        },
+        "abort": {
+          "not_loaded": "HA Secure KeyPass ist nicht geladen.",
+          "device_gone": "Dieser Browser ist nicht mehr verbunden."
+        }
+      }
+    }
+  },
+  "services": {
+    "lock_all": {
+      "name": "Alle Tresore sperren",
+      "description": "Sperrt jeden geöffneten Tresor im Panel und in verbundenen Browsererweiterungen, für alle Benutzer. Erweiterungen vergessen auch ihre Sitzungs-PIN."
+    },
+    "backup_now": {
+      "name": "Tresore jetzt sichern",
+      "description": "Kopiert die aktuelle Datei jedes Tresors in seinen Sicherungsring und wendet dann die Aufbewahrungsregeln an. Gibt die Zahl der gesicherten Tresore zurück."
+    },
+    "prune_backups": {
+      "name": "Tresorsicherungen aufräumen",
+      "description": "Löscht die Sicherungen, die die Aufbewahrungsregeln in den Optionen der Integration nicht mehr behalten. Gibt die Zahl der gelöschten Sicherungen zurück."
+    }
+  },
+  "exceptions": {
+    "not_loaded": {
+      "message": "HA Secure KeyPass ist nicht geladen."
+    }
+  }
+}

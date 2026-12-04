@@ -24,7 +24,7 @@ async def test_setup_and_unload_entry(hass: HomeAssistant, frontend_dir: Path) -
     assert entry.state is ConfigEntryState.LOADED
     assert isinstance(entry.runtime_data, HaSecureKeyPassData)
     assert entry.runtime_data.frame_html is not None
-    assert entry.runtime_data.integration_version == "0.0.1"
+    assert entry.runtime_data.integration_version == "1.0.0"
 
     assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()

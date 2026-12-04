@@ -2,12 +2,24 @@
  * Toolbar icon state (PARITY G-2): not connected / sign-in needed / locked /
  * ready. Colour icon only when the vault is open; "!" marks states that need
  * the user in the settings page. The tooltip says which state it is.
+ *
+ * M7: the monochrome icon (KeePassXC-Browser `useMonochromeToolbarIcon`) is a
+ * black glyph on a light toolbar and a white one on a dark toolbar, faded
+ * when the vault is not open. It follows the browser's mode, which is what
+ * the toolbar shows, not the extension's own theme setting.
  */
+import type { ColorScheme } from '../shared/appearance';
 import type { UiStatus } from '../shared/messages';
 import { t } from '../shared/i18n';
 
-const COLOR = { 16: 'icons/icon-16.png', 32: 'icons/icon-32.png' };
-const GRAY = { 16: 'icons/gray-16.png', 32: 'icons/gray-32.png' };
+type IconPaths = Readonly<Record<16 | 32, string>>;
+
+const paths = (name: string): IconPaths => ({
+  16: `icons/${name}-16.png`,
+  32: `icons/${name}-32.png`,
+});
+const COLOR = paths('icon');
+const GRAY = paths('gray');
 
 export interface BadgeLook {
   icon: 'color' | 'gray';
@@ -29,10 +41,22 @@ export function badgeLook(status: UiStatus): BadgeLook {
   }
 }
 
-export async function renderBadge(status: UiStatus): Promise<void> {
+export interface IconStyle {
+  monochrome: boolean;
+  /** The browser's mode as last reported by an extension page. */
+  scheme: ColorScheme;
+}
+
+export function iconPaths(look: BadgeLook, style: IconStyle): IconPaths {
+  if (!style.monochrome) return look.icon === 'color' ? COLOR : GRAY;
+  const glyph = style.scheme === 'dark' ? 'mono-white' : 'mono-black';
+  return paths(look.icon === 'color' ? glyph : `${glyph}-off`);
+}
+
+export async function renderBadge(status: UiStatus, style: IconStyle): Promise<void> {
   const look = badgeLook(status);
   await Promise.all([
-    chrome.action.setIcon({ path: look.icon === 'color' ? COLOR : GRAY }),
+    chrome.action.setIcon({ path: { ...iconPaths(look, style) } }),
     chrome.action.setBadgeText({ text: look.text }),
     chrome.action.setBadgeBackgroundColor({ color: look.color }),
     chrome.action.setTitle({ title: `${t('common.app_name')} — ${t(look.titleKey)}` }),

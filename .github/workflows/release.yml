@@ -1,0 +1,47 @@
+name: Release
+
+# A published GitHub release gets its files: the HACS zip of the integration
+# (hacs.json `filename`), the extension zip to load unpacked, the same
+# extension for a Chrome Web Store upload and the SHA-256 sums. They are built
+# here from the tagged commit, never on a developer machine.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  assets:
+    name: Build and attach release files
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # upload release assets
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          cache: npm
+      # .npmrc sets ignore-scripts=true: dependency install scripts never run.
+      - run: npm ci
+      - run: npm audit --audit-level=moderate
+      - run: npm test
+      - run: npm run build
+      # Fails unless the tag is v<version> of every manifest and package.json.
+      - run: node scripts/make-release.mjs --tag "$TAG"
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+      - name: Attach the files to the release
+        run: |
+          version="${TAG#v}"
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber \
+            dist/release/ha_secure_keypass.zip \
+            "dist/release/ha-secure-keypass-extension-${version}.zip" \
+            "dist/release/ha-secure-keypass-extension-${version}-chrome-web-store.zip" \
+            dist/release/SHA256SUMS.txt
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}

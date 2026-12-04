@@ -13,7 +13,24 @@
         --primary-background-color: #fafafa;
         --card-background-color: #ffffff;
         --primary-text-color: #212121;
+        --secondary-text-color: #727272;
         --divider-color: rgba(0, 0, 0, 0.12);
+        --error-color: #db4437;
+        --warning-color: #ffa600;
+        --success-color: #43a047;
+        background: var(--primary-background-color);
+        color: var(--primary-text-color);
+        /* Home Assistant's page font, which the shell's title bar inherits. */
+        font-family: Roboto, 'Noto Sans', sans-serif;
+      }
+      /* Home Assistant's default dark theme (__fake.setDark, ?dark). */
+      html.dark,
+      html.dark body {
+        --primary-background-color: #111111;
+        --card-background-color: #1c1c1c;
+        --primary-text-color: #e1e1e1;
+        --secondary-text-color: #9b9b9b;
+        --divider-color: rgba(225, 225, 225, 0.12);
       }
       ha-secure-keypass-panel {
         height: 100vh;

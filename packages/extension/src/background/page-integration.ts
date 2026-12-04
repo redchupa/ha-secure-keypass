@@ -11,6 +11,7 @@
  * - Sent forms wait in `chrome.storage.session` (memory only, trusted
  *   contexts) for the save banner: 60 seconds or 3 page loads in the tab.
  */
+import { displayHost } from '@haskp/core/urlmatch/idn';
 import { originOf } from '@haskp/core/urlmatch/origin';
 import { t } from '../shared/i18n';
 import { ExtensionError, type GroupChoice, type LoginSummary } from '../shared/messages';
@@ -166,9 +167,10 @@ function siteFor(settings: ExtensionSettings, frame: FrameSender): SiteBehaviour
   );
 }
 
+/** Site name shown in the menu and banner (an IDN in Unicode only when safe). */
 function hostOf(url: string): string {
   try {
-    return new URL(url).host;
+    return displayHost(new URL(url).host);
   } catch {
     return url;
   }

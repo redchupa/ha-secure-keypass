@@ -33,6 +33,7 @@ import {
 import { argon2d, argon2id } from 'hash-wasm';
 import * as kdbxweb from 'kdbxweb';
 import { generateTotp, parseTotpSettings } from '../packages/core/src/totp/index';
+import { expectAccessible } from './a11y';
 import { FakeHomeAssistant, PANEL_TOKEN, TEST_USER } from './fake-ha.mjs';
 import { startSite } from './site-m4.mjs';
 
@@ -287,6 +288,17 @@ test('single form: clicking the username field opens the menu and fills both fie
   await expect(menu.locator('button.login').first()).toContainText('Shop vault login');
   // The page has no way to see the list: it lives in the extension's frame.
   expect(await page.content()).not.toContain('Shop vault login');
+  await expectAccessible(menu, 'account menu');
+  if (process.env.HASKP_SCREENSHOTS) {
+    // README screenshot: the account menu under the page's username field.
+    await page.screenshot({
+      path: resolve(process.env.HASKP_SCREENSHOTS, 'extension-menu.png'),
+      clip: { x: 0, y: 0, width: 640, height: 420 },
+    });
+  }
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expectAccessible(menu, 'account menu (dark)');
+  await page.emulateMedia({ colorScheme: null });
   await pickFirstLogin(page);
   await expect(page.locator('#username')).toHaveValue(SHOP.userName);
   await expect(page.locator('#password')).toHaveValue(SHOP.password);
@@ -373,6 +385,7 @@ test('save banner: a new login sent by the page is offered and saved', async () 
   await page.waitForURL(/\/welcome$/);
   const banner = await extensionFrame(page, '/banner.html');
   await expect(banner.getByText('new-user@example.com')).toBeVisible();
+  await expectAccessible(banner, 'save banner');
   await armed(banner);
   await banner.locator('#banner-save').click();
   await noFrame(page, '/banner.html');
@@ -420,6 +433,7 @@ test('generator: a sign-up form gets the same new password twice', async () => {
   await armed(menu);
   const generated = (await menu.locator('#generated').textContent())?.trim() ?? '';
   expect(generated.length).toBeGreaterThanOrEqual(16);
+  await expectAccessible(menu, 'page generator');
   await menu.locator('button.primary').click();
   await expect(page.locator('#new-password')).toHaveValue(generated);
   await expect(page.locator('#confirm-password')).toHaveValue(generated);

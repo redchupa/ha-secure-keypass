@@ -243,7 +243,7 @@ try {
   // ---- M3: preferences, master key change, backups (real server, real disk).
   const vaultId = disk?.vault.vault_id;
   await frame.locator('#menu-view').click();
-  const tagsColumn = frame.getByRole('menuitemcheckbox', { name: 'Tags' }).locator('input');
+  const tagsColumn = frame.getByRole('checkbox', { name: 'Tags' });
   const tagsOn = !(await tagsColumn.isChecked());
   await tagsColumn.setChecked(tagsOn);
   await page.keyboard.press('Escape');

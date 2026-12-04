@@ -109,10 +109,11 @@ const SAMPLES: FrameToShell[] = [
   { type: 'webauthn_get', req: 6, passkeys: [] } as FrameToShell,
   { type: 'hibp_range', req: 7, prefix: '5BAA6' },
   { type: 'accept_revision', vault_id: VAULT, revision: 2 },
+  { type: 'focus_check' },
   { type: 'pong' } as FrameToShell,
 ];
 
-const CARD_TYPES = ['request_blob', 'open_url', 'webauthn_get', 'pong'];
+const CARD_TYPES = ['request_blob', 'open_url', 'webauthn_get', 'focus_check', 'pong'];
 
 describe('Lovelace card policy (M6)', () => {
   it('lets the panel ask for everything', () => {

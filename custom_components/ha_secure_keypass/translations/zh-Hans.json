@@ -1,0 +1,127 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "设置 HA Secure KeyPass",
+        "description": "HA Secure KeyPass 在 Home Assistant 中保存加密的密码库 (KDBX 4)。密码库只在你的浏览器中解密；Home Assistant 永远看不到你的主密码或机密。"
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "HA Secure KeyPass 已经设置。只允许一个实例。"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "HA Secure KeyPass 选项",
+        "description": "限制和备份适用于所有用户。密码库内容保持加密；这些设置从不触及你的机密。",
+        "data": {
+          "max_vault_mb": "密码库最大大小",
+          "backup_keep_recent": "保留的最近备份数",
+          "backup_keep_days": "保留每日备份的天数",
+          "show_in_sidebar": "在侧边栏中显示",
+          "sidebar_title": "侧边栏标题",
+          "stats_sensors": "统计传感器"
+        },
+        "data_description": {
+          "max_vault_mb": "超过此大小的上传会被拒绝。附件会让密码库变大。",
+          "backup_keep_recent": "始终保留最新的备份。",
+          "backup_keep_days": "此外，每天最新的一份备份会保留这么多天。0 表示关闭。",
+          "show_in_sidebar": "关闭后，仍可通过面板地址打开。",
+          "sidebar_title": "侧边栏中显示的名称。",
+          "stats_sensors": "允许密码库所有者把密码库的数字（条目数、弱密码、重复使用和已过期的密码、下次到期）发布为传感器。每位所有者在面板中按密码库分别开启。传感器名称会显示密码库名称，所有用户都能看到。"
+        }
+      }
+    },
+    "error": {
+      "invalid_title": "请输入 1 到 50 个字符的标题。"
+    }
+  },
+  "entity": {
+    "sensor": {
+      "vault_count": {
+        "name": "密码库"
+      },
+      "entries": {
+        "name": "条目"
+      },
+      "weak": {
+        "name": "弱密码"
+      },
+      "reused": {
+        "name": "重复使用的密码"
+      },
+      "expired": {
+        "name": "已过期条目"
+      },
+      "next_expiry": {
+        "name": "下次到期"
+      },
+      "last_modified": {
+        "name": "上次修改"
+      },
+      "revision": {
+        "name": "修订号"
+      },
+      "size": {
+        "name": "大小"
+      }
+    }
+  },
+  "issues": {
+    "frontend_missing": {
+      "title": "缺少 HA Secure KeyPass 面板文件",
+      "description": "找不到面板文件（frontend 文件夹），因此无法打开密码库面板。请从 HACS 重新安装集成，或重新复制发布文件，然后重启 Home Assistant。"
+    },
+    "insecure_connection": {
+      "title": "HA Secure KeyPass 需要 HTTPS 地址",
+      "description": "Home Assistant 没有 HTTPS 地址。密码库面板只能通过 HTTPS 打开，浏览器扩展在 HTTP 下会发出警告。如果反向代理提供 HTTPS，请在 设置 > 系统 > 网络 中填写该地址。"
+    },
+    "weak_kdf": {
+      "title": "密钥派生较弱的密码库",
+      "description": "{count} 个密码库使用了较弱的密钥派生设置，使得从泄露的备份中猜测主密码更容易。请在面板中打开密码库，并在 密码库设置 > 安全 中使用至少 64 MiB 的 Argon2id。"
+    },
+    "storage_near_limit": {
+      "title": "接近大小上限的密码库",
+      "description": "{count} 个密码库已使用超过上限 {limit_mb} MB 的 80%。超出上限的上传会被拒绝。请删除大的附件，或在集成选项中提高上限。"
+    },
+    "new_device": {
+      "title": "新的浏览器已连接到 HA Secure KeyPass",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "新的浏览器已连接",
+            "description": "{user} 于 {date} 将名为“{device}”的浏览器连接到了 HA Secure KeyPass。该浏览器可以下载 {user} 的加密密码库；打开它们仍需要主密码。\n\n如果没有人认识它，请在这里断开它，并让 {user} 更改 Home Assistant 密码。",
+            "menu_options": {
+              "confirm": "我认识这个浏览器",
+              "revoke": "断开这个浏览器"
+            }
+          }
+        },
+        "abort": {
+          "not_loaded": "HA Secure KeyPass 未加载。",
+          "device_gone": "这个浏览器已不再连接。"
+        }
+      }
+    }
+  },
+  "services": {
+    "lock_all": {
+      "name": "锁定所有密码库",
+      "description": "为所有用户锁定面板和已连接的浏览器扩展中所有打开的密码库。扩展也会忘记其会话 PIN。"
+    },
+    "backup_now": {
+      "name": "立即备份密码库",
+      "description": "把每个密码库的当前文件复制到它的备份环中，然后应用保留策略。返回已备份的密码库数量。"
+    },
+    "prune_backups": {
+      "name": "清理密码库备份",
+      "description": "删除集成选项中的保留策略不再保留的备份。返回已删除的备份数量。"
+    }
+  },
+  "exceptions": {
+    "not_loaded": {
+      "message": "HA Secure KeyPass 未加载。"
+    }
+  }
+}

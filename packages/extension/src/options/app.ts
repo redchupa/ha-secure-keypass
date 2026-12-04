@@ -2,7 +2,8 @@
  * Options page (PLAN.md §4.8, §4.9): Home Assistant addresses with their
  * optional host permissions, sign-in (OAuth or a pasted long-lived token),
  * this browser's device name, the vault to use and its key file, locking,
- * matching, language. M5: quick unlock (passkeys, session PIN).
+ * matching, language. M5: quick unlock (passkeys, session PIN). M7: getting
+ * started, appearance, settings file, troubleshooting and diagnostics.
  */
 import { css, html, LitElement, nothing, type TemplateResult } from 'lit';
 import {
@@ -13,6 +14,7 @@ import {
   mdiFileKeyOutline,
   mdiSync,
 } from '@mdi/js';
+import { applyAppearance } from '../shared/appearance';
 import { applyLanguage, t, translator } from '../shared/i18n';
 import {
   askBackground,
@@ -30,11 +32,14 @@ import {
   LANGUAGES,
   MAX_SERVERS,
   serverOriginFrom,
+  THEMES,
   type ExtensionSettings,
+  type Theme,
 } from '../shared/settings';
 import { baseStyles, icon, LANGUAGE_NAMES, onEnter } from '../shared/ui';
 import './integration';
 import './quick';
+import './support';
 
 interface AuthInfo {
   server: string;
@@ -194,6 +199,7 @@ export class OptionsApp extends LitElement {
         askBackground<AuthInfo | null>({ kind: 'auth.info' }),
       ]);
       applyLanguage(state.settings.language);
+      applyAppearance(state.settings);
       document.title = t('ext.options.title');
       this.state = state;
       this.auth = auth;
@@ -384,6 +390,11 @@ export class OptionsApp extends LitElement {
           ? html`<p class="notice error" role="alert">${icon(mdiAlertOutline)} ${t(this.error)}</p>`
           : nothing
       }
+      <haskp-getting-started
+        .state=${this.state}
+        .signedIn=${this.auth !== null}
+        .allowed=${this.#allowedCount() > 0}
+      ></haskp-getting-started>
       ${this.#connection(settings)} ${this.#account()} ${this.#device(settings)}
       ${this.#vault(settings)} ${this.#security(settings)} ${this.#quick(settings)}
       <haskp-integration-settings
@@ -391,7 +402,17 @@ export class OptionsApp extends LitElement {
         .save=${(patch: Partial<ExtensionSettings>) => this.#save(patch)}
         .signedIn=${this.auth !== null}
       ></haskp-integration-settings>
-      ${this.#language(settings)}
+      ${this.#language(settings)} ${this.#appearance(settings)}
+      <haskp-settings-file
+        .settings=${settings}
+        .save=${(patch: Partial<ExtensionSettings>) => this.#save(patch)}
+      ></haskp-settings-file>
+      <haskp-troubleshooting></haskp-troubleshooting>
+      <haskp-diagnostics
+        .state=${this.state}
+        .signIn=${this.auth?.kind ?? null}
+        .allowed=${this.#allowedCount()}
+      ></haskp-diagnostics>
       <p class="small muted">
         ${t('ext.options.version', { version: chrome.runtime.getManifest().version })}
       </p>
@@ -697,6 +718,44 @@ export class OptionsApp extends LitElement {
         />
         ${t('ext.options.match_scheme')}
       </label>
+    </section>`;
+  }
+
+  #allowedCount(): number {
+    return Object.values(this.permissions).filter(Boolean).length;
+  }
+
+  #appearance(settings: ExtensionSettings): TemplateResult {
+    const check = (key: 'compact' | 'monochromeIcon', id: string, label: string) =>
+      html`<label class="check">
+        <input
+          type="checkbox"
+          id=${id}
+          .checked=${settings[key]}
+          @change=${(event: Event) =>
+            void this.#save({ [key]: (event.target as HTMLInputElement).checked })}
+        />
+        ${label}
+      </label>`;
+    return html`<section aria-labelledby="appearance">
+      <h2 id="appearance">${t('ext.options.appearance')}</h2>
+      <label
+        >${t('ext.options.theme')}
+        <select
+          id="theme"
+          @change=${(event: Event) =>
+            void this.#save({ theme: (event.target as HTMLSelectElement).value as Theme })}
+        >
+          ${THEMES.map(
+            (theme) =>
+              html`<option value=${theme} ?selected=${theme === settings.theme}>
+                ${t(`ext.options.theme_${theme}`)}
+              </option>`,
+          )}
+        </select>
+      </label>
+      ${check('compact', 'compact', t('ext.options.compact'))}
+      ${check('monochromeIcon', 'monochrome-icon', t('ext.options.monochrome_icon'))}
     </section>`;
   }
 

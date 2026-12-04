@@ -3,9 +3,11 @@
  * rendered with text and attribute bindings only (invariant I9); a source
  * scan test forbids HTML sinks.
  */
+import { LANGUAGE_NAMES as NAMES } from '@haskp/core/i18n';
+import { displayHost } from '@haskp/core/urlmatch/idn';
 import { css, html, svg, type TemplateResult } from 'lit';
 
-export const LANGUAGE_NAMES: Record<string, string> = { en: 'English', ko: '한국어' };
+export const LANGUAGE_NAMES: Readonly<Record<string, string>> = NAMES;
 
 export function icon(path: string): TemplateResult {
   return html`<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
@@ -23,30 +25,22 @@ export function onEnter(handler: () => void): (event: KeyboardEvent) => void {
   };
 }
 
-/** Host name of an origin for display; IDNs stay in their ASCII (punycode) form. */
+/**
+ * Host name of an origin for display. An IDN shows in Unicode only when it
+ * cannot pass for another name; otherwise in its ASCII ("xn--") form (M7).
+ */
 export function hostOf(origin: string | null): string {
   if (!origin) return '';
   try {
-    return new URL(origin).host;
+    return displayHost(new URL(origin).host);
   } catch {
     return origin;
   }
 }
 
 export const baseStyles = css`
+  /* The palette is on the document root (appearance.ts); hosts inherit it. */
   :host {
-    --bg: #ffffff;
-    --surface: #f5f7fa;
-    --text: #1c1f23;
-    --muted: #5f6670;
-    --primary: #1e6fd9;
-    --on-primary: #ffffff;
-    --divider: rgba(0, 0, 0, 0.12);
-    --error: #c62828;
-    --warning: #9a5b00;
-    --warning-bg: #fff4e0;
-    --info-bg: #e8f1fd;
-    --success: #2e7d32;
     --radius: 10px;
     color: var(--text);
     background: var(--bg);
@@ -57,22 +51,6 @@ export const baseStyles = css`
       'Malgun Gothic',
       sans-serif;
     display: block;
-  }
-  @media (prefers-color-scheme: dark) {
-    :host {
-      --bg: #1d2024;
-      --surface: #272b31;
-      --text: #e8eaed;
-      --muted: #a3a9b2;
-      --primary: #7ab0ff;
-      --on-primary: #0b1a2e;
-      --divider: rgba(255, 255, 255, 0.14);
-      --error: #ff8a80;
-      --warning: #ffcc80;
-      --warning-bg: #3a2c12;
-      --info-bg: #1b2a40;
-      --success: #81c784;
-    }
   }
   * {
     box-sizing: border-box;
@@ -108,7 +86,7 @@ export const baseStyles = css`
     cursor: pointer;
     border-radius: 8px;
     border: 1px solid transparent;
-    min-height: 32px;
+    min-height: var(--control, 32px);
     padding: 0 12px;
     display: inline-flex;
     align-items: center;
@@ -128,12 +106,12 @@ export const baseStyles = css`
     background: color-mix(in srgb, var(--primary) 85%, black);
   }
   button.outlined {
-    border-color: var(--divider);
+    border-color: var(--border);
   }
   button.icon-button {
     padding: 0;
-    width: 32px;
-    min-width: 32px;
+    width: var(--control, 32px);
+    min-width: var(--control, 32px);
     color: var(--muted);
   }
   button.icon-button:hover {
@@ -172,10 +150,10 @@ export const baseStyles = css`
     gap: 6px;
     justify-self: start;
     cursor: pointer;
-    border: 1px solid var(--divider);
+    border: 1px solid var(--border);
     border-radius: 8px;
     padding: 0 12px;
-    min-height: 32px;
+    min-height: var(--control, 32px);
     color: var(--primary);
     position: relative;
   }
@@ -199,10 +177,10 @@ export const baseStyles = css`
     font: inherit;
     color: var(--text);
     background: var(--bg);
-    border: 1px solid var(--divider);
+    border: 1px solid var(--border, var(--divider));
     border-radius: 8px;
-    padding: 6px 10px;
-    min-height: 34px;
+    padding: var(--input-pad, 6px 10px);
+    min-height: var(--input, 34px);
     width: 100%;
   }
   input[type='checkbox'],
@@ -259,6 +237,6 @@ export const baseStyles = css`
   }
   .stack {
     display: grid;
-    gap: 10px;
+    gap: var(--gap, 10px);
   }
 `;

@@ -122,7 +122,8 @@
     "totp": "TOTP",
     "strength": "강도",
     "more": "더 보기",
-    "copy_url": "주소 복사"
+    "copy_url": "주소 복사",
+    "label": "항목"
   },
   "entry": {
     "add_title": "계정 추가",
@@ -231,7 +232,18 @@
     "copy_on_double_click": "아이디·비밀번호를 두 번 눌러 복사",
     "confirm_recycle": "휴지통으로 옮기기 전에 묻기",
     "autogenerate_password": "새 항목에 비밀번호 자동 생성",
-    "autocomplete_usernames": "전에 쓴 아이디 추천"
+    "autocomplete_usernames": "전에 쓴 아이디 추천",
+    "compact": "컴팩트 모드(행과 버튼을 작게)",
+    "hide_when_inactive": "이 창이 활성 창이 아닐 때 금고 가리기",
+    "cover_text": "이 창이 활성 창이 아니어서 가렸습니다. 이 창으로 돌아오면 다시 보입니다.",
+    "file": "설정 파일",
+    "file_hint": "이 설정을 파일로 저장하거나 파일에서 불러옵니다. 다른 Home Assistant로 옮길 때 씁니다. 파일에 비밀번호는 들어 있지 않습니다.",
+    "export": "설정 내보내기",
+    "import": "설정 가져오기",
+    "imported": {
+      "other": "설정 {count}개를 가져왔습니다"
+    },
+    "import_invalid": "HA Secure KeyPass 설정 파일이 아닙니다."
   },
   "sync": {
     "saved": "저장됨",
@@ -468,7 +480,58 @@
       "shortcuts": "단축키",
       "shortcuts_change": "단축키 바꾸기",
       "shortcut_none": "없음",
-      "permission_needed": "크롬이 권한을 주지 않았습니다."
+      "permission_needed": "크롬이 권한을 주지 않았습니다.",
+      "appearance": "화면",
+      "theme": "테마",
+      "theme_system": "브라우저와 같게",
+      "theme_light": "밝게",
+      "theme_dark": "어둡게",
+      "compact": "조밀하게: 버튼과 간격을 작게",
+      "monochrome_icon": "브라우저의 밝은·어두운 모드를 따르는 흑백 툴바 아이콘",
+      "settings_file": "설정 파일",
+      "settings_file_hint": "이 설정을 파일로 저장해 다른 브라우저에서 불러옵니다. 파일에는 로그인 정보·비밀번호·키 파일·금고 내용이 없고, 이 브라우저의 이름과 금고 선택도 빠집니다. 다른 브라우저에서는 Home Assistant 주소 접근과 페이지 연동을 다시 허용하세요.",
+      "settings_export": "파일로 저장",
+      "settings_import": "파일에서 불러오기",
+      "settings_imported": {
+        "other": "설정 {count}개를 불러왔습니다."
+      },
+      "settings_import_invalid": "KeyPass 설정 파일이 아니거나 쓸 수 있는 설정이 없습니다.",
+      "diagnostics": "진단 정보",
+      "diagnostics_hint": "문제를 알릴 때 복사해 붙여 넣으세요. 버전과 상태만 있고 주소·이름·토큰·금고 내용은 없습니다.",
+      "diagnostics_copy": "복사",
+      "diagnostics_copied": "복사했습니다."
+    },
+    "guide": {
+      "title": "시작하기",
+      "step_address": "아래에 Home Assistant 주소를 넣습니다.",
+      "step_allow": "크롬이 물으면 그 주소에 대한 접근을 허용합니다.",
+      "step_sign_in": "Home Assistant 계정으로 로그인합니다.",
+      "step_vault": "쓸 금고를 고릅니다. 금고는 Home Assistant 패널에서 만듭니다.",
+      "step_unlock": "툴바 버튼을 눌러 마스터 비밀번호로 잠금을 풉니다.",
+      "done": "완료",
+      "tier1_title": "기본:",
+      "tier1": "툴바 버튼·오른쪽 클릭 메뉴·단축키를 쓴 그 페이지만 확장이 보고, 고른 계정을 입력합니다.",
+      "tier2_title": "선택, 페이지 연동:",
+      "tier2": "로그인 칸의 아이콘, 저장 제안, 페이지 안의 코드와 생성기를 씁니다. 이때 크롬이 모든 사이트의 데이터를 읽고 바꿀 권한을 묻습니다. 아래에서 다시 끌 수 있습니다.",
+      "tier2_on": "페이지 연동이 켜져 있습니다.",
+      "tier2_off": "페이지 연동이 꺼져 있습니다."
+    },
+    "help": {
+      "title": "문제 해결",
+      "connect_q": "Home Assistant에 연결되지 않습니다",
+      "connect_a": "이 브라우저에서 Home Assistant를 여는 주소를 http:// 또는 https://와 포트까지 그대로 넣고, 그 주소에 대한 접근을 허용하세요. 브라우저가 믿지 않는 인증서면 연결되지 않습니다. Home Assistant에 통합 구성요소가 설치·설정되어 있어야 합니다.",
+      "sign_in_q": "로그인이 안 됩니다",
+      "sign_in_a": "로그인 창은 Home Assistant 자체의 로그인 페이지입니다. 로그인되지 않고 닫히면 다시 시도하거나, Home Assistant(프로필 › 보안)에서 장기 액세스 토큰을 만들어 로그인 항목에서 쓰세요.",
+      "icons_q": "로그인 칸에 아이콘이 없습니다",
+      "icons_a": "아이콘은 페이지 연동이 켜져 있고 금고가 열려 있어야 보입니다. 페이지 연동을 켠 뒤에는 페이지를 새로 고치세요. 사이트 규칙이 그 사이트를 무시하고 있을 수 있고, 어떤 칸은 사이트 규칙의 개선된 칸 찾기로만 찾습니다.",
+      "chrome_offers_q": "크롬도 비밀번호 저장을 제안합니다",
+      "chrome_offers_a": "이 페이지의 크롬 비밀번호 저장 항목이나 크롬 비밀번호 관리자 설정에서 끄세요.",
+      "locks_q": "금고가 저절로 잠깁니다",
+      "locks_a": "보안 항목에서 정한 시간 동안 확장을 쓰지 않을 때, 컴퓨터를 잠글 때(켜 둔 경우), 관리자가 Home Assistant에서 모든 금고를 잠글 때, 패널에서 이 브라우저를 로그아웃하거나 해지할 때 잠깁니다.",
+      "offline_q": "Home Assistant에 연결되지 않을 때 바꾼 내용",
+      "offline_a": "이 브라우저에 암호화된 채로 남아 있다가 Home Assistant에 다시 연결되면 올라가 합쳐집니다. 그런 변경이 남아 있으면 로그아웃 전에 묻습니다.",
+      "removed_q": "패널에서 이 브라우저를 해지했습니다",
+      "removed_a": "로그아웃되고 금고가 잠깁니다. 여기서 다시 로그인하면 새 브라우저로 연결됩니다."
     },
     "errors": {
       "not_logged_in": "설정 페이지에서 Home Assistant에 로그인하세요.",
@@ -660,6 +723,27 @@
     "history": "히스토리도 복사",
     "run": "복제",
     "suffix": " - 복제"
+  },
+  "shortcuts": {
+    "title": "키보드 단축키",
+    "action": "동작",
+    "keys": "키",
+    "search": "검색",
+    "rows": "항목 사이 이동",
+    "edit_entry": "항목 편집",
+    "new_entry": "새 항목",
+    "clone_entry": "항목 복제",
+    "delete_entry": "항목 삭제",
+    "copy_username": "아이디 복사",
+    "copy_password": "비밀번호 복사",
+    "copy_url": "주소 복사",
+    "open_url": "주소 열기",
+    "copy_totp": "TOTP 코드 복사",
+    "lock": "금고 잠그기",
+    "settings": "설정",
+    "vault_settings": "금고 설정",
+    "help": "이 목록 보기",
+    "browser_note": "브라우저 탭에서는 Ctrl+N·Ctrl+T를 브라우저가 쓰므로 Alt+N·Alt+T를 쓰세요. 단축키는 금고 화면에 키보드 포커스가 있을 때 동작합니다."
   },
   "move": {
     "title": "그룹으로 이동",

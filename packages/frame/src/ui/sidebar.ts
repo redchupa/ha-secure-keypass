@@ -85,8 +85,9 @@ export class VaultSidebar extends LitElement {
         gap: 2px;
         border-radius: 8px;
       }
-      li > .item[aria-current='true'] {
-        background: color-mix(in srgb, var(--primary) 14%, transparent);
+      li > .item.current {
+        background: color-mix(in srgb, var(--tint-primary) 10%, transparent);
+        box-shadow: inset 3px 0 0 var(--primary);
       }
       .item > button.label {
         flex: 1;
@@ -94,7 +95,7 @@ export class VaultSidebar extends LitElement {
         justify-content: flex-start;
         color: var(--text);
         padding: 0 6px;
-        min-height: 32px;
+        min-height: var(--haskp-item, 32px);
         text-align: start;
       }
       .label span.name {
@@ -123,7 +124,7 @@ export class VaultSidebar extends LitElement {
       }
       .item:hover .tools,
       .item:focus-within .tools,
-      .item[aria-current='true'] .tools {
+      .item.current .tools {
         display: inline-flex;
       }
       .tools button {
@@ -174,7 +175,7 @@ export class VaultSidebar extends LitElement {
       ? node.children.filter((child) => !child.isRecycleBin)
       : node.children;
     return html`<li>
-      <div class="item" aria-current=${current ? 'true' : 'false'} data-group=${node.id}>
+      <div class=${current ? 'item current' : 'item'} data-group=${node.id}>
         <span class="indent" aria-hidden="true"
           >${Array.from({ length: depth }, () => html`<span class="spacer"></span>`)}</span
         >
@@ -191,7 +192,12 @@ export class VaultSidebar extends LitElement {
               </button>`
             : html`<span class="spacer"></span>`
         }
-        <button type="button" class="label" @click=${() => this.#emit('select', selection)}>
+        <button
+          type="button"
+          class="label"
+          aria-current=${current ? 'true' : nothing}
+          @click=${() => this.#emit('select', selection)}
+        >
           ${itemIcon(node.icon, node.customIconId, this.iconUrls)}
           <span class="name">${name}</span>
           <span class="count">${this.counts.get(node.id) ?? 0}</span>
@@ -238,7 +244,7 @@ export class VaultSidebar extends LitElement {
       </div>
       ${
         open && children.length > 0
-          ? html`<ul role="group">
+          ? html`<ul>
               ${children.map((child) => this.#group(child, depth + 1))}
             </ul>`
           : nothing
@@ -255,7 +261,7 @@ export class VaultSidebar extends LitElement {
     return html`
       <nav aria-labelledby="groups-title">
         <h3 id="groups-title">${t('groups.title')}</h3>
-        <ul role="tree" id="group-tree">
+        <ul id="group-tree">
           ${this.#group(root, 0)}
         </ul>
       </nav>
@@ -266,15 +272,14 @@ export class VaultSidebar extends LitElement {
               <ul id="tag-list">
                 ${this.tags.map((tag) => {
                   const selection: SidebarSelection = { kind: 'tag', tag };
+                  const current = this.#isSelected(selection);
                   return html`<li>
-                    <div
-                      class="item"
-                      aria-current=${this.#isSelected(selection) ? 'true' : 'false'}
-                    >
+                    <div class=${current ? 'item current' : 'item'}>
                       <span class="spacer"></span>
                       <button
                         type="button"
                         class="label"
+                        aria-current=${current ? 'true' : nothing}
                         @click=${() => this.#emit('select', selection)}
                       >
                         ${icon(mdiTagOutline)} <span class="name">${tag}</span>
@@ -304,15 +309,14 @@ export class VaultSidebar extends LitElement {
               <ul id="saved-searches">
                 ${searches.map(([name, query]) => {
                   const selection: SidebarSelection = { kind: 'search', name };
+                  const current = this.#isSelected(selection);
                   return html`<li>
-                    <div
-                      class="item"
-                      aria-current=${this.#isSelected(selection) ? 'true' : 'false'}
-                    >
+                    <div class=${current ? 'item current' : 'item'}>
                       <span class="spacer"></span>
                       <button
                         type="button"
                         class="label"
+                        aria-current=${current ? 'true' : nothing}
                         title=${query}
                         @click=${() => this.#emit('select', selection)}
                       >

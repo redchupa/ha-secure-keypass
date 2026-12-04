@@ -25,6 +25,7 @@ import {
 } from '@playwright/test';
 import { argon2d, argon2id } from 'hash-wasm';
 import * as kdbxweb from 'kdbxweb';
+import { expectAccessible } from './a11y';
 import { FakeHomeAssistant, PANEL_TOKEN, TEST_USER } from './fake-ha.mjs';
 
 const REPO = resolve(import.meta.dirname, '..');
@@ -213,6 +214,7 @@ test('session PIN: set in the options page, opens the popup, five wrong tries re
   await options.locator('#pin-new').fill('2468');
   await options.locator('#pin-set').click();
   await expect(options.locator('#pin-state')).toContainText('A PIN is set');
+  await expectAccessible(options, 'options page, quick unlock');
   // Memory only: the session area, never the disk.
   expect(await sessionKeys()).toContain('pin');
   const local = await popup.evaluate(async () => JSON.stringify(await chrome.storage.local.get()));
@@ -221,6 +223,7 @@ test('session PIN: set in the options page, opens the popup, five wrong tries re
   await lockVault();
   await openPopup();
   await expect(popup.locator('#pin-attempts')).toHaveText('Tries left: 5');
+  await expectAccessible(popup, 'popup, PIN');
   await popup.locator('#pin').fill('2468');
   await popup.locator('#pin-unlock').click();
   await expect(popup.locator('#search')).toBeVisible();
@@ -297,6 +300,7 @@ test('passkey: registered in the options page, opens the vault in the quick unlo
   await lockVault();
   await openPopup();
   await expect(popup.locator('#passkey-unlock')).toBeVisible();
+  await expectAccessible(popup, 'popup, passkey');
   const stubbed = await popup.evaluate(() => {
     const opened: string[] = [];
     (window as unknown as { opened: string[] }).opened = opened;
@@ -317,6 +321,7 @@ test('passkey: registered in the options page, opens the vault in the quick unlo
   await options.bringToFront();
   await options.goto(extensionUrl(`quick-unlock.html?vault=${vaultId}`));
   await expect(options.locator('#quick-done')).toBeVisible();
+  await expectAccessible(options, 'quick unlock window');
   await expect.poll(engineUnlocked).toBe(true);
   await options.goto(extensionUrl('options.html'));
 });

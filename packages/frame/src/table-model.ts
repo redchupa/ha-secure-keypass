@@ -2,6 +2,7 @@
  * Pure table logic of the vault view (filter, sort, group by site), kept
  * apart from Lit so it can be unit tested.
  */
+import { displayHost } from '@haskp/core/urlmatch/idn';
 import type { EntrySummary } from '@haskp/core/vault';
 
 export type SortKey = 'created' | 'title' | 'url' | 'userName';
@@ -54,9 +55,11 @@ export function groupBySite(entries: EntrySummary[]): [string, EntrySummary[]][]
   return [...groups.entries()].sort(([a], [b]) => collator.compare(a, b));
 }
 
+/** Host of an entry URL for display; an IDN in Unicode only when safe to show (M7). */
 export function hostOf(url: string): string {
   try {
-    return new URL(url).host || url;
+    const host = new URL(url).host;
+    return host ? displayHost(host) : url;
   } catch {
     return url;
   }

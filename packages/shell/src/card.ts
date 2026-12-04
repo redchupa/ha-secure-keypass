@@ -50,7 +50,10 @@ const CARD_STYLE = `
   }
   button.open:hover, button.open:focus-visible {
     background: color-mix(in srgb, var(--primary-color) 12%, transparent);
-    color: var(--primary-color);
+    color: var(--primary-text-color);
+  }
+  button.open:focus-visible {
+    outline: 2px solid var(--primary-text-color); outline-offset: 2px;
   }
   button.open svg { width: 22px; height: 22px; fill: currentColor; }
   .body { flex: 1; display: flex; flex-direction: column; min-height: 360px; }

@@ -7,6 +7,7 @@
 import { css, html, LitElement, nothing, type TemplateResult } from 'lit';
 import { mdiFingerprint, mdiLockOpenVariantOutline } from '@mdi/js';
 import { evaluatePrf, WebAuthnError } from '@haskp/core/quickunlock/webauthn';
+import { applyAppearance } from '../shared/appearance';
 import { applyLanguage, t, translator } from '../shared/i18n';
 import {
   askBackground,
@@ -74,6 +75,7 @@ export class QuickUnlockApp extends LitElement {
     try {
       const state = await askBackground<UiState>({ kind: 'state' });
       applyLanguage(state.settings.language);
+      applyAppearance(state.settings);
       document.title = t('ext.quick.window_title');
       if (!VAULT_ID.test(this.#vaultId)) throw new Error('vault');
       this.label = state.vaults.find((vault) => vault.vault_id === this.#vaultId)?.label ?? '';

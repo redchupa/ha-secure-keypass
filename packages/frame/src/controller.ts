@@ -13,6 +13,8 @@
  */
 import {
   DEFAULT_PREFS,
+  parsePrefsFile,
+  prefsFile,
   toBackupInfo,
   toDeviceInfo,
   toPrefs,
@@ -203,6 +205,8 @@ export interface FrameState {
   /** Offer the emergency kit (right after a vault was created, M5). */
   kitOffer: boolean;
   hibp: HibpState;
+  /** The browser window is the active one (M7 `hide_when_inactive`). */
+  windowActive: boolean;
 }
 
 export interface ControllerDeps {
@@ -405,6 +409,7 @@ export class FrameController {
       passkeysError: false,
       kitOffer: false,
       hibp: { ...IDLE_HIBP },
+      windowActive: true,
     };
   }
 
@@ -477,6 +482,7 @@ export class FrameController {
     this.#link.listen({
       event: (event) => void this.#onServerEvent(event),
       language: (language) => this.#set({ haLanguage: language }),
+      windowActive: (active) => this.#setWindowActive(active),
     });
     try {
       const result = (await this.#link.ws('prefs/get')) as { prefs?: unknown };
@@ -1883,6 +1889,24 @@ export class FrameController {
     }
   }
 
+  /** Saves the panel settings as a file (M7). They hold no secrets. */
+  exportPrefs(): void {
+    const bytes = new TextEncoder().encode(prefsFile(this.#state.prefs));
+    this.#download('ha-secure-keypass-settings.json', toBuffer(bytes), 'application/json');
+  }
+
+  /** Applies a settings file from `exportPrefs`; the server checks every value again. */
+  async importPrefs(text: string): Promise<boolean> {
+    const patch = parsePrefsFile(text);
+    if (!patch) {
+      this.#notice({ key: 'settings.import_invalid', tone: 'error' });
+      return false;
+    }
+    const ok = await this.savePrefs(patch, true);
+    if (ok) this.#toast('settings.imported', { count: Object.keys(patch).length });
+    return ok;
+  }
+
   // ------------------------------------------------------------ devices
 
   /** Browsers connected as this user (PLAN.md §4.9). */
@@ -1952,12 +1976,37 @@ export class FrameController {
     clearTimeout(this.#hiddenTimer);
     if (!hidden) {
       void this.#clipboard.retryPendingClear();
+      this.#link.checkFocus();
       return;
     }
+    this.#setWindowActive(false);
     const minutes = this.#state.prefs.lock_on_hidden_minutes;
     if (minutes === 0) void this.lock('hidden');
     else if (minutes > 0)
       this.#hiddenTimer = setTimeout(() => void this.lock('hidden'), minutes * 60_000);
+  }
+
+  /**
+   * The frame got or lost focus. Focus here means the window is active; on
+   * losing it only the shell can tell whether focus went to Home Assistant
+   * or to another window (M7 `hide_when_inactive`).
+   */
+  setFrameFocus(focused: boolean): void {
+    if (focused) this.#setWindowActive(true);
+    else this.#link.checkFocus();
+  }
+
+  #setWindowActive(active: boolean): void {
+    if (this.#state.windowActive !== active) this.#set({ windowActive: active });
+  }
+
+  /** Cover the vault now: the preference is on and the window is not active. */
+  get covered(): boolean {
+    return (
+      this.#state.prefs.hide_when_inactive &&
+      !this.#state.windowActive &&
+      this.#state.screen === 'unlocked'
+    );
   }
 
   /**

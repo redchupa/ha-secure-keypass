@@ -1,0 +1,127 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "HA Secure KeyPass instellen",
+        "description": "HA Secure KeyPass bewaart versleutelde wachtwoordkluizen (KDBX 4) in Home Assistant. Kluizen worden alleen in je browser ontsleuteld; Home Assistant ziet nooit je hoofdwachtwoord of je geheimen."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "HA Secure KeyPass is al ingesteld. Er is maar één instantie toegestaan."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Opties van HA Secure KeyPass",
+        "description": "Limieten en back-ups gelden voor alle gebruikers. De inhoud van kluizen blijft versleuteld; deze instellingen raken je geheimen nooit.",
+        "data": {
+          "max_vault_mb": "Maximale kluisgrootte",
+          "backup_keep_recent": "Recente back-ups om te bewaren",
+          "backup_keep_days": "Dagelijkse back-ups om te bewaren (dagen)",
+          "show_in_sidebar": "Tonen in de zijbalk",
+          "sidebar_title": "Titel in de zijbalk",
+          "stats_sensors": "Statistieksensoren"
+        },
+        "data_description": {
+          "max_vault_mb": "Grotere uploads worden geweigerd. Bijlagen laten kluizen groeien.",
+          "backup_keep_recent": "De nieuwste back-ups worden altijd bewaard.",
+          "backup_keep_days": "Daarnaast wordt de nieuwste back-up van elke dag zoveel dagen bewaard. 0 zet dit uit.",
+          "show_in_sidebar": "Als dit uit staat, blijft het paneel bereikbaar op zijn adres.",
+          "sidebar_title": "Naam in de zijbalk.",
+          "stats_sensors": "Laat kluiseigenaren de cijfers van een kluis (items, zwakke, hergebruikte en verlopen wachtwoorden, eerstvolgende vervaldatum) als sensoren publiceren. Elke eigenaar zet het per kluis aan in het paneel. Sensornamen tonen de kluisnaam en alle gebruikers kunnen ze zien."
+        }
+      }
+    },
+    "error": {
+      "invalid_title": "Voer een titel van 1 tot 50 tekens in."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "vault_count": {
+        "name": "Kluizen"
+      },
+      "entries": {
+        "name": "Items"
+      },
+      "weak": {
+        "name": "Zwakke wachtwoorden"
+      },
+      "reused": {
+        "name": "Hergebruikte wachtwoorden"
+      },
+      "expired": {
+        "name": "Verlopen items"
+      },
+      "next_expiry": {
+        "name": "Eerstvolgende vervaldatum"
+      },
+      "last_modified": {
+        "name": "Laatst gewijzigd"
+      },
+      "revision": {
+        "name": "Revisie"
+      },
+      "size": {
+        "name": "Grootte"
+      }
+    }
+  },
+  "issues": {
+    "frontend_missing": {
+      "title": "Paneelbestanden van HA Secure KeyPass ontbreken",
+      "description": "De paneelbestanden (de map frontend) zijn niet gevonden, dus het kluispaneel kan niet openen. Installeer de integratie opnieuw via HACS of kopieer de releasebestanden opnieuw en start Home Assistant daarna opnieuw."
+    },
+    "insecure_connection": {
+      "title": "HA Secure KeyPass heeft een HTTPS-adres nodig",
+      "description": "Home Assistant heeft geen HTTPS-adres. Het kluispaneel opent alleen via HTTPS en de browserextensie waarschuwt bij HTTP. Als een reverse proxy HTTPS levert, vul dat adres dan in onder Instellingen > Systeem > Netwerk."
+    },
+    "weak_kdf": {
+      "title": "Kluizen met zwakke sleutelafleiding",
+      "description": "{count} kluis/kluizen gebruiken zwakke instellingen voor sleutelafleiding, waardoor het hoofdwachtwoord uit een gelekte back-up goedkoper te raden is. Open de kluis in het paneel en gebruik Argon2id met minstens 64 MiB onder Kluisinstellingen > Beveiliging."
+    },
+    "storage_near_limit": {
+      "title": "Kluizen dicht bij de groottelimiet",
+      "description": "{count} kluis/kluizen gebruiken meer dan 80% van de limiet van {limit_mb} MB. Uploads boven de limiet worden geweigerd. Verwijder grote bijlagen of verhoog de limiet in de opties van de integratie."
+    },
+    "new_device": {
+      "title": "Nieuwe browser verbonden met HA Secure KeyPass",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "Nieuwe browser verbonden",
+            "description": "{user} heeft op {date} een browser met de naam \"{device}\" met HA Secure KeyPass verbonden. Die browser kan de versleutelde kluizen van {user} downloaden; om ze te openen is nog steeds het hoofdwachtwoord nodig.\n\nAls niemand hem herkent, verbreek de verbinding hier en vraag {user} het Home Assistant-wachtwoord te wijzigen.",
+            "menu_options": {
+              "confirm": "Ik ken deze browser",
+              "revoke": "Verbinding met deze browser verbreken"
+            }
+          }
+        },
+        "abort": {
+          "not_loaded": "HA Secure KeyPass is niet geladen.",
+          "device_gone": "Deze browser is niet meer verbonden."
+        }
+      }
+    }
+  },
+  "services": {
+    "lock_all": {
+      "name": "Alle kluizen vergrendelen",
+      "description": "Vergrendelt elke geopende kluis in het paneel en in verbonden browserextensies, voor alle gebruikers. Extensies vergeten ook hun sessie-pincode."
+    },
+    "backup_now": {
+      "name": "Nu een back-up van de kluizen maken",
+      "description": "Kopieert het huidige bestand van elke kluis naar zijn back-upring en past daarna het bewaarbeleid toe. Geeft het aantal kluizen met een back-up terug."
+    },
+    "prune_backups": {
+      "name": "Kluisback-ups opschonen",
+      "description": "Verwijdert de back-ups die het bewaarbeleid in de opties van de integratie niet meer bewaart. Geeft het aantal verwijderde back-ups terug."
+    }
+  },
+  "exceptions": {
+    "not_loaded": {
+      "message": "HA Secure KeyPass is niet geladen."
+    }
+  }
+}

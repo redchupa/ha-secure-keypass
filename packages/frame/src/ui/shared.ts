@@ -5,7 +5,7 @@
  * attribute bindings. No `unsafeHTML`, no `innerHTML`; a source scan test
  * enforces this.
  */
-import { css, html, svg, type TemplateResult } from 'lit';
+import { css, html, nothing, svg, type TemplateResult } from 'lit';
 import type { Params } from '@haskp/core/i18n';
 
 export type T = (key: string, params?: Params) => string;
@@ -53,6 +53,76 @@ export function svgPath(
   </svg>`;
 }
 
+/**
+ * WAI-ARIA tabs (M7): the selected tab is the only Tab stop; the arrow keys,
+ * Home and End move to another tab and select it. Pair with `tabPanel`,
+ * which the selected tab labels. Name the list with `labelledBy` (the id of
+ * a heading in the same shadow root) or `label`.
+ */
+export function tabList<T extends string>(options: {
+  idPrefix: string;
+  tabs: readonly (readonly [T, string])[];
+  selected: T;
+  select: (tab: T) => void;
+  labelledBy?: string;
+  label?: string;
+}): TemplateResult {
+  const { idPrefix, tabs, selected, select } = options;
+  return html`<div
+    class="tabs"
+    role="tablist"
+    aria-labelledby=${options.labelledBy ?? nothing}
+    aria-label=${options.label ?? nothing}
+    @keydown=${moveBetweenTabs}
+  >
+    ${tabs.map(
+      ([tab, text]) =>
+        html`<button
+          type="button"
+          role="tab"
+          id=${`${idPrefix}-${tab}`}
+          aria-selected=${tab === selected ? 'true' : 'false'}
+          aria-controls=${`${idPrefix}-panel`}
+          tabindex=${tab === selected ? '0' : '-1'}
+          @click=${() => select(tab)}
+        >
+          ${text}
+        </button>`,
+    )}
+  </div>`;
+}
+
+/** The panel of a `tabList`, labelled by its selected tab. */
+export function tabPanel(idPrefix: string, selected: string, body: unknown): TemplateResult {
+  return html`<div
+    role="tabpanel"
+    id=${`${idPrefix}-panel`}
+    aria-labelledby=${`${idPrefix}-${selected}`}
+  >
+    ${body}
+  </div>`;
+}
+
+const TAB_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'Home', 'End']);
+
+function moveBetweenTabs(event: KeyboardEvent): void {
+  if (!TAB_KEYS.has(event.key) || event.altKey || event.ctrlKey || event.metaKey) return;
+  const list = event.currentTarget as HTMLElement;
+  const tabs = [...list.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+  const index = tabs.indexOf(event.target as HTMLButtonElement);
+  if (index < 0) return;
+  event.preventDefault();
+  const forward = (event.key === 'ArrowRight') !== (getComputedStyle(list).direction === 'rtl');
+  const next =
+    event.key === 'Home'
+      ? 0
+      : event.key === 'End'
+        ? tabs.length - 1
+        : (index + (forward ? 1 : tabs.length - 1)) % tabs.length;
+  tabs[next]!.focus();
+  tabs[next]!.click();
+}
+
 export function formatDate(epochMs: number, language: string): string {
   return new Intl.DateTimeFormat(language, { dateStyle: 'medium' }).format(epochMs);
 }
@@ -68,18 +138,34 @@ export function readFile(file: Blob): Promise<ArrayBuffer> {
   return file.arrayBuffer();
 }
 
+/**
+ * Colors come from the Home Assistant theme through `theme.ts`, which makes
+ * text readable (`--haskp-*`, WCAG AA). The fallbacks are what it derives
+ * from Home Assistant's default light theme (a test keeps them in step).
+ * `--primary` and `--error` are for text, icons and outlines; filled buttons
+ * use the `-fill` variants under `--on-primary` or white text. Tinted
+ * backgrounds mix a `--tint-*` color (the theme's own) into the card, no
+ * more than `TINTS` in `theme.ts` allows; text colors are readable on those.
+ */
 export const baseStyles = css`
   :host {
     --bg: var(--ha-primary-background-color, #fafafa);
     --card: var(--ha-card-background-color, #ffffff);
-    --text: var(--ha-primary-text-color, #212121);
-    --muted: var(--ha-secondary-text-color, #616161);
-    --primary: var(--ha-primary-color, #03a9f4);
-    --on-primary: var(--ha-text-primary-color, #ffffff);
+    --text: var(--haskp-text, #212121);
+    --muted: var(--haskp-muted, #646464);
+    --primary: var(--haskp-primary, #026a9a);
+    --primary-fill: var(--haskp-primary-fill, #027eb6);
+    --on-primary: var(--haskp-on-primary, #ffffff);
     --divider: var(--ha-divider-color, rgba(0, 0, 0, 0.12));
-    --error: var(--ha-error-color, #db4437);
-    --warning: var(--ha-warning-color, #ffa600);
-    --success: var(--ha-success-color, #43a047);
+    --border: var(--haskp-border, #919191);
+    --error: var(--haskp-error, #b4382d);
+    --error-fill: var(--haskp-error-fill, #d54236);
+    --warning: var(--haskp-warning, #8a5a00);
+    --success: var(--haskp-success, #307132);
+    --tint-primary: var(--haskp-tint-primary, #03a9f4);
+    --tint-warning: var(--haskp-tint-warning, #ffa600);
+    --tint-error: var(--haskp-tint-error, #db4437);
+    --tint-muted: var(--haskp-tint-muted, #727272);
     --radius: 12px;
     color: var(--text);
     font: inherit;
@@ -98,7 +184,7 @@ export const baseStyles = css`
     cursor: pointer;
     border-radius: 8px;
     border: 1px solid transparent;
-    min-height: 36px;
+    min-height: var(--haskp-control, 36px);
     padding: 0 14px;
     display: inline-flex;
     align-items: center;
@@ -108,28 +194,28 @@ export const baseStyles = css`
     background: transparent;
   }
   button.primary {
-    background: var(--primary);
+    background: var(--primary-fill);
     color: var(--on-primary);
   }
   button.outlined {
-    border-color: var(--divider);
+    border-color: var(--border);
   }
   button.danger {
     color: var(--error);
   }
   button.danger.primary {
-    background: var(--error);
+    background: var(--error-fill);
     color: #ffffff;
   }
   button.icon-button {
     padding: 0;
-    width: 36px;
-    min-width: 36px;
+    width: var(--haskp-control, 36px);
+    min-width: var(--haskp-control, 36px);
     color: var(--muted);
   }
   button.icon-button:hover,
   button:not(.primary):hover {
-    background: color-mix(in srgb, var(--primary) 10%, transparent);
+    background: color-mix(in srgb, var(--tint-primary) 8%, transparent);
   }
   button:disabled {
     opacity: 0.5;
@@ -155,10 +241,10 @@ export const baseStyles = css`
     font: inherit;
     color: var(--text);
     background: var(--card);
-    border: 1px solid var(--divider);
+    border: 1px solid var(--border);
     border-radius: 8px;
-    padding: 9px 12px;
-    min-height: 40px;
+    padding: var(--haskp-input-pad, 9px 12px);
+    min-height: var(--haskp-input, 40px);
     width: 100%;
   }
   textarea {
@@ -230,7 +316,7 @@ export const baseStyles = css`
     align-items: center;
     gap: 6px;
     cursor: pointer;
-    border: 1px solid var(--divider);
+    border: 1px solid var(--border);
     border-radius: 8px;
     padding: 0 14px;
     min-height: 36px;

@@ -308,11 +308,14 @@ async function callWS(message) {
   }
 }
 
+let dark = new URLSearchParams(location.search).has('dark');
+document.documentElement.classList.toggle('dark', dark);
+
 function makeHass() {
   return {
     language,
     locale: { language },
-    themes: { darkMode: false },
+    themes: { darkMode: dark },
     connection: {
       async subscribeMessage(callback) {
         listeners.add(callback);
@@ -386,6 +389,12 @@ window.__fake = {
   setLanguage(next) {
     language = next;
     panel.hass = makeHass();
+  },
+  /** Switches Home Assistant's default light or dark theme, like the profile setting. */
+  setDark(value) {
+    dark = value;
+    document.documentElement.classList.toggle('dark', dark);
+    if (panel) panel.hass = makeHass();
   },
   setOffline(value) {
     offline = value;

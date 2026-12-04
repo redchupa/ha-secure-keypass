@@ -24,7 +24,7 @@ import {
   type PasswordSettings,
 } from '@haskp/core/generator/password';
 import { cssProps } from './css-props';
-import { baseStyles, icon, type T } from './shared';
+import { baseStyles, icon, tabList, tabPanel, type T } from './shared';
 
 export function toPasswordSettings(prefs: GeneratorPrefs): PasswordSettings {
   return {
@@ -398,66 +398,67 @@ export class GeneratorPanel extends LitElement {
     const bits = this.#entropy();
     const quality = qualityOf(bits);
     return html`
-      <div class="tabs" role="tablist">
-        ${(['password', 'passphrase'] as const).map(
-          (type) =>
-            html`<button
+      ${tabList({
+        idPrefix: 'gen',
+        label: t('generator.title'),
+        tabs: [
+          ['password', t('generator.type_password')],
+          ['passphrase', t('generator.type_passphrase')],
+        ],
+        selected: s.type,
+        select: (type) => this.#patch({ type }),
+      })}
+      ${tabPanel(
+        'gen',
+        s.type,
+        html`<div class="output">
+            <input
+              id="generated"
+              aria-label=${t('generator.value')}
+              readonly
+              type=${this.visible ? 'text' : 'password'}
+              .value=${this.value}
+            />
+            <button
               type="button"
-              role="tab"
-              aria-selected=${s.type === type ? 'true' : 'false'}
-              @click=${() => this.#patch({ type })}
+              class="icon-button"
+              aria-label=${this.visible ? t('entry.hide_password') : t('entry.show_password')}
+              title=${this.visible ? t('entry.hide_password') : t('entry.show_password')}
+              @click=${() => (this.visible = !this.visible)}
             >
-              ${t(`generator.type_${type}`)}
-            </button>`,
-        )}
-      </div>
-      <div class="output">
-        <input
-          id="generated"
-          aria-label=${t('generator.value')}
-          readonly
-          type=${this.visible ? 'text' : 'password'}
-          .value=${this.value}
-        />
-        <button
-          type="button"
-          class="icon-button"
-          aria-label=${this.visible ? t('entry.hide_password') : t('entry.show_password')}
-          title=${this.visible ? t('entry.hide_password') : t('entry.show_password')}
-          @click=${() => (this.visible = !this.visible)}
-        >
-          ${icon(this.visible ? mdiEyeOff : mdiEye)}
-        </button>
-        <button
-          type="button"
-          class="icon-button"
-          id="regenerate"
-          aria-label=${t('generator.regenerate')}
-          title=${t('generator.regenerate')}
-          @click=${() => this.#regenerate()}
-        >
-          ${icon(mdiDice5)}
-        </button>
-        <button
-          type="button"
-          class="icon-button"
-          aria-label=${t('common.copy')}
-          title=${t('common.copy')}
-          ?disabled=${!this.value}
-          @click=${() => this.dispatchEvent(new CustomEvent('copy', { detail: this.value }))}
-        >
-          ${icon(mdiContentCopy)}
-        </button>
-      </div>
-      <div class="meter" data-quality=${quality} aria-hidden="true">
-        <span ${cssProps({ width: `${Math.min(100, Math.round(bits))}%` })}></span>
-      </div>
-      <p class="hint" id="entropy">
-        ${t('generator.entropy', { bits: Math.round(bits * 10) / 10 })} ·
-        ${t(`generator.quality_${quality}`)}
-      </p>
-      ${this.error ? html`<p class="error" role="alert">${t(this.error)}</p>` : nothing}
-      ${s.type === 'passphrase' ? this.#passphraseOptions() : this.#passwordOptions()}
+              ${icon(this.visible ? mdiEyeOff : mdiEye)}
+            </button>
+            <button
+              type="button"
+              class="icon-button"
+              id="regenerate"
+              aria-label=${t('generator.regenerate')}
+              title=${t('generator.regenerate')}
+              @click=${() => this.#regenerate()}
+            >
+              ${icon(mdiDice5)}
+            </button>
+            <button
+              type="button"
+              class="icon-button"
+              aria-label=${t('common.copy')}
+              title=${t('common.copy')}
+              ?disabled=${!this.value}
+              @click=${() => this.dispatchEvent(new CustomEvent('copy', { detail: this.value }))}
+            >
+              ${icon(mdiContentCopy)}
+            </button>
+          </div>
+          <div class="meter" data-quality=${quality} aria-hidden="true">
+            <span ${cssProps({ width: `${Math.min(100, Math.round(bits))}%` })}></span>
+          </div>
+          <p class="hint" id="entropy">
+            ${t('generator.entropy', { bits: Math.round(bits * 10) / 10 })} ·
+            ${t(`generator.quality_${quality}`)}
+          </p>
+          ${this.error ? html`<p class="error" role="alert">${t(this.error)}</p>` : nothing}
+          ${s.type === 'passphrase' ? this.#passphraseOptions() : this.#passwordOptions()}`,
+      )}
       ${
         this.applyLabel
           ? html`<div class="actions">

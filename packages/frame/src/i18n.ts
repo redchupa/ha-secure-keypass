@@ -1,8 +1,8 @@
 /** UI strings bundled into the frame (locales/*.json, PLAN.md §4.11). */
-import { Translator, type Catalog } from '@haskp/core/i18n';
-import en from '../../../locales/en.json';
-import ko from '../../../locales/ko.json';
+import { LANGUAGE_NAMES, Translator } from '@haskp/core/i18n';
+import { CATALOGS } from '@haskp/core/i18n/catalogs';
 
-export const LANGUAGES: Record<string, string> = { en: 'English', ko: '한국어' };
+/** Language menu entries: code → the language's own name. */
+export const LANGUAGES: Readonly<Record<string, string>> = LANGUAGE_NAMES;
 
-export const translator = new Translator({ en: en as Catalog, ko: ko as Catalog }, 'en');
+export const translator = new Translator(CATALOGS, 'en');

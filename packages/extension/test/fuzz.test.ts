@@ -87,6 +87,7 @@ const ENGINE_EVENT_SAMPLES: Record<string, unknown>[] = [
   { to: 'background', kind: 'engine.revoked', deviceId: VAULT },
   { to: 'background', kind: 'engine.pin_void', vaultId: null },
   { to: 'background', kind: 'engine.pin_void', vaultId: VAULT },
+  { to: 'background', kind: 'engine.scheme', dark: true },
 ];
 
 const CONTENT_SAMPLES: Record<string, unknown>[] = [

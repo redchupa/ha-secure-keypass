@@ -60,6 +60,9 @@ DEFAULT_PREFS: dict[str, Any] = {
     "autogenerate_password": True,
     "autocomplete_usernames": True,
     "generator": DEFAULT_GENERATOR_PREFS,
+    # M7: denser rows; cover the vault while the window is inactive.
+    "compact": False,
+    "hide_when_inactive": False,
 }
 
 

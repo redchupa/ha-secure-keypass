@@ -1,6 +1,6 @@
 {
   "name": "ha-secure-keypass",
-  "version": "0.0.1",
+  "version": "1.0.0",
   "private": true,
   "description": "Self-hosted, end-to-end encrypted password vault for Home Assistant (KDBX 4).",
   "license": "GPL-3.0-or-later",
@@ -23,6 +23,8 @@
     "spike:s6": "vitest run packages/core/test/s6-merge.test.ts",
     "fixtures": "node scripts/make-fixtures.mjs",
     "e2e": "playwright test -c e2e/playwright.config.ts",
+    "release": "node scripts/make-release.mjs",
+    "screenshots": "node scripts/make-screenshots.mjs",
     "verify:ha": "node scripts/verify-dev-ha.mjs",
     "verify:ha-extension": "npm run build && node scripts/verify-dev-ha-extension.mjs"
   },

@@ -2,10 +2,17 @@
  * Root element: picks the screen, shows notices and toasts, tracks activity
  * and visibility for auto-lock, and keeps the UI language in sync. In card
  * mode (the Lovelace card, M6) it shows the compact unlock form and the
- * read-only card view, never the editing screens.
+ * read-only card view, never the editing screens. M7: compact density and
+ * the cover shown while the window is inactive (`hide_when_inactive`).
  */
 import { css, html, LitElement, nothing } from 'lit';
-import { mdiAlertOutline, mdiClose, mdiFileDownloadOutline, mdiPrinterOutline } from '@mdi/js';
+import {
+  mdiAlertOutline,
+  mdiClose,
+  mdiEyeOffOutline,
+  mdiFileDownloadOutline,
+  mdiPrinterOutline,
+} from '@mdi/js';
 import type { Translator } from '@haskp/core/i18n';
 import type { FrameController, FrameState, Toast } from '../controller';
 import { downloadKit, kitSheet, printKit } from './kit';
@@ -29,6 +36,8 @@ export class FrameApp extends LitElement {
   #toastTimer: ReturnType<typeof setTimeout> | undefined;
   readonly #activity = () => this.controller.touch();
   readonly #visibility = () => this.controller.setHidden(document.hidden);
+  readonly #focus = () => this.controller.setFrameFocus(true);
+  readonly #blur = () => this.controller.setFrameFocus(false);
 
   constructor() {
     super();
@@ -56,13 +65,13 @@ export class FrameApp extends LitElement {
         align-items: flex-start;
         padding: 10px 12px;
         border-radius: 8px;
-        background: color-mix(in srgb, var(--primary) 10%, var(--card));
+        background: color-mix(in srgb, var(--tint-primary) 10%, var(--card));
       }
       .notice[data-tone='warning'] {
-        background: color-mix(in srgb, var(--warning) 15%, var(--card));
+        background: color-mix(in srgb, var(--tint-warning) 12%, var(--card));
       }
       .notice[data-tone='error'] {
-        background: color-mix(in srgb, var(--error) 12%, var(--card));
+        background: color-mix(in srgb, var(--tint-error) 12%, var(--card));
       }
       .notice p {
         margin: 0;
@@ -74,6 +83,28 @@ export class FrameApp extends LitElement {
         padding: 0 16px;
         text-align: center;
         color: var(--muted);
+      }
+      dialog.cover {
+        width: 100vw;
+        height: 100vh;
+        max-width: none;
+        max-height: none;
+        margin: 0;
+        border-radius: 0;
+        background: var(--bg);
+        color: var(--muted);
+        display: grid;
+        place-content: center;
+        justify-items: center;
+        gap: 8px;
+        text-align: center;
+      }
+      dialog.cover::backdrop {
+        background: var(--bg);
+      }
+      dialog.cover .icon {
+        width: 40px;
+        height: 40px;
       }
       .toast {
         position: fixed;
@@ -98,6 +129,7 @@ export class FrameApp extends LitElement {
       this.controller.subscribe(() => {
         this.state = this.controller.state;
         this.translator.setLanguage(this.controller.language);
+        this.#applyDensity();
       }),
       this.controller.onToast((toast) => this.#showToast(toast)),
       this.translator.onChange(() => {
@@ -107,9 +139,12 @@ export class FrameApp extends LitElement {
     ];
     this.translator.setLanguage(this.controller.language);
     document.documentElement.lang = this.translator.language;
+    this.#applyDensity();
     window.addEventListener('pointerdown', this.#activity, { capture: true, passive: true });
     window.addEventListener('keydown', this.#activity, { capture: true, passive: true });
     document.addEventListener('visibilitychange', this.#visibility);
+    window.addEventListener('focus', this.#focus);
+    window.addEventListener('blur', this.#blur);
   }
 
   override disconnectedCallback(): void {
@@ -118,6 +153,15 @@ export class FrameApp extends LitElement {
     window.removeEventListener('pointerdown', this.#activity, { capture: true });
     window.removeEventListener('keydown', this.#activity, { capture: true });
     document.removeEventListener('visibilitychange', this.#visibility);
+    window.removeEventListener('focus', this.#focus);
+    window.removeEventListener('blur', this.#blur);
+  }
+
+  /** Compact mode (KeePassXC `GUI_CompactMode`): frame.css reads the attribute. */
+  #applyDensity(): void {
+    const root = document.documentElement;
+    if (this.controller.state.prefs.compact) root.dataset.density = 'compact';
+    else delete root.dataset.density;
   }
 
   #showToast(toast: Toast): void {
@@ -252,8 +296,12 @@ export class FrameApp extends LitElement {
   #unsavedDialog() {
     const t = this.#t;
     if (!this.state.unsavedPrompt) return nothing;
-    return html`<dialog id="unsaved-dialog" @cancel=${() => this.controller.cancelLock()}>
-      <h2>${t('sync.unsaved_title')}</h2>
+    return html`<dialog
+      id="unsaved-dialog"
+      aria-labelledby="unsaved-dialog-title"
+      @cancel=${() => this.controller.cancelLock()}
+    >
+      <h2 id="unsaved-dialog-title">${t('sync.unsaved_title')}</h2>
       <p>${t('sync.unsaved_body')}</p>
       <div class="actions">
         <button type="button" @click=${() => this.controller.cancelLock()}>
@@ -278,8 +326,12 @@ export class FrameApp extends LitElement {
     const t = this.#t;
     if (!this.state.kitOffer || this.state.screen !== 'unlocked') return nothing;
     const sheet = () => kitSheet(this.controller, t, this.translator.language);
-    return html`<dialog id="kit-dialog" @cancel=${() => this.controller.dismissKitOffer()}>
-      <h2>${t('kit.offer_title')}</h2>
+    return html`<dialog
+      id="kit-dialog"
+      aria-labelledby="kit-dialog-title"
+      @cancel=${() => this.controller.dismissKitOffer()}
+    >
+      <h2 id="kit-dialog-title">${t('kit.offer_title')}</h2>
       <p>${t('kit.offer_body')}</p>
       <div class="actions">
         <button type="button" @click=${() => this.controller.dismissKitOffer()}>
@@ -308,8 +360,28 @@ export class FrameApp extends LitElement {
     </dialog>`;
   }
 
+  /**
+   * Covers everything, open dialogs included (a modal dialog opened last is
+   * on top), while the window is inactive. Focus coming back to the frame or
+   * to Home Assistant removes it; Escape does not.
+   */
+  #cover() {
+    if (!this.controller.covered) return nothing;
+    const t = this.#t;
+    return html`<dialog
+      id="privacy-cover"
+      class="cover"
+      aria-labelledby="privacy-cover-text"
+      @cancel=${(event: Event) => event.preventDefault()}
+    >
+      ${icon(mdiEyeOffOutline)}
+      <p id="privacy-cover-text">${t('settings.cover_text')}</p>
+    </dialog>`;
+  }
+
   override updated(): void {
-    for (const id of ['#unsaved-dialog', '#kit-dialog']) {
+    // The cover comes last so that it is above every other modal dialog.
+    for (const id of ['#unsaved-dialog', '#kit-dialog', '#privacy-cover']) {
       const dialog = this.renderRoot.querySelector<HTMLDialogElement>(id);
       if (dialog && !dialog.open) dialog.showModal();
     }
@@ -319,6 +391,7 @@ export class FrameApp extends LitElement {
     const t = this.#t;
     return html`
       ${this.#notices()} ${this.#screen()} ${this.#unsavedDialog()} ${this.#kitDialog()}
+      ${this.#cover()}
       ${
         this.toast
           ? html`<div class="toast" role="status" aria-live="polite">

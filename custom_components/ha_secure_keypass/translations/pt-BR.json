@@ -1,0 +1,127 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Configurar o HA Secure KeyPass",
+        "description": "O HA Secure KeyPass guarda cofres de senhas criptografados (KDBX 4) no Home Assistant. Os cofres só são descriptografados no seu navegador; o Home Assistant nunca vê sua senha mestra nem seus segredos."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "O HA Secure KeyPass já está configurado. Só é permitida uma instância."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Opções do HA Secure KeyPass",
+        "description": "Os limites e os backups valem para todos os usuários. O conteúdo dos cofres continua criptografado; estas configurações nunca tocam seus segredos.",
+        "data": {
+          "max_vault_mb": "Tamanho máximo do cofre",
+          "backup_keep_recent": "Backups recentes a manter",
+          "backup_keep_days": "Backups diários a manter (dias)",
+          "show_in_sidebar": "Mostrar na barra lateral",
+          "sidebar_title": "Título na barra lateral",
+          "stats_sensors": "Sensores de estatísticas"
+        },
+        "data_description": {
+          "max_vault_mb": "Envios maiores são recusados. Anexos fazem os cofres crescerem.",
+          "backup_keep_recent": "Os backups mais recentes são sempre mantidos.",
+          "backup_keep_days": "Além disso, o backup mais recente de cada dia é mantido por este número de dias. 0 desativa.",
+          "show_in_sidebar": "Desativado, o painel continua acessível pelo endereço.",
+          "sidebar_title": "Nome exibido na barra lateral.",
+          "stats_sensors": "Permite que os donos publiquem os números de um cofre (entradas, senhas fracas, reutilizadas e expiradas, próxima expiração) como sensores. Cada dono ativa por cofre no painel. Os nomes dos sensores mostram o nome do cofre, e todos os usuários podem vê-los."
+        }
+      }
+    },
+    "error": {
+      "invalid_title": "Digite um título de 1 a 50 caracteres."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "vault_count": {
+        "name": "Cofres"
+      },
+      "entries": {
+        "name": "Entradas"
+      },
+      "weak": {
+        "name": "Senhas fracas"
+      },
+      "reused": {
+        "name": "Senhas reutilizadas"
+      },
+      "expired": {
+        "name": "Entradas expiradas"
+      },
+      "next_expiry": {
+        "name": "Próxima expiração"
+      },
+      "last_modified": {
+        "name": "Última modificação"
+      },
+      "revision": {
+        "name": "Revisão"
+      },
+      "size": {
+        "name": "Tamanho"
+      }
+    }
+  },
+  "issues": {
+    "frontend_missing": {
+      "title": "Faltam os arquivos do painel do HA Secure KeyPass",
+      "description": "Os arquivos do painel (a pasta frontend) não foram encontrados, então o painel dos cofres não abre. Reinstale a integração pelo HACS ou copie de novo os arquivos da versão e reinicie o Home Assistant."
+    },
+    "insecure_connection": {
+      "title": "O HA Secure KeyPass precisa de um endereço HTTPS",
+      "description": "O Home Assistant não tem um endereço HTTPS. O painel dos cofres só abre por HTTPS, e a extensão do navegador avisa quando é HTTP. Se um proxy reverso fornece HTTPS, informe esse endereço em Configurações > Sistema > Rede."
+    },
+    "weak_kdf": {
+      "title": "Cofres com derivação de chave fraca",
+      "description": "{count} cofre(s) usam configurações fracas de derivação de chave, o que barateia adivinhar a senha mestra a partir de um backup vazado. Abra o cofre no painel e use Argon2id com pelo menos 64 MiB em Configurações do cofre > Segurança."
+    },
+    "storage_near_limit": {
+      "title": "Cofres perto do limite de tamanho",
+      "description": "{count} cofre(s) usam mais de 80% do limite de {limit_mb} MB. Envios acima do limite são recusados. Remova anexos grandes ou aumente o limite nas opções da integração."
+    },
+    "new_device": {
+      "title": "Novo navegador conectado ao HA Secure KeyPass",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "Novo navegador conectado",
+            "description": "{user} conectou um navegador chamado \"{device}\" ao HA Secure KeyPass em {date}. Esse navegador pode baixar os cofres criptografados de {user}; para abri-los ainda é preciso a senha mestra.\n\nSe ninguém o reconhecer, desconecte-o aqui e peça a {user} que mude a senha do Home Assistant.",
+            "menu_options": {
+              "confirm": "Conheço este navegador",
+              "revoke": "Desconectar este navegador"
+            }
+          }
+        },
+        "abort": {
+          "not_loaded": "O HA Secure KeyPass não está carregado.",
+          "device_gone": "Este navegador não está mais conectado."
+        }
+      }
+    }
+  },
+  "services": {
+    "lock_all": {
+      "name": "Bloquear todos os cofres",
+      "description": "Bloqueia todos os cofres abertos no painel e nas extensões de navegador conectadas, para todos os usuários. As extensões também esquecem o PIN da sessão."
+    },
+    "backup_now": {
+      "name": "Fazer backup dos cofres agora",
+      "description": "Copia o arquivo atual de cada cofre para o seu anel de backups e depois aplica a política de retenção. Retorna o número de cofres com backup."
+    },
+    "prune_backups": {
+      "name": "Limpar backups dos cofres",
+      "description": "Exclui os backups que a política de retenção nas opções da integração não mantém mais. Retorna o número de backups excluídos."
+    }
+  },
+  "exceptions": {
+    "not_loaded": {
+      "message": "O HA Secure KeyPass não está carregado."
+    }
+  }
+}

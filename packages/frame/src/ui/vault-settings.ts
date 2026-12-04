@@ -26,7 +26,7 @@ import {
 import type { FrameController, FrameState } from '../controller';
 import { formatSize } from './entry-editor';
 import { downloadKit, kitSheet, printKit } from './kit';
-import { baseStyles, formatDateTime, icon, readFile, type T } from './shared';
+import { baseStyles, formatDateTime, icon, readFile, tabList, tabPanel, type T } from './shared';
 
 type Tab = 'general' | 'public' | 'security' | 'master' | 'quick' | 'backups' | 'maintenance';
 
@@ -159,7 +159,7 @@ export class VaultSettingsDialog extends LitElement {
         border-inline-start: 4px solid var(--warning);
         padding: 8px 12px;
         margin: 8px 0 12px;
-        background: color-mix(in srgb, var(--warning) 10%, transparent);
+        background: color-mix(in srgb, var(--tint-warning) 10%, transparent);
         border-radius: 4px;
       }
     `,
@@ -929,24 +929,18 @@ export class VaultSettingsDialog extends LitElement {
     }
     return html`<dialog
       id="vault-settings"
+      aria-labelledby="vault-settings-title"
       @close=${() => this.dispatchEvent(new CustomEvent('closed'))}
     >
-      <h2>${t('vault_settings.title')}</h2>
-      <div class="tabs" role="tablist">
-        ${tabs.map(
-          ([tab, label]) =>
-            html`<button
-              type="button"
-              role="tab"
-              id=${`vs-${tab}`}
-              aria-selected=${this.tab === tab ? 'true' : 'false'}
-              @click=${() => this.#select(tab)}
-            >
-              ${label}
-            </button>`,
-        )}
-      </div>
-      ${body}
+      <h2 id="vault-settings-title">${t('vault_settings.title')}</h2>
+      ${tabList({
+        idPrefix: 'vs',
+        labelledBy: 'vault-settings-title',
+        tabs,
+        selected: this.tab,
+        select: (tab) => this.#select(tab),
+      })}
+      ${tabPanel('vs', this.tab, body)}
       ${
         this.message
           ? html`<p class=${this.message.tone === 'error' ? 'error' : 'info'} role="status">

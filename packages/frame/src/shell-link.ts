@@ -55,6 +55,8 @@ export interface ShellListeners {
   event?: (event: ServerEvent) => void;
   theme?: (theme: ThemeInfo) => void;
   language?: (language: string) => void;
+  /** Whether the browser window is the active one (M7 `hide_when_inactive`). */
+  windowActive?: (active: boolean) => void;
 }
 
 export const REQUEST_TIMEOUT_MS = 60_000;
@@ -243,6 +245,11 @@ export class ShellLink {
     this.send({ type: 'stash_clear', vault_id: vaultId });
   }
 
+  /** The frame lost focus: the shell answers with `window_active` (M7). */
+  checkFocus(): void {
+    this.send({ type: 'focus_check' });
+  }
+
   close(): void {
     for (const pending of this.#pending.values()) {
       clearTimeout(pending.timer);
@@ -280,6 +287,9 @@ export class ShellLink {
         return;
       case 'language_changed':
         this.#listeners.language?.(message.language);
+        return;
+      case 'window_active':
+        this.#listeners.windowActive?.(message.active);
         return;
       case 'ping':
         this.send({ type: 'pong' });

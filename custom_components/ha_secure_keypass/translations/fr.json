@@ -1,0 +1,127 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Configurer HA Secure KeyPass",
+        "description": "HA Secure KeyPass stocke des coffres de mots de passe chiffrés (KDBX 4) dans Home Assistant. Les coffres ne sont déchiffrés que dans votre navigateur ; Home Assistant ne voit jamais votre mot de passe principal ni vos secrets."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "HA Secure KeyPass est déjà configuré. Une seule instance est autorisée."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Options de HA Secure KeyPass",
+        "description": "Les limites et les sauvegardes s'appliquent à tous les utilisateurs. Le contenu des coffres reste chiffré ; ces réglages ne touchent jamais vos secrets.",
+        "data": {
+          "max_vault_mb": "Taille maximale d'un coffre",
+          "backup_keep_recent": "Sauvegardes récentes à garder",
+          "backup_keep_days": "Sauvegardes quotidiennes à garder (jours)",
+          "show_in_sidebar": "Afficher dans la barre latérale",
+          "sidebar_title": "Titre dans la barre latérale",
+          "stats_sensors": "Capteurs de statistiques"
+        },
+        "data_description": {
+          "max_vault_mb": "Les envois plus gros sont refusés. Les pièces jointes font grossir les coffres.",
+          "backup_keep_recent": "Les sauvegardes les plus récentes sont toujours gardées.",
+          "backup_keep_days": "En plus, la sauvegarde la plus récente de chaque jour est gardée pendant ce nombre de jours. 0 désactive cette règle.",
+          "show_in_sidebar": "Désactivé, le panneau reste accessible à son adresse.",
+          "sidebar_title": "Nom affiché dans la barre latérale.",
+          "stats_sensors": "Permet aux propriétaires de publier les chiffres d'un coffre (entrées, mots de passe faibles, réutilisés et expirés, prochaine expiration) sous forme de capteurs. Chaque propriétaire l'active pour chaque coffre dans le panneau. Les noms des capteurs affichent le nom du coffre, et tous les utilisateurs peuvent les voir."
+        }
+      }
+    },
+    "error": {
+      "invalid_title": "Saisissez un titre de 1 à 50 caractères."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "vault_count": {
+        "name": "Coffres"
+      },
+      "entries": {
+        "name": "Entrées"
+      },
+      "weak": {
+        "name": "Mots de passe faibles"
+      },
+      "reused": {
+        "name": "Mots de passe réutilisés"
+      },
+      "expired": {
+        "name": "Entrées expirées"
+      },
+      "next_expiry": {
+        "name": "Prochaine expiration"
+      },
+      "last_modified": {
+        "name": "Dernière modification"
+      },
+      "revision": {
+        "name": "Révision"
+      },
+      "size": {
+        "name": "Taille"
+      }
+    }
+  },
+  "issues": {
+    "frontend_missing": {
+      "title": "Les fichiers du panneau de HA Secure KeyPass sont absents",
+      "description": "Les fichiers du panneau (le dossier frontend) sont introuvables, le panneau des coffres ne peut donc pas s'ouvrir. Réinstallez l'intégration depuis HACS ou recopiez les fichiers de la version, puis redémarrez Home Assistant."
+    },
+    "insecure_connection": {
+      "title": "HA Secure KeyPass a besoin d'une adresse HTTPS",
+      "description": "Home Assistant n'a pas d'adresse HTTPS. Le panneau des coffres ne s'ouvre qu'en HTTPS et l'extension du navigateur avertit en HTTP. Si un proxy inverse fournit le HTTPS, saisissez cette adresse dans Paramètres > Système > Réseau."
+    },
+    "weak_kdf": {
+      "title": "Coffres avec une dérivation de clé faible",
+      "description": "{count} coffre(s) utilisent des réglages de dérivation de clé faibles, ce qui rend moins coûteux de deviner le mot de passe principal à partir d'une sauvegarde divulguée. Ouvrez le coffre dans le panneau et utilisez Argon2id avec au moins 64 Mio dans Réglages du coffre > Sécurité."
+    },
+    "storage_near_limit": {
+      "title": "Coffres proches de la taille maximale",
+      "description": "{count} coffre(s) occupent plus de 80 % de la limite de {limit_mb} Mo. Les envois au-delà de la limite sont refusés. Supprimez les grosses pièces jointes ou relevez la limite dans les options de l'intégration."
+    },
+    "new_device": {
+      "title": "Nouveau navigateur connecté à HA Secure KeyPass",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "Nouveau navigateur connecté",
+            "description": "{user} a connecté un navigateur nommé « {device} » à HA Secure KeyPass le {date}. Ce navigateur peut télécharger les coffres chiffrés de {user} ; il faut toujours le mot de passe principal pour les ouvrir.\n\nSi personne ne le reconnaît, déconnectez-le ici et demandez à {user} de changer son mot de passe Home Assistant.",
+            "menu_options": {
+              "confirm": "Je connais ce navigateur",
+              "revoke": "Déconnecter ce navigateur"
+            }
+          }
+        },
+        "abort": {
+          "not_loaded": "HA Secure KeyPass n'est pas chargé.",
+          "device_gone": "Ce navigateur n'est plus connecté."
+        }
+      }
+    }
+  },
+  "services": {
+    "lock_all": {
+      "name": "Verrouiller tous les coffres",
+      "description": "Verrouille tous les coffres ouverts dans le panneau et dans les extensions de navigateur connectées, pour tous les utilisateurs. Les extensions oublient aussi leur code PIN de session."
+    },
+    "backup_now": {
+      "name": "Sauvegarder les coffres maintenant",
+      "description": "Copie le fichier actuel de chaque coffre dans son anneau de sauvegardes, puis applique la politique de conservation. Renvoie le nombre de coffres sauvegardés."
+    },
+    "prune_backups": {
+      "name": "Nettoyer les sauvegardes des coffres",
+      "description": "Supprime les sauvegardes que la politique de conservation des options de l'intégration ne garde plus. Renvoie le nombre de sauvegardes supprimées."
+    }
+  },
+  "exceptions": {
+    "not_loaded": {
+      "message": "HA Secure KeyPass n'est pas chargé."
+    }
+  }
+}

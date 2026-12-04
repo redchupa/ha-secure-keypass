@@ -23,7 +23,7 @@ body {
   margin: 0;
   min-height: 100%;
   background: var(--ha-primary-background-color);
-  color: var(--ha-primary-text-color);
+  color: var(--haskp-text, var(--ha-primary-text-color));
   font-family:
     system-ui,
     -apple-system,
@@ -34,6 +34,21 @@ body {
     sans-serif;
   font-size: 15px;
   line-height: 1.45;
+}
+
+/* Compact mode (M7, KeePassXC GUI_CompactMode): components read these. */
+html[data-density='compact'],
+html[data-density='compact'] body {
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+html[data-density='compact'] {
+  --haskp-control: 30px;
+  --haskp-input: 32px;
+  --haskp-input-pad: 4px 8px;
+  --haskp-cell-pad: 2px 8px;
+  --haskp-item: 26px;
 }
 
 .boot {

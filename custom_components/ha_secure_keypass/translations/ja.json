@@ -1,0 +1,127 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "HA Secure KeyPass のセットアップ",
+        "description": "HA Secure KeyPass は暗号化されたパスワード保管庫 (KDBX 4) を Home Assistant に保存します。保管庫はブラウザーの中でだけ復号され、Home Assistant がマスターパスワードや秘密を見ることはありません。"
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "HA Secure KeyPass はすでにセットアップされています。インスタンスは 1 つだけです。"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "HA Secure KeyPass のオプション",
+        "description": "上限とバックアップはすべてのユーザーに適用されます。保管庫の中身は暗号化されたままで、これらの設定が秘密に触れることはありません。",
+        "data": {
+          "max_vault_mb": "保管庫の最大サイズ",
+          "backup_keep_recent": "残す最新のバックアップ数",
+          "backup_keep_days": "日ごとのバックアップを残す日数",
+          "show_in_sidebar": "サイドバーに表示",
+          "sidebar_title": "サイドバーのタイトル",
+          "stats_sensors": "統計センサー"
+        },
+        "data_description": {
+          "max_vault_mb": "これより大きいアップロードは拒否されます。添付ファイルがあると保管庫は大きくなります。",
+          "backup_keep_recent": "最新のバックアップは常に残ります。",
+          "backup_keep_days": "さらに、各日の最新のバックアップをこの日数だけ残します。0 でオフになります。",
+          "show_in_sidebar": "オフでも、パネルはそのアドレスで開けます。",
+          "sidebar_title": "サイドバーに表示する名前。",
+          "stats_sensors": "保管庫の所有者が保管庫の数値 (エントリー数、弱い・使い回し・期限切れのパスワード、次の有効期限) をセンサーとして公開できるようにします。各所有者がパネルで保管庫ごとにオンにします。センサー名には保管庫名が表示され、すべてのユーザーが見られます。"
+        }
+      }
+    },
+    "error": {
+      "invalid_title": "1 ～ 50 文字のタイトルを入力してください。"
+    }
+  },
+  "entity": {
+    "sensor": {
+      "vault_count": {
+        "name": "保管庫"
+      },
+      "entries": {
+        "name": "エントリー"
+      },
+      "weak": {
+        "name": "弱いパスワード"
+      },
+      "reused": {
+        "name": "使い回しのパスワード"
+      },
+      "expired": {
+        "name": "期限切れのエントリー"
+      },
+      "next_expiry": {
+        "name": "次の有効期限"
+      },
+      "last_modified": {
+        "name": "最終更新"
+      },
+      "revision": {
+        "name": "リビジョン"
+      },
+      "size": {
+        "name": "サイズ"
+      }
+    }
+  },
+  "issues": {
+    "frontend_missing": {
+      "title": "HA Secure KeyPass のパネルファイルがありません",
+      "description": "パネルのファイル (frontend フォルダー) が見つからないため、保管庫パネルを開けません。HACS から統合を再インストールするか、リリースのファイルをもう一度コピーしてから Home Assistant を再起動してください。"
+    },
+    "insecure_connection": {
+      "title": "HA Secure KeyPass には HTTPS アドレスが必要です",
+      "description": "Home Assistant に HTTPS のアドレスがありません。保管庫パネルは HTTPS でのみ開き、ブラウザー拡張機能は HTTP で警告します。リバースプロキシが HTTPS を提供している場合は、そのアドレスを 設定 > システム > ネットワーク に入力してください。"
+    },
+    "weak_kdf": {
+      "title": "鍵導出が弱い保管庫",
+      "description": "{count} 個の保管庫が弱い鍵導出設定を使っており、漏れたバックアップからマスターパスワードを推測しやすくなっています。パネルで保管庫を開き、保管庫の設定 > セキュリティ で 64 MiB 以上の Argon2id を使ってください。"
+    },
+    "storage_near_limit": {
+      "title": "サイズ上限に近い保管庫",
+      "description": "{count} 個の保管庫が上限 {limit_mb} MB の 80% を超えています。上限を超えるアップロードは拒否されます。大きな添付ファイルを削除するか、統合のオプションで上限を上げてください。"
+    },
+    "new_device": {
+      "title": "HA Secure KeyPass に新しいブラウザーが接続されました",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "新しいブラウザーが接続されました",
+            "description": "{user} が {date} に「{device}」という名前のブラウザーを HA Secure KeyPass に接続しました。このブラウザーは {user} の暗号化された保管庫をダウンロードできます。開くにはマスターパスワードが必要です。\n\n誰も心当たりがない場合は、ここで切断し、{user} に Home Assistant のパスワードを変更してもらってください。",
+            "menu_options": {
+              "confirm": "このブラウザーを知っています",
+              "revoke": "このブラウザーを切断"
+            }
+          }
+        },
+        "abort": {
+          "not_loaded": "HA Secure KeyPass が読み込まれていません。",
+          "device_gone": "このブラウザーはもう接続されていません。"
+        }
+      }
+    }
+  },
+  "services": {
+    "lock_all": {
+      "name": "すべての保管庫をロック",
+      "description": "パネルと接続されたブラウザー拡張機能で開いているすべての保管庫を、全ユーザー分ロックします。拡張機能はセッション PIN も消去します。"
+    },
+    "backup_now": {
+      "name": "今すぐ保管庫をバックアップ",
+      "description": "各保管庫の現在のファイルをバックアップリングにコピーし、保持ポリシーを適用します。バックアップした保管庫の数を返します。"
+    },
+    "prune_backups": {
+      "name": "保管庫のバックアップを整理",
+      "description": "統合のオプションの保持ポリシーで残さなくなったバックアップを削除します。削除したバックアップの数を返します。"
+    }
+  },
+  "exceptions": {
+    "not_loaded": {
+      "message": "HA Secure KeyPass が読み込まれていません。"
+    }
+  }
+}

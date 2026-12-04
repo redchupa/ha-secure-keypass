@@ -208,7 +208,7 @@ test('search syntax, saved searches and columns', async ({ page }) => {
 
   // Save the search; it appears in the sidebar and applies again.
   await f.locator('#menu-search').click();
-  await f.getByRole('menuitem', { name: 'Save search' }).click();
+  await f.getByRole('button', { name: 'Save search' }).click();
   await f.locator('#search-name').fill('Bob');
   await f.locator('#save-search-dialog').getByRole('button', { name: 'Save' }).click();
   await search.fill('');
@@ -219,7 +219,7 @@ test('search syntax, saved searches and columns', async ({ page }) => {
 
   // Tags column on and off; the choice is a server preference.
   await f.locator('#menu-view').click();
-  await f.getByRole('menuitemcheckbox', { name: 'Tags' }).locator('input').check();
+  await f.getByRole('checkbox', { name: 'Tags' }).check();
   await expect(f.getByRole('columnheader', { name: 'Tags' })).toBeVisible();
   await expect
     .poll(async () => (await fakeCall<Record<string, unknown>>(page, 'prefs')).table_columns)

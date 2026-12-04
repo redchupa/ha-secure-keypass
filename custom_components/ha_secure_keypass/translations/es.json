@@ -1,0 +1,127 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Configurar HA Secure KeyPass",
+        "description": "HA Secure KeyPass guarda bóvedas de contraseñas cifradas (KDBX 4) en Home Assistant. Las bóvedas solo se descifran en tu navegador; Home Assistant nunca ve tu contraseña maestra ni tus secretos."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "HA Secure KeyPass ya está configurado. Solo se permite una instancia."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Opciones de HA Secure KeyPass",
+        "description": "Los límites y las copias de seguridad se aplican a todos los usuarios. El contenido de las bóvedas sigue cifrado; estos ajustes nunca tocan tus secretos.",
+        "data": {
+          "max_vault_mb": "Tamaño máximo de bóveda",
+          "backup_keep_recent": "Copias recientes que se conservan",
+          "backup_keep_days": "Copias diarias que se conservan (días)",
+          "show_in_sidebar": "Mostrar en la barra lateral",
+          "sidebar_title": "Título en la barra lateral",
+          "stats_sensors": "Sensores de estadísticas"
+        },
+        "data_description": {
+          "max_vault_mb": "Las subidas más grandes se rechazan. Los adjuntos hacen crecer las bóvedas.",
+          "backup_keep_recent": "Las copias más recientes se conservan siempre.",
+          "backup_keep_days": "Además, la copia más reciente de cada día se conserva durante este número de días. 0 lo desactiva.",
+          "show_in_sidebar": "Si está desactivado, el panel sigue disponible en su dirección.",
+          "sidebar_title": "Nombre que se muestra en la barra lateral.",
+          "stats_sensors": "Permite que los propietarios publiquen las cifras de una bóveda (entradas, contraseñas débiles, reutilizadas y caducadas, próxima caducidad) como sensores. Cada propietario lo activa por bóveda en el panel. Los nombres de los sensores muestran el nombre de la bóveda y todos los usuarios pueden verlos."
+        }
+      }
+    },
+    "error": {
+      "invalid_title": "Escribe un título de 1 a 50 caracteres."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "vault_count": {
+        "name": "Bóvedas"
+      },
+      "entries": {
+        "name": "Entradas"
+      },
+      "weak": {
+        "name": "Contraseñas débiles"
+      },
+      "reused": {
+        "name": "Contraseñas reutilizadas"
+      },
+      "expired": {
+        "name": "Entradas caducadas"
+      },
+      "next_expiry": {
+        "name": "Próxima caducidad"
+      },
+      "last_modified": {
+        "name": "Última modificación"
+      },
+      "revision": {
+        "name": "Revisión"
+      },
+      "size": {
+        "name": "Tamaño"
+      }
+    }
+  },
+  "issues": {
+    "frontend_missing": {
+      "title": "Faltan los archivos del panel de HA Secure KeyPass",
+      "description": "No se encontraron los archivos del panel (la carpeta frontend), así que el panel de bóvedas no puede abrirse. Reinstala la integración desde HACS o vuelve a copiar los archivos de la versión y reinicia Home Assistant."
+    },
+    "insecure_connection": {
+      "title": "HA Secure KeyPass necesita una dirección HTTPS",
+      "description": "Home Assistant no tiene una dirección HTTPS. El panel de bóvedas solo se abre por HTTPS y la extensión del navegador avisa con HTTP. Si un proxy inverso sirve HTTPS, introduce esa dirección en Configuración > Sistema > Red."
+    },
+    "weak_kdf": {
+      "title": "Bóvedas con derivación de claves débil",
+      "description": "{count} bóveda(s) usan ajustes débiles de derivación de claves, lo que abarata adivinar la contraseña maestra a partir de una copia filtrada. Abre la bóveda en el panel y usa Argon2id con al menos 64 MiB en Ajustes de la bóveda > Seguridad."
+    },
+    "storage_near_limit": {
+      "title": "Bóvedas cerca del límite de tamaño",
+      "description": "{count} bóveda(s) ocupan más del 80 % del límite de {limit_mb} MB. Las subidas por encima del límite se rechazan. Quita adjuntos grandes o sube el límite en las opciones de la integración."
+    },
+    "new_device": {
+      "title": "Nuevo navegador conectado a HA Secure KeyPass",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "Nuevo navegador conectado",
+            "description": "{user} conectó un navegador llamado «{device}» a HA Secure KeyPass el {date}. Ese navegador puede descargar las bóvedas cifradas de {user}; para abrirlas sigue haciendo falta la contraseña maestra.\n\nSi nadie lo reconoce, desconéctalo aquí y pide a {user} que cambie su contraseña de Home Assistant.",
+            "menu_options": {
+              "confirm": "Conozco este navegador",
+              "revoke": "Desconectar este navegador"
+            }
+          }
+        },
+        "abort": {
+          "not_loaded": "HA Secure KeyPass no está cargado.",
+          "device_gone": "Este navegador ya no está conectado."
+        }
+      }
+    }
+  },
+  "services": {
+    "lock_all": {
+      "name": "Bloquear todas las bóvedas",
+      "description": "Bloquea todas las bóvedas abiertas en el panel y en las extensiones de navegador conectadas, para todos los usuarios. Las extensiones también olvidan su PIN de sesión."
+    },
+    "backup_now": {
+      "name": "Hacer copia de las bóvedas ahora",
+      "description": "Copia el archivo actual de cada bóveda en su anillo de copias y después aplica la política de retención. Devuelve el número de bóvedas copiadas."
+    },
+    "prune_backups": {
+      "name": "Depurar copias de las bóvedas",
+      "description": "Elimina las copias que la política de retención de las opciones de la integración ya no conserva. Devuelve el número de copias eliminadas."
+    }
+  },
+  "exceptions": {
+    "not_loaded": {
+      "message": "HA Secure KeyPass no está cargado."
+    }
+  }
+}

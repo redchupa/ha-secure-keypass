@@ -87,6 +87,7 @@ const FRAME_SAMPLES: Record<string, unknown>[] = [
   },
   { type: 'accept_revision', vault_id: VAULT, revision: 2 },
   { type: 'hibp_range', req: 8, prefix: '0BEEC' },
+  { type: 'focus_check' },
   { type: 'pong' },
 ];
 
@@ -150,6 +151,7 @@ const SHELL_SAMPLES: Record<string, unknown>[] = [
     body: `${'7B5EA3F0FDBC95D0DD47F3C5BC275DA8A33'}:9`,
   },
   { type: 'hibp_range_result', req: 5, ok: false, code: 'network' },
+  { type: 'window_active', active: false },
   { type: 'ping' },
 ];
 

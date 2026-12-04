@@ -265,7 +265,9 @@ export type EngineEvent =
   | { kind: 'engine.revoked'; deviceId: string }
   | { kind: 'engine.changed'; status: EngineStatus }
   /** The session PIN must go (remote lock, new master key, vault deleted); null = any vault. */
-  | { kind: 'engine.pin_void'; vaultId: string | null };
+  | { kind: 'engine.pin_void'; vaultId: string | null }
+  /** The browser's light or dark mode, which the service worker cannot see (M7). */
+  | { kind: 'engine.scheme'; dark: boolean };
 
 // ------------------------------------------------------------- validation
 
@@ -532,6 +534,14 @@ export function parseEngineEvent(message: unknown): EngineEvent | null {
         vaultId: (v) => v === null || isVaultId(v),
       })
         ? { kind: 'engine.pin_void', vaultId: message.vaultId as string | null }
+        : null;
+    case 'engine.scheme':
+      return matches(message, {
+        to: () => true,
+        kind: () => true,
+        dark: (v) => typeof v === 'boolean',
+      })
+        ? { kind: 'engine.scheme', dark: message.dark as boolean }
         : null;
     default:
       return null;

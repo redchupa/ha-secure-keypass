@@ -63,7 +63,7 @@ export class CreateView extends LitElement {
         border-inline-start: 4px solid var(--warning);
         padding: 8px 12px;
         margin: 16px 0 8px;
-        background: color-mix(in srgb, var(--warning) 10%, transparent);
+        background: color-mix(in srgb, var(--tint-warning) 10%, transparent);
         border-radius: 4px;
       }
       .check {

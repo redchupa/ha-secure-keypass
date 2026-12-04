@@ -35,7 +35,17 @@ import type { FrameController, FrameState } from '../controller';
 import { generateFromPrefs } from './generator';
 import './generator';
 import { iconGrid, itemIcon } from './icons';
-import { baseStyles, formatDateTime, icon, onEnter, readFile, svgPath, type T } from './shared';
+import {
+  baseStyles,
+  formatDateTime,
+  icon,
+  onEnter,
+  readFile,
+  svgPath,
+  tabList,
+  tabPanel,
+  type T,
+} from './shared';
 
 type Tab = 'entry' | 'advanced' | 'browser' | 'icon' | 'totp' | 'history' | 'properties';
 
@@ -659,18 +669,6 @@ export class EntryEditor extends LitElement {
   }
 
   // ----------------------------------------------------------- render
-
-  #tabButton(tab: Tab, label: string) {
-    return html`<button
-      type="button"
-      role="tab"
-      id=${`tab-${tab}`}
-      aria-selected=${this.tab === tab ? 'true' : 'false'}
-      @click=${() => (this.tab = tab)}
-    >
-      ${label}
-    </button>`;
-  }
 
   #entryTab() {
     const { t, edit } = this;
@@ -1319,20 +1317,32 @@ export class EntryEditor extends LitElement {
     }
     return html`<dialog
       id="entry-dialog"
+      aria-labelledby="entry-dialog-title"
       @close=${() => this.dispatchEvent(new CustomEvent('closed'))}
     >
       <form @keydown=${onEnter(() => void this.#save())} novalidate>
-        <h2>${isNew ? t('entry.add_title') : t('entry.edit_title')}</h2>
-        <div class="tabs" role="tablist">
-          ${this.#tabButton('entry', t('entry.tab_entry'))}
-          ${this.#tabButton('advanced', t('entry.tab_advanced'))}
-          ${this.#tabButton('browser', t('entry.tab_browser'))}
-          ${this.#tabButton('icon', t('entry.tab_icon'))}
-          ${this.#tabButton('totp', t('entry.tab_totp'))}
-          ${isNew ? nothing : this.#tabButton('history', t('entry.tab_history'))}
-          ${isNew ? nothing : this.#tabButton('properties', t('entry.tab_properties'))}
-        </div>
-        ${body} ${this.error ? html`<p class="error" role="alert">${t(this.error)}</p>` : nothing}
+        <h2 id="entry-dialog-title">${isNew ? t('entry.add_title') : t('entry.edit_title')}</h2>
+        ${tabList({
+          idPrefix: 'tab',
+          labelledBy: 'entry-dialog-title',
+          selected: this.tab,
+          select: (tab) => (this.tab = tab),
+          tabs: [
+            ['entry', t('entry.tab_entry')],
+            ['advanced', t('entry.tab_advanced')],
+            ['browser', t('entry.tab_browser')],
+            ['icon', t('entry.tab_icon')],
+            ['totp', t('entry.tab_totp')],
+            ...(isNew
+              ? []
+              : ([
+                  ['history', t('entry.tab_history')],
+                  ['properties', t('entry.tab_properties')],
+                ] as const)),
+          ],
+        })}
+        ${tabPanel('tab', this.tab, body)}
+        ${this.error ? html`<p class="error" role="alert">${t(this.error)}</p>` : nothing}
         <div class="actions">
           <button type="button" @click=${() => this.#close()}>${t('common.cancel')}</button>
           <button

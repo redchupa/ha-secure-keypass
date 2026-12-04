@@ -80,6 +80,9 @@ ALLOWED_WS_FIELDS = {
     "word_count",
     "separator",
     "word_case",
+    # M7 panel display preferences.
+    "compact",
+    "hide_when_inactive",
     # M5 panel quick unlock: an opaque bundle sealed in the browser, its
     # master-key epoch, and public WebAuthn values (see PUBLIC_WEBAUTHN_FIELDS).
     "credential_id",

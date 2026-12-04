@@ -8,6 +8,7 @@
  * M4: page integration (content script, login menu, save banner) when tier 2
  * host access is granted, context menu and shortcuts, HTTP authentication.
  */
+import { COLOR_SCHEME_KEY, type ColorScheme } from '../shared/appearance';
 import { applyLanguage } from '../shared/i18n';
 import {
   errorCode,
@@ -118,13 +119,28 @@ async function currentState(): Promise<UiState> {
 }
 
 async function refreshBadge(engineStatus?: EngineStatus | null): Promise<void> {
-  const [settings, auth] = await Promise.all([loadSettings(), loadAuth()]);
+  const [settings, auth, stored] = await Promise.all([
+    loadSettings(),
+    loadAuth(),
+    chrome.storage.local.get(COLOR_SCHEME_KEY),
+  ]);
   applyLanguage(settings.language);
   const status =
     engineStatus === undefined
       ? statusOf(settings, auth !== null, await engineStatusIfRunning().catch(() => null))
       : statusOf(settings, auth !== null, engineStatus);
-  await renderBadge(status);
+  await renderBadge(status, {
+    monochrome: settings.monochromeIcon,
+    scheme: stored[COLOR_SCHEME_KEY] === 'dark' ? 'dark' : 'light',
+  });
+}
+
+/** Keeps the browser's mode that a page or the engine reported (not a secret). */
+async function saveColorScheme(scheme: ColorScheme): Promise<void> {
+  const stored = await chrome.storage.local.get(COLOR_SCHEME_KEY);
+  if (stored[COLOR_SCHEME_KEY] !== scheme) {
+    await chrome.storage.local.set({ [COLOR_SCHEME_KEY]: scheme });
+  }
 }
 
 // ------------------------------------------------------------- auto-lock
@@ -473,6 +489,10 @@ async function handleEngineEvent(event: EngineEvent): Promise<unknown> {
     case 'engine.pin_void':
       await clearPin(event.vaultId);
       return { ok: true };
+    case 'engine.scheme':
+      // The storage listener redraws the icon.
+      await saveColorScheme(event.dark ? 'dark' : 'light');
+      return { ok: true };
     case 'engine.changed': {
       if (!event.status.unlocked) await chrome.alarms.clear(AUTOLOCK_ALARM);
       await refreshBadge(event.status);
@@ -540,10 +560,15 @@ chrome.runtime.onMessage.addListener(
   },
 );
 
-chrome.runtime.onInstalled.addListener(() => {
+chrome.runtime.onInstalled.addListener((details) => {
   void refreshBadge();
   void createContextMenus().catch(() => undefined);
   void syncContentScripts().catch(() => undefined);
+  // M7: a new install opens the settings page with its getting-started steps
+  // (test builds are driven by their own pages).
+  if (details.reason === 'install' && !__HASKP_TEST_BUILD__) {
+    void chrome.runtime.openOptionsPage().catch(() => undefined);
+  }
 });
 chrome.runtime.onStartup.addListener(() => {
   void refreshBadge();
@@ -583,6 +608,10 @@ chrome.storage.onChanged.addListener((changes, area) => {
   const auth = changes.auth;
   if (auth && auth.oldValue !== undefined && auth.newValue === undefined) {
     void forgetVault().then(() => refreshBadge());
+    return;
+  }
+  if (COLOR_SCHEME_KEY in changes && !('auth' in changes || 'settings' in changes)) {
+    void refreshBadge();
     return;
   }
   if ('auth' in changes || 'settings' in changes) {

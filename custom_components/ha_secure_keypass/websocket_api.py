@@ -31,7 +31,20 @@ from .http_views import check_rate, info_payload, runtime_data
 from .models import HaSecureKeyPassData
 from .vault_manager import VaultError
 
-SUPPORTED_LANGUAGES = ("auto", "en", "ko")
+# The panel's UI languages (PLAN.md A-7, locales/*.json) and "auto" (HA's).
+SUPPORTED_LANGUAGES = (
+    "auto",
+    "en",
+    "ko",
+    "de",
+    "es",
+    "fr",
+    "it",
+    "ja",
+    "nl",
+    "pt",
+    "zh-Hans",
+)
 
 VAULT_ID = vol.All(str, vol.Match(r"^[0-9a-f]{32}$"))
 DEVICE_ID = vol.All(str, vol.Match(r"^[0-9a-f]{32}$"))
@@ -138,6 +151,8 @@ PREFS_SCHEMA = vol.Schema(
         vol.Optional("autogenerate_password"): STRICT_BOOL,
         vol.Optional("autocomplete_usernames"): STRICT_BOOL,
         vol.Optional("generator"): GENERATOR_SCHEMA,
+        vol.Optional("compact"): STRICT_BOOL,
+        vol.Optional("hide_when_inactive"): STRICT_BOOL,
     }
 )
 

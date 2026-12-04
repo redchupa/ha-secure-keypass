@@ -39,6 +39,24 @@ const COMMANDS = [
   'lock-database',
 ];
 
+/**
+ * Chrome `_locales` folder names for each catalog in locales/ (A-7). Chrome
+ * knows no plain "pt" or "zh-Hans": the Portuguese catalog serves Brazil and
+ * Portugal, the Simplified Chinese one zh_CN.
+ */
+const CHROME_LOCALES: Record<string, string[]> = {
+  en: ['en'],
+  ko: ['ko'],
+  de: ['de'],
+  es: ['es'],
+  fr: ['fr'],
+  it: ['it'],
+  ja: ['ja'],
+  nl: ['nl'],
+  pt: ['pt_BR', 'pt_PT'],
+  'zh-Hans': ['zh_CN'],
+};
+
 /** Dynamic code must never reach the bundle (I5); checked on the built files. */
 const FORBIDDEN_CODE: [RegExp, string][] = [
   [/\beval\s*\(/, 'eval('],
@@ -73,31 +91,31 @@ function manifest(): Plugin {
       }
       writeFileSync(resolve(outDir, 'manifest.json'), JSON.stringify(source, null, 2));
 
-      for (const language of ['en', 'ko']) {
+      for (const [language, folders] of Object.entries(CHROME_LOCALES)) {
         const catalog = JSON.parse(
           readFileSync(resolve(repo, 'locales', `${language}.json`), 'utf8'),
         );
         const texts = catalog.ext.manifest as { name: string; description: string };
         const commands = catalog.ext.commands as Record<string, string>;
-        const folder = resolve(outDir, '_locales', language);
-        mkdirSync(folder, { recursive: true });
-        writeFileSync(
-          resolve(folder, 'messages.json'),
-          JSON.stringify(
-            {
-              extName: { message: texts.name },
-              extDescription: { message: texts.description },
-              ...Object.fromEntries(
-                COMMANDS.map((command) => [
-                  `cmd_${command.replaceAll('-', '_')}`,
-                  { message: commands[command] ?? command },
-                ]),
-              ),
-            },
-            null,
-            2,
-          ),
+        const messages = JSON.stringify(
+          {
+            extName: { message: texts.name },
+            extDescription: { message: texts.description },
+            ...Object.fromEntries(
+              COMMANDS.map((command) => [
+                `cmd_${command.replaceAll('-', '_')}`,
+                { message: commands[command] ?? command },
+              ]),
+            ),
+          },
+          null,
+          2,
         );
+        for (const name of folders) {
+          const folder = resolve(outDir, '_locales', name);
+          mkdirSync(folder, { recursive: true });
+          writeFileSync(resolve(folder, 'messages.json'), messages);
+        }
       }
 
       for (const file of jsFiles(outDir)) {
@@ -113,7 +131,7 @@ function manifest(): Plugin {
   };
 }
 
-export { FORBIDDEN_CODE, outDir, isTestBuild, pageHosts };
+export { CHROME_LOCALES, FORBIDDEN_CODE, outDir, isTestBuild, pageHosts };
 
 export default defineConfig({
   root,

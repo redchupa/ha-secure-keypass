@@ -1,6 +1,6 @@
 {
   "name": "@haskp/extension",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "description": "Chrome MV3 extension: offscreen vault engine, popup, options (PLAN.md \u00a74.8).",
   "license": "GPL-3.0-or-later",
@@ -10,7 +10,7 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "@haskp/core": "0.0.1",
+    "@haskp/core": "1.0.0",
     "@mdi/js": "7.4.47",
     "lit": "3.3.3"
   },

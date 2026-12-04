@@ -34,7 +34,7 @@ import {
   type VaultStats,
 } from '@haskp/core/reports';
 import type { FrameController, FrameState } from '../controller';
-import { baseStyles, formatDate, formatDateTime, icon, type T } from './shared';
+import { baseStyles, formatDate, formatDateTime, icon, tabList, tabPanel, type T } from './shared';
 
 type Tab = 'health' | 'hibp' | 'stats' | 'browser';
 type StatsInfo = ReturnType<FrameController['statistics']>;
@@ -164,7 +164,7 @@ export class ReportsDialog extends LitElement {
         padding: 0 6px;
         border-radius: 8px;
         font-size: 0.75rem;
-        background: color-mix(in srgb, var(--muted) 15%, transparent);
+        background: color-mix(in srgb, var(--tint-muted) 12%, transparent);
         color: var(--muted);
       }
       .quality::before {
@@ -837,23 +837,20 @@ export class ReportsDialog extends LitElement {
       default:
         body = this.#healthTab();
     }
-    return html`<dialog id="reports" @close=${() => this.dispatchEvent(new CustomEvent('closed'))}>
-      <h2>${t('reports.title')}</h2>
-      <div class="tabs" role="tablist">
-        ${tabs.map(
-          ([tab, label]) =>
-            html`<button
-              type="button"
-              role="tab"
-              id=${`reports-${tab}`}
-              aria-selected=${this.tab === tab ? 'true' : 'false'}
-              @click=${() => this.#select(tab)}
-            >
-              ${label}
-            </button>`,
-        )}
-      </div>
-      ${body}
+    return html`<dialog
+      id="reports"
+      aria-labelledby="reports-title"
+      @close=${() => this.dispatchEvent(new CustomEvent('closed'))}
+    >
+      <h2 id="reports-title">${t('reports.title')}</h2>
+      ${tabList({
+        idPrefix: 'reports',
+        labelledBy: 'reports-title',
+        tabs,
+        selected: this.tab,
+        select: (tab) => this.#select(tab),
+      })}
+      ${tabPanel('reports', this.tab, body)}
       ${this.message ? html`<p class="hint" role="status" id="reports-message">${this.message}</p>` : nothing}
       <div class="actions">
         <button type="button" @click=${() => this.#close()}>${t('common.close')}</button>

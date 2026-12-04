@@ -1,7 +1,8 @@
 /**
  * What the Lovelace card's frame may ask the shell for (M6). The card is a
  * read-only view of one vault: it downloads ciphertext, reads preferences
- * and passkeys, opens a URL on a click and runs a passkey quick unlock.
+ * and passkeys, opens a URL on a click and runs a passkey quick unlock; it
+ * may also ask whether the window is active (`hide_when_inactive`, M7).
  * Uploads, new vaults, backups, settings, stashes and HIBP are panel-only,
  * enforced here as well as in the frame.
  */
@@ -12,6 +13,7 @@ export const CARD_FRAME_TYPES: ReadonlySet<FrameToShell['type']> = new Set([
   'ws_call',
   'open_url',
   'webauthn_get',
+  'focus_check',
   'pong',
 ]);
 

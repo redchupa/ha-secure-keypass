@@ -9,6 +9,7 @@
  * opacity below 1, no transform or filter, in the whole frame tree). Where
  * the browser cannot tell, they refuse and point to the toolbar button.
  */
+import { applyAppearance } from './appearance';
 import { applyLanguage } from './i18n';
 import { isErrorReply, ExtensionError } from './messages';
 import type { PageRequest } from './page-messages';
@@ -27,6 +28,7 @@ export async function pageSettings(): Promise<ExtensionSettings> {
   const { settings } = await chrome.storage.local.get('settings');
   const value = sanitizeSettings(settings);
   applyLanguage(value.language);
+  applyAppearance(value);
   return value;
 }
 

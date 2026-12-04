@@ -4,8 +4,10 @@
  *
  * M4 adds KeePassXC-Browser's page integration settings (background/page.js
  * `defaultSettings`). Everything that fills or submits on its own is off by
- * default (invariant I10).
+ * default (invariant I10). M7 adds its appearance settings (`colorTheme`,
+ * compact mode, `useMonochromeToolbarIcon`).
  */
+import { LANGUAGES as UI_LANGUAGES } from '@haskp/core/i18n';
 import {
   sanitizeCustomFields,
   sanitizeSitePreferences,
@@ -13,7 +15,7 @@ import {
   type SitePreference,
 } from './site-rules';
 
-export const LANGUAGES = ['auto', 'en', 'ko'] as const;
+export const LANGUAGES = ['auto', ...UI_LANGUAGES] as const;
 export type LanguageSetting = (typeof LANGUAGES)[number];
 
 export const AUTO_LOCK_CHOICES = [1, 5, 15, 30, 60, 240] as const;
@@ -24,6 +26,9 @@ export const BANNER_POSITIONS = ['top', 'bottom'] as const;
 export type BannerPosition = (typeof BANNER_POSITIONS)[number];
 export const CREDENTIAL_SORTING = ['priority', 'title', 'username', 'group_title'] as const;
 export type CredentialSorting = (typeof CREDENTIAL_SORTING)[number];
+/** "system" follows the browser's light or dark mode. */
+export const THEMES = ['system', 'light', 'dark'] as const;
+export type Theme = (typeof THEMES)[number];
 /** KDBX group ids are base64 UUIDs. */
 const GROUP_ID = /^[A-Za-z0-9+/]{22}==$/;
 
@@ -95,6 +100,14 @@ export interface ExtensionSettings {
   sitePreferences: SitePreference[];
   /** Login fields picked by hand, by page (origin + path). */
   customFields: Record<string, CustomFields>;
+
+  // ------------------------------------------------------ appearance (M7)
+  /** Light, dark or the browser's mode (colorTheme). */
+  theme: Theme;
+  /** Denser popup and pages: smaller controls and gaps. */
+  compact: boolean;
+  /** A black or white toolbar icon instead of the blue one (useMonochromeToolbarIcon). */
+  monochromeIcon: boolean;
 }
 
 export const DEFAULT_SETTINGS: Readonly<ExtensionSettings> = Object.freeze({
@@ -129,6 +142,9 @@ export const DEFAULT_SETTINGS: Readonly<ExtensionSettings> = Object.freeze({
   autoFillAndSend: false,
   sitePreferences: [],
   customFields: {},
+  theme: 'system',
+  compact: false,
+  monochromeIcon: false,
 } satisfies ExtensionSettings);
 
 /** The boolean settings and their defaults (validated the same way). */
@@ -153,6 +169,8 @@ const BOOLEAN_SETTINGS = [
   'downloadFavicon',
   'httpAuth',
   'autoFillAndSend',
+  'compact',
+  'monochromeIcon',
 ] as const satisfies readonly (keyof ExtensionSettings)[];
 
 const VAULT_ID = /^[0-9a-f]{32}$/;
@@ -221,6 +239,7 @@ export function sanitizeSettings(raw: unknown): ExtensionSettings {
         : null,
     sitePreferences: sanitizeSitePreferences(input.sitePreferences),
     customFields: sanitizeCustomFields(input.customFields),
+    theme: oneOf(THEMES, input.theme, DEFAULT_SETTINGS.theme),
   };
 }
 

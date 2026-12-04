@@ -433,9 +433,10 @@ export class ImportDialog extends LitElement {
     const formats: ImportFormat[] = ['kdbx', 'csv', 'bitwarden', 'onepux', 'protonpass', 'xml'];
     return html`<dialog
       id="import-dialog"
+      aria-labelledby="import-dialog-title"
       @close=${() => this.dispatchEvent(new CustomEvent('closed'))}
     >
-      <h2>${t('import.title')}</h2>
+      <h2 id="import-dialog-title">${t('import.title')}</h2>
       <p class="hint">${t('import.intro')}</p>
       <label class="file-button">
         ${icon(mdiImport)} ${this.file ? this.file.name : t('import.choose_file')}
@@ -579,9 +580,10 @@ export class ExportDialog extends LitElement {
     const formats: ExportFormat[] = ['kdbx', 'csv', 'xml', 'html'];
     return html`<dialog
       id="export-dialog"
+      aria-labelledby="export-dialog-title"
       @close=${() => this.dispatchEvent(new CustomEvent('closed'))}
     >
-      <h2>${t('export.title')}</h2>
+      <h2 id="export-dialog-title">${t('export.title')}</h2>
       ${formats.map(
         (format) =>
           html`<label class="choice">

@@ -71,12 +71,12 @@ export class UnlockView extends LitElement {
         border-inline-start: 4px solid var(--primary);
         padding: 8px 12px;
         margin: 12px 0;
-        background: color-mix(in srgb, var(--primary) 8%, transparent);
+        background: color-mix(in srgb, var(--tint-primary) 8%, transparent);
         border-radius: 4px;
       }
       .notice.warning {
         border-color: var(--warning);
-        background: color-mix(in srgb, var(--warning) 10%, transparent);
+        background: color-mix(in srgb, var(--tint-warning) 10%, transparent);
       }
       .vault-name {
         font-weight: 500;

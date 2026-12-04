@@ -4,8 +4,15 @@
  * server; none of them is a secret.
  */
 import { css, html, LitElement, nothing } from 'lit';
-import { mdiLinkOff, mdiLock, mdiPencil, mdiWeb } from '@mdi/js';
-import type { DeviceInfo, Prefs } from '@haskp/core/frame-protocol';
+import {
+  mdiFileExportOutline,
+  mdiFileImportOutline,
+  mdiLinkOff,
+  mdiLock,
+  mdiPencil,
+  mdiWeb,
+} from '@mdi/js';
+import { PREFS_FILE_MAX_BYTES, type DeviceInfo, type Prefs } from '@haskp/core/frame-protocol';
 import type { FrameController, FrameState } from '../controller';
 import { LANGUAGES } from '../i18n';
 import { baseStyles, formatDateTime, icon, onEnter, type T } from './shared';
@@ -46,6 +53,11 @@ export class AppSettingsDialog extends LitElement {
         width: auto;
         min-height: 0;
       }
+      .actions.start {
+        justify-content: flex-start;
+        margin-top: 8px;
+      }
+      .settings-file,
       .devices {
         border-top: 1px solid var(--divider);
         margin-top: 12px;
@@ -107,6 +119,8 @@ export class AppSettingsDialog extends LitElement {
       confirm_recycle: flag('confirm_recycle'),
       autogenerate_password: flag('autogenerate_password'),
       autocomplete_usernames: flag('autocomplete_usernames'),
+      compact: flag('compact'),
+      hide_when_inactive: flag('hide_when_inactive'),
     };
     void this.controller.savePrefs(patch).then((ok) => {
       if (ok) this.#close();
@@ -122,6 +136,17 @@ export class AppSettingsDialog extends LitElement {
       <input type="checkbox" name=${name} .checked=${Boolean(this.state.prefs[name])} />
       ${label}
     </label>`;
+  }
+
+  async #importFile(event: Event): Promise<void> {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    // A settings file is small; a big file is not one (and is not read).
+    const text = file.size <= PREFS_FILE_MAX_BYTES ? await file.text() : '';
+    // The dialog closes on success: the form would show the old values.
+    if (await this.controller.importPrefs(text)) this.#close();
   }
 
   #saveDeviceName(device: DeviceInfo): void {
@@ -237,10 +262,11 @@ export class AppSettingsDialog extends LitElement {
     const option = this.#option.bind(this);
     return html`<dialog
       id="settings-dialog"
+      aria-labelledby="settings-dialog-title"
       @close=${() => this.dispatchEvent(new CustomEvent('closed'))}
     >
       <form @keydown=${onEnter(this.#save)}>
-        <h2>${t('settings.title')}</h2>
+        <h2 id="settings-dialog-title">${t('settings.title')}</h2>
         <label class="field">
           ${t('settings.language')}
           <select name="language">
@@ -289,6 +315,8 @@ export class AppSettingsDialog extends LitElement {
         ${this.#check('hide_notes', t('settings.hide_notes'))}
         ${this.#check('hide_password_preview', t('settings.hide_password_preview'))}
         ${this.#check('hide_totp_preview', t('settings.hide_totp_preview'))}
+        ${this.#check('compact', t('settings.compact'))}
+        ${this.#check('hide_when_inactive', t('settings.hide_when_inactive'))}
         <h3>${t('settings.editing')}</h3>
         ${this.#check('copy_on_double_click', t('settings.copy_on_double_click'))}
         ${this.#check('confirm_recycle', t('settings.confirm_recycle'))}
@@ -304,6 +332,29 @@ export class AppSettingsDialog extends LitElement {
           </button>
         </div>
         <p class="hint">${t('settings.lock_everywhere_hint')}</p>
+        <section class="settings-file" aria-labelledby="settings-file-title">
+          <h3 id="settings-file-title">${t('settings.file')}</h3>
+          <p class="hint">${t('settings.file_hint')}</p>
+          <div class="actions start">
+            <button
+              type="button"
+              class="outlined"
+              id="export-settings"
+              @click=${() => this.controller.exportPrefs()}
+            >
+              ${icon(mdiFileExportOutline)} ${t('settings.export')}
+            </button>
+            <label class="file-button">
+              ${icon(mdiFileImportOutline)} ${t('settings.import')}
+              <input
+                type="file"
+                id="import-settings"
+                accept=".json,application/json"
+                @change=${(event: Event) => void this.#importFile(event)}
+              />
+            </label>
+          </div>
+        </section>
         ${this.#devices()}
         <div class="actions">
           <button type="button" @click=${() => this.#close()}>${t('common.cancel')}</button>

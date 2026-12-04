@@ -27,6 +27,7 @@ import {
   mdiFormatLetterCase,
   mdiFormatListGroup,
   mdiImport,
+  mdiKeyboardOutline,
   mdiLock,
   mdiMagnify,
   mdiMenu,
@@ -77,7 +78,30 @@ type Dialog =
   | 'import'
   | 'export'
   | 'app-settings'
-  | 'save-search';
+  | 'save-search'
+  | 'shortcuts';
+
+/** Ctrl on Windows and Linux, ⌘ on a Mac (KeePassXC's shortcut note). */
+const MOD_KEY = /mac|iphone|ipad/i.test(globalThis.navigator?.platform ?? '') ? '⌘' : 'Ctrl';
+
+/** The shortcut help (KeePassXC `docs/topics/KeyboardShortcuts.adoc`): i18n key → keys. */
+const SHORTCUTS: [string, string[]][] = [
+  ['shortcuts.search', [`${MOD_KEY}+F`, 'F3']],
+  ['shortcuts.rows', ['↑ ↓ Home End']],
+  ['shortcuts.edit_entry', ['Enter', `${MOD_KEY}+E`]],
+  ['shortcuts.new_entry', [`${MOD_KEY}+N`, 'Alt+N']],
+  ['shortcuts.clone_entry', [`${MOD_KEY}+D`]],
+  ['shortcuts.delete_entry', ['Delete']],
+  ['shortcuts.copy_username', [`${MOD_KEY}+B`]],
+  ['shortcuts.copy_password', [`${MOD_KEY}+C`]],
+  ['shortcuts.copy_url', [`${MOD_KEY}+U`]],
+  ['shortcuts.open_url', [`${MOD_KEY}+Shift+U`]],
+  ['shortcuts.copy_totp', [`${MOD_KEY}+T`, 'Alt+T']],
+  ['shortcuts.lock', [`${MOD_KEY}+L`]],
+  ['shortcuts.settings', [`${MOD_KEY}+,`]],
+  ['shortcuts.vault_settings', [`${MOD_KEY}+Shift+,`]],
+  ['shortcuts.help', [`${MOD_KEY}+/`, '?']],
+];
 
 interface GroupEditing {
   id: string | null;
@@ -300,7 +324,7 @@ export class VaultView extends LitElement {
         padding: 8px 12px;
         border-radius: 8px;
         margin-bottom: 12px;
-        background: color-mix(in srgb, var(--warning) 15%, var(--card));
+        background: color-mix(in srgb, var(--tint-warning) 12%, var(--card));
       }
       .banner p {
         margin: 0;
@@ -320,7 +344,7 @@ export class VaultView extends LitElement {
       th,
       td {
         text-align: start;
-        padding: 6px 10px;
+        padding: var(--haskp-cell-pad, 6px 10px);
         border-bottom: 1px solid var(--divider);
         vertical-align: middle;
       }
@@ -342,7 +366,30 @@ export class VaultView extends LitElement {
         cursor: default;
       }
       tr[aria-selected='true'] td {
-        background: color-mix(in srgb, var(--primary) 10%, transparent);
+        background: color-mix(in srgb, var(--tint-primary) 10%, transparent);
+      }
+      tr[aria-selected='true'] td:first-child {
+        box-shadow: inset 3px 0 0 var(--primary);
+      }
+      tr[data-entry]:focus-visible {
+        outline: 2px solid var(--primary);
+        outline-offset: -2px;
+      }
+      kbd {
+        font: inherit;
+        font-size: 0.85rem;
+        padding: 1px 6px;
+        border: 1px solid var(--divider);
+        border-bottom-width: 2px;
+        border-radius: 4px;
+        white-space: nowrap;
+      }
+      .shortcuts {
+        width: 100%;
+        min-width: 0;
+      }
+      .shortcuts td {
+        border-bottom: 1px solid var(--divider);
       }
       td.date {
         white-space: nowrap;
@@ -430,7 +477,7 @@ export class VaultView extends LitElement {
         background: var(--success);
       }
       .site-row th {
-        background: color-mix(in srgb, var(--primary) 8%, transparent);
+        background: color-mix(in srgb, var(--tint-primary) 8%, transparent);
         color: var(--text);
         font-size: 0.9rem;
       }
@@ -451,7 +498,8 @@ export class VaultView extends LitElement {
       }
       button[aria-pressed='true'].icon-button {
         color: var(--primary);
-        background: color-mix(in srgb, var(--primary) 12%, transparent);
+        border-color: var(--primary);
+        background: color-mix(in srgb, var(--tint-primary) 10%, transparent);
       }
       .empty {
         padding: 40px 16px;
@@ -582,6 +630,23 @@ export class VaultView extends LitElement {
   }
 
   override updated(changed: PropertyValues<this>): void {
+    // A dialog just closed: keep the keyboard focus inside the view.
+    const dialogs: readonly (keyof VaultView)[] = [
+      'editing',
+      'deleting',
+      'cloning',
+      'moving',
+      'totpFor',
+      'groupEditing',
+      'dialog',
+    ];
+    if (dialogs.some((key) => changed.get(key) && !this[key])) this.#keepFocus();
+    if (changed.has('menu') && this.menu) {
+      const wrap = [...this.renderRoot.querySelectorAll<HTMLElement>('.menu-wrap')].find(
+        (element) => element.dataset.menu === this.menu,
+      );
+      wrap?.querySelector<HTMLElement>('[role="menu"] [role="menuitem"]:not([disabled])')?.focus();
+    }
     const open = (selector: string) => {
       const dialog = this.renderRoot.querySelector<HTMLDialogElement>(selector);
       if (dialog && !dialog.open) dialog.showModal();
@@ -591,9 +656,24 @@ export class VaultView extends LitElement {
     if (changed.has('moving') && this.moving) open('#move-dialog');
     if (changed.has('totpFor') && this.totpFor) open('#totp-dialog');
     if (changed.has('groupEditing') && this.groupEditing) open('#group-dialog');
-    if (changed.has('dialog') && (this.dialog === 'generator' || this.dialog === 'save-search')) {
+    if (
+      changed.has('dialog') &&
+      (this.dialog === 'generator' || this.dialog === 'save-search' || this.dialog === 'shortcuts')
+    ) {
       open(`#${this.dialog}-dialog`);
     }
+  }
+
+  /**
+   * After a dialog closes the browser returns focus to whatever opened it.
+   * When that is gone (the row of a deleted entry), focus would fall to the
+   * page itself; the search box is the start of the view instead.
+   */
+  #keepFocus(): void {
+    let active = document.activeElement;
+    while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
+    if (active && active !== document.body) return;
+    this.renderRoot.querySelector<HTMLElement>('#search-input')?.focus({ preventScroll: true });
   }
 
   // ------------------------------------------------------------ helpers
@@ -867,6 +947,11 @@ export class VaultView extends LitElement {
     else if (this.query) this.#runSearch();
   }
 
+  /**
+   * KeePassXC's shortcuts, inside the frame. A browser tab keeps Ctrl+N and
+   * Ctrl+T for itself (they work in an app window), so Alt+N and Alt+T do
+   * the same; Alt keys go by `code` because Option types a letter on a Mac.
+   */
   #shortcut(event: KeyboardEvent): void {
     if (!this.controller.unlocked || event.isComposing) return;
     const target = event.composedPath()[0];
@@ -879,43 +964,107 @@ export class VaultView extends LitElement {
       this.editing !== null ||
       this.dialog !== null;
     const mod = event.ctrlKey || event.metaKey;
-    if (mod && event.key.toLowerCase() === 'f') {
+    const shift = event.shiftKey;
+    const alt = event.altKey && !mod && !shift;
+    const key = event.key.toLowerCase();
+    if ((mod && !shift && key === 'f') || (event.key === 'F3' && !mod && !event.altKey)) {
       event.preventDefault();
       this.renderRoot.querySelector<HTMLInputElement>('#search-input')?.focus();
       return;
     }
     if (typing || anyDialog) return;
+    const comma = event.code === 'Comma' || key === ',';
+    const open = (dialog: Dialog) => {
+      event.preventDefault();
+      this.dialog = dialog;
+    };
+    if (
+      (mod && !shift && (key === '/' || event.code === 'Slash')) ||
+      (!mod && !event.altKey && event.key === '?')
+    ) {
+      return open('shortcuts');
+    }
+    if (mod && comma) return open(shift ? 'vault-settings' : 'app-settings');
+    if ((mod && !shift && key === 'n') || (alt && event.code === 'KeyN')) {
+      event.preventDefault();
+      this.#addEntry();
+      return;
+    }
+    if (mod && !shift && key === 'l') {
+      event.preventDefault();
+      void this.controller.lock('manual');
+      return;
+    }
     const selected = this.selectedId
       ? this.state.entries.find((e) => e.id === this.selectedId)
       : undefined;
-    const key = event.key.toLowerCase();
-    if (mod && key === 'n') {
-      event.preventDefault();
-      this.#addEntry();
-    } else if (mod && key === 'l') {
-      event.preventDefault();
-      void this.controller.lock('manual');
-    } else if (!selected) {
-      return;
-    } else if (mod && key === 'e') {
+    if (!selected) return;
+    const live = !selected.inRecycleBin;
+    if (mod && !shift && key === 'e' && live) {
       event.preventDefault();
       this.editing = { id: selected.id, groupId: selected.groupId };
-    } else if (mod && key === 'b') {
+    } else if (mod && !shift && key === 'd' && live) {
+      event.preventDefault();
+      this.cloning = selected;
+    } else if (mod && !shift && key === 'b') {
       event.preventDefault();
       void this.controller.copyField(selected.id, 'UserName');
-    } else if (mod && key === 'c' && !window.getSelection()?.toString()) {
+    } else if (mod && !shift && key === 'c' && !window.getSelection()?.toString()) {
       event.preventDefault();
       void this.controller.copyField(selected.id, 'Password');
     } else if (mod && key === 'u') {
       event.preventDefault();
-      this.controller.openUrl(selected.id);
-    } else if (mod && key === 't') {
+      if (shift) this.controller.openUrl(selected.id);
+      else void this.controller.copyField(selected.id, 'URL');
+    } else if (
+      ((mod && !shift && key === 't') || (alt && event.code === 'KeyT')) &&
+      selected.hasTotp
+    ) {
       event.preventDefault();
       void this.controller.copyTotp(selected.id);
-    } else if (key === 'delete') {
+    } else if (key === 'delete' && !mod && !event.altKey) {
       event.preventDefault();
       this.#requestDelete(selected);
     }
+  }
+
+  /** Arrow keys, Home and End move between rows; Enter edits (grid pattern). */
+  async #rowKey(event: KeyboardEvent, entry: EntrySummary): Promise<void> {
+    if (event.target !== event.currentTarget || event.isComposing) return;
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    const rows = [...this.renderRoot.querySelectorAll<HTMLTableRowElement>('tr[data-entry]')];
+    const index = rows.findIndex((row) => row.dataset.entry === entry.id);
+    let next: HTMLTableRowElement | undefined;
+    switch (event.key) {
+      case 'ArrowDown':
+        next = rows[index + 1];
+        break;
+      case 'ArrowUp':
+        next = rows[index - 1];
+        break;
+      case 'Home':
+        next = rows[0];
+        break;
+      case 'End':
+        next = rows.at(-1);
+        break;
+      case 'Enter':
+        event.preventDefault();
+        if (!entry.inRecycleBin) this.editing = { id: entry.id, groupId: entry.groupId };
+        return;
+      case ' ':
+        event.preventDefault();
+        this.selectedId = entry.id;
+        return;
+      default:
+        return;
+    }
+    event.preventDefault();
+    const id = next?.dataset.entry;
+    if (!id) return;
+    this.selectedId = id;
+    await this.updateComplete;
+    this.renderRoot.querySelector<HTMLElement>(`tr[data-entry="${CSS.escape(id)}"]`)?.focus();
   }
 
   // ------------------------------------------------------------ render: toolbar
@@ -941,24 +1090,119 @@ export class VaultView extends LitElement {
     </span>`;
   }
 
-  #menuButton(id: string, label: string, path: string, items: () => unknown) {
+  /**
+   * Toolbar menus (M7). `menu` is a WAI-ARIA menu button: focus moves into
+   * the menu, the arrow keys, Home and End move between items, Escape closes
+   * it and returns to the button, Tab leaves it. `panel` is a disclosure
+   * holding checkboxes (search options, columns); Escape closes it too.
+   */
+  #menuButton(
+    id: string,
+    label: string,
+    path: string,
+    items: () => unknown,
+    kind: 'menu' | 'panel' = 'menu',
+  ) {
     const open = this.menu === id;
-    return html`<span class="menu-wrap">
+    const listId = `menu-${id}-list`;
+    return html`<span
+      class="menu-wrap"
+      data-menu=${id}
+      data-kind=${kind}
+      @keydown=${this.#menuKeys}
+    >
       <button
         type="button"
         class="icon-button"
         id=${`menu-${id}`}
         aria-label=${label}
         title=${label}
-        aria-haspopup="true"
+        aria-haspopup=${kind === 'menu' ? 'menu' : nothing}
         aria-expanded=${open ? 'true' : 'false'}
+        aria-controls=${open ? listId : nothing}
         @click=${() => (this.menu = open ? null : id)}
       >
         ${icon(path)}
       </button>
-      ${open ? html`<div class="menu" role="menu" @click=${() => (this.menu = null)}>${items()}</div>` : nothing}
+      ${
+        !open
+          ? nothing
+          : kind === 'menu'
+            ? html`<div
+                class="menu"
+                role="menu"
+                id=${listId}
+                aria-labelledby=${`menu-${id}`}
+                @click=${this.#menuChosen}
+              >
+                ${items()}
+              </div>`
+            : html`<div class="menu" role="group" id=${listId} aria-labelledby=${`menu-${id}`}>
+                ${items()}
+              </div>`
+      }
     </span>`;
   }
+
+  /**
+   * A chosen item closes its menu and puts focus back on the menu button
+   * before the item acts (capture phase). A dialog the item opens then
+   * remembers the button rather than the item, which disappears with the
+   * menu, and the browser returns focus to the button when the dialog closes.
+   */
+  readonly #menuChosen = {
+    capture: true,
+    handleEvent: (event: Event): void => {
+      if (!(event.target as HTMLElement).closest('[role="menuitem"]')) return;
+      const wrap = (event.currentTarget as HTMLElement).closest<HTMLElement>('.menu-wrap');
+      this.menu = null;
+      wrap?.querySelector<HTMLButtonElement>(':scope > button')?.focus();
+    },
+  };
+
+  readonly #menuKeys = (event: KeyboardEvent): void => {
+    const wrap = event.currentTarget as HTMLElement;
+    const button = wrap.querySelector<HTMLButtonElement>(':scope > button');
+    const id = wrap.dataset.menu!;
+    const isMenu = wrap.dataset.kind === 'menu';
+    if (this.menu !== id) {
+      if (isMenu && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+        event.preventDefault();
+        this.menu = id;
+      }
+      return;
+    }
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      this.menu = null;
+      button?.focus();
+      return;
+    }
+    if (!isMenu) return;
+    if (event.key === 'Tab') {
+      this.menu = null;
+      return;
+    }
+    const items = [
+      ...wrap.querySelectorAll<HTMLElement>('[role="menu"] [role="menuitem"]:not([disabled])'),
+    ];
+    if (items.length === 0) return;
+    const index = items.indexOf(event.target as HTMLElement);
+    const next =
+      event.key === 'ArrowDown'
+        ? (index + 1) % items.length
+        : event.key === 'ArrowUp'
+          ? (index <= 0 ? items.length : index) - 1
+          : event.key === 'Home'
+            ? 0
+            : event.key === 'End'
+              ? items.length - 1
+              : -1;
+    if (next < 0) return;
+    event.preventDefault();
+    items[next]!.focus();
+  };
 
   #toolbar() {
     const { t } = this;
@@ -999,7 +1243,7 @@ export class VaultView extends LitElement {
         t('search.options'),
         mdiFormatLetterCase,
         () => html`
-          <label role="menuitemcheckbox" @click=${(e: Event) => e.stopPropagation()}>
+          <label>
             <input
               type="checkbox"
               .checked=${this.caseSensitive}
@@ -1010,7 +1254,7 @@ export class VaultView extends LitElement {
             />
             ${t('search.case_sensitive')}
           </label>
-          <label role="menuitemcheckbox" @click=${(e: Event) => e.stopPropagation()}>
+          <label>
             <input
               type="checkbox"
               .checked=${this.limitToGroup}
@@ -1023,15 +1267,18 @@ export class VaultView extends LitElement {
           </label>
           <button
             type="button"
-            role="menuitem"
             ?disabled=${!this.query.trim()}
-            @click=${() => (this.dialog = 'save-search')}
+            @click=${() => {
+              this.menu = null;
+              this.dialog = 'save-search';
+            }}
           >
             ${icon(mdiBookmarkPlusOutline)} ${t('search.save')}
           </button>
           <hr />
-          <p class="hint" role="note">${t('search.help')}</p>
+          <p class="hint">${t('search.help')}</p>
         `,
+        'panel',
       )}
       ${this.#syncBadge()}
       <button class="primary" type="button" id="add" @click=${() => this.#addEntry()}>
@@ -1055,7 +1302,7 @@ export class VaultView extends LitElement {
         () => html`
           ${TABLE_COLUMNS.map(
             (column) =>
-              html`<label role="menuitemcheckbox" @click=${(e: Event) => e.stopPropagation()}>
+              html`<label>
                 <input
                   type="checkbox"
                   .checked=${columns.has(column)}
@@ -1065,7 +1312,7 @@ export class VaultView extends LitElement {
               </label>`,
           )}
           <hr />
-          <label role="menuitemcheckbox" @click=${(e: Event) => e.stopPropagation()}>
+          <label>
             <input
               type="checkbox"
               id="toggle-preview"
@@ -1075,6 +1322,7 @@ export class VaultView extends LitElement {
             ${t('view.preview')}
           </label>
         `,
+        'panel',
       )}
       ${this.#menuButton(
         'tools',
@@ -1084,6 +1332,7 @@ export class VaultView extends LitElement {
           <button
             type="button"
             role="menuitem"
+            tabindex="-1"
             id="open-generator-tool"
             @click=${() => (this.dialog = 'generator')}
           >
@@ -1092,6 +1341,7 @@ export class VaultView extends LitElement {
           <button
             type="button"
             role="menuitem"
+            tabindex="-1"
             id="open-reports"
             @click=${() => (this.dialog = 'reports')}
           >
@@ -1100,6 +1350,7 @@ export class VaultView extends LitElement {
           <button
             type="button"
             role="menuitem"
+            tabindex="-1"
             id="open-import"
             @click=${() => (this.dialog = 'import')}
           >
@@ -1108,6 +1359,7 @@ export class VaultView extends LitElement {
           <button
             type="button"
             role="menuitem"
+            tabindex="-1"
             id="open-export"
             @click=${() => (this.dialog = 'export')}
           >
@@ -1117,10 +1369,20 @@ export class VaultView extends LitElement {
           <button
             type="button"
             role="menuitem"
+            tabindex="-1"
             id="open-vault-settings"
             @click=${() => (this.dialog = 'vault-settings')}
           >
             ${icon(mdiDatabaseCogOutline)} ${t('vault_settings.title')}
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            tabindex="-1"
+            id="open-shortcuts"
+            @click=${() => (this.dialog = 'shortcuts')}
+          >
+            ${icon(mdiKeyboardOutline)} ${t('shortcuts.title')}
           </button>
         `,
       )}
@@ -1365,13 +1627,13 @@ export class VaultView extends LitElement {
     const { t } = this;
     const id = `row:${entry.id}`;
     const open = this.menu === id;
-    return html`<span class="menu-wrap">
+    return html`<span class="menu-wrap" data-menu=${id} data-kind="menu" @keydown=${this.#menuKeys}>
       <button
         type="button"
         class="icon-button"
         aria-label=${t('table.more')}
         title=${t('table.more')}
-        aria-haspopup="true"
+        aria-haspopup="menu"
         aria-expanded=${open ? 'true' : 'false'}
         @click=${() => (this.menu = open ? null : id)}
       >
@@ -1379,11 +1641,26 @@ export class VaultView extends LitElement {
       </button>
       ${
         open
-          ? html`<div class="menu" role="menu" @click=${() => (this.menu = null)}>
-              <button type="button" role="menuitem" @click=${() => (this.cloning = entry)}>
+          ? html`<div
+              class="menu"
+              role="menu"
+              aria-label=${t('table.more')}
+              @click=${this.#menuChosen}
+            >
+              <button
+                type="button"
+                role="menuitem"
+                tabindex="-1"
+                @click=${() => (this.cloning = entry)}
+              >
                 ${icon(mdiContentDuplicate)} ${t('clone.title')}
               </button>
-              <button type="button" role="menuitem" @click=${() => (this.moving = entry)}>
+              <button
+                type="button"
+                role="menuitem"
+                tabindex="-1"
+                @click=${() => (this.moving = entry)}
+              >
                 ${icon(mdiFolderMove)} ${t('move.title')}
               </button>
               ${
@@ -1391,6 +1668,7 @@ export class VaultView extends LitElement {
                   ? html`<button
                         type="button"
                         role="menuitem"
+                        tabindex="-1"
                         @click=${() => this.#openTotp(entry)}
                       >
                         ${icon(mdiQrcode)} ${t('totp.show')}
@@ -1398,6 +1676,7 @@ export class VaultView extends LitElement {
                       <button
                         type="button"
                         role="menuitem"
+                        tabindex="-1"
                         @click=${() => void this.controller.copyTotp(entry.id)}
                       >
                         ${icon(mdiContentCopy)} ${t('totp.copy')}
@@ -1409,6 +1688,7 @@ export class VaultView extends LitElement {
                   ? html`<button
                       type="button"
                       role="menuitem"
+                      tabindex="-1"
                       @click=${() => void this.controller.copyField(entry.id, 'URL')}
                     >
                       ${icon(mdiContentCopy)} ${t('table.copy_url')}
@@ -1421,12 +1701,14 @@ export class VaultView extends LitElement {
     </span>`;
   }
 
-  #row(entry: EntrySummary, columns: TableColumn[], accountNumber?: number) {
+  #row(entry: EntrySummary, columns: TableColumn[], tabStop: string, accountNumber?: number) {
     const { t } = this;
     const selected = this.selectedId === entry.id;
     return html`<tr
       data-entry=${entry.id}
       aria-selected=${selected ? 'true' : 'false'}
+      tabindex=${entry.id === tabStop ? '0' : '-1'}
+      @keydown=${(event: KeyboardEvent) => void this.#rowKey(event, entry)}
       @click=${() => (this.selectedId = entry.id)}
       @dblclick=${(event: Event) => {
         const cell = (event.target as HTMLElement).closest('td');
@@ -1502,7 +1784,13 @@ export class VaultView extends LitElement {
       </p>`;
     }
     const span = columns.length + 1;
-    return html`<table>
+    const groups = this.grouped ? groupBySite(rows) : null;
+    // One row is in the tab order: the selected one, else the first shown.
+    const first = groups ? groups[0]?.[1][0] : rows[0];
+    const tabStop = rows.some((entry) => entry.id === this.selectedId)
+      ? (this.selectedId as string)
+      : (first?.id ?? '');
+    return html`<table role="grid" aria-label=${t('table.label')}>
       <thead>
         <tr>
           ${columns.map((column) => {
@@ -1524,8 +1812,8 @@ export class VaultView extends LitElement {
         </tr>
       </thead>
       ${
-        this.grouped
-          ? groupBySite(rows).map(
+        groups
+          ? groups.map(
               ([site, entries]) =>
                 html`<tbody class="site-group">
                   <tr class="site-row">
@@ -1534,11 +1822,11 @@ export class VaultView extends LitElement {
                       <span class="site-count">${t('vault.count', { count: entries.length })}</span>
                     </th>
                   </tr>
-                  ${entries.map((entry, index) => this.#row(entry, columns, entries.length > 1 ? index + 1 : undefined))}
+                  ${entries.map((entry, index) => this.#row(entry, columns, tabStop, entries.length > 1 ? index + 1 : undefined))}
                 </tbody>`,
             )
           : html`<tbody>
-              ${rows.map((entry) => this.#row(entry, columns))}
+              ${rows.map((entry) => this.#row(entry, columns, tabStop))}
             </tbody>`
       }
     </table>`;
@@ -1719,8 +2007,14 @@ export class VaultView extends LitElement {
     if (!deleting) return nothing;
     const permanent = this.controller.deletesPermanently(deleting.id);
     const title = deleting.title || t('table.untitled');
-    return html`<dialog id="delete-dialog" @close=${() => (this.deleting = null)}>
-      <h2>${t(permanent ? 'entry.delete_permanent_title' : 'entry.delete_title')}</h2>
+    return html`<dialog
+      id="delete-dialog"
+      aria-labelledby="delete-dialog-title"
+      @close=${() => (this.deleting = null)}
+    >
+      <h2 id="delete-dialog-title">
+        ${t(permanent ? 'entry.delete_permanent_title' : 'entry.delete_title')}
+      </h2>
       <p>${t(permanent ? 'entry.delete_permanent_body' : 'entry.delete_body', { title })}</p>
       <div class="actions">
         <button type="button" @click=${() => this.#closeDialog('#delete-dialog')}>
@@ -1749,8 +2043,12 @@ export class VaultView extends LitElement {
       if (id) this.selectedId = id;
       this.#closeDialog('#clone-dialog');
     };
-    return html`<dialog id="clone-dialog" @close=${() => (this.cloning = null)}>
-      <h2>${t('clone.title')}</h2>
+    return html`<dialog
+      id="clone-dialog"
+      aria-labelledby="clone-dialog-title"
+      @close=${() => (this.cloning = null)}
+    >
+      <h2 id="clone-dialog-title">${t('clone.title')}</h2>
       <p>${entry.title || t('table.untitled')}</p>
       <label class="inline"
         ><input type="checkbox" name="clone-title" checked /> ${t('clone.rename')}</label
@@ -1795,8 +2093,12 @@ export class VaultView extends LitElement {
       if (select?.value) this.controller.moveEntries([entry.id], select.value);
       this.#closeDialog('#move-dialog');
     };
-    return html`<dialog id="move-dialog" @close=${() => (this.moving = null)}>
-      <h2>${t('move.title')}</h2>
+    return html`<dialog
+      id="move-dialog"
+      aria-labelledby="move-dialog-title"
+      @close=${() => (this.moving = null)}
+    >
+      <h2 id="move-dialog-title">${t('move.title')}</h2>
       <p>${entry.title || t('table.untitled')}</p>
       <label class="field">
         ${t('move.target')}
@@ -1829,8 +2131,12 @@ export class VaultView extends LitElement {
         qr = nothing;
       }
     }
-    return html`<dialog id="totp-dialog" @close=${() => (this.totpFor = null)}>
-      <h2>${t('totp.title')}</h2>
+    return html`<dialog
+      id="totp-dialog"
+      aria-labelledby="totp-dialog-title"
+      @close=${() => (this.totpFor = null)}
+    >
+      <h2 id="totp-dialog-title">${t('totp.title')}</h2>
       <p>${entry.title || t('table.untitled')}</p>
       <p class="code" id="totp-dialog-code" aria-live="polite">${this.totpCode}</p>
       ${settings ? html`<p class="hint">${t('totp.remaining', { seconds: secondsRemaining(settings.period) })}</p>` : nothing}
@@ -1859,9 +2165,13 @@ export class VaultView extends LitElement {
     const fields = editing.fields;
     const patch = (next: Partial<GroupFields>) =>
       (this.groupEditing = { ...editing, fields: { ...editing.fields, ...next }, error: null });
-    return html`<dialog id="group-dialog" @close=${() => (this.groupEditing = null)}>
+    return html`<dialog
+      id="group-dialog"
+      aria-labelledby="group-dialog-title"
+      @close=${() => (this.groupEditing = null)}
+    >
       <form @keydown=${onEnter(() => this.#saveGroup())} novalidate>
-        <h2>${editing.id ? t('groups.edit') : t('groups.add')}</h2>
+        <h2 id="group-dialog-title">${editing.id ? t('groups.edit') : t('groups.add')}</h2>
         <label class="field">
           ${t('groups.name')}
           <input
@@ -2005,8 +2315,12 @@ export class VaultView extends LitElement {
   #generatorDialog() {
     const { t } = this;
     if (this.dialog !== 'generator') return nothing;
-    return html`<dialog id="generator-dialog" @close=${() => (this.dialog = null)}>
-      <h2>${t('generator.title')}</h2>
+    return html`<dialog
+      id="generator-dialog"
+      aria-labelledby="generator-dialog-title"
+      @close=${() => (this.dialog = null)}
+    >
+      <h2 id="generator-dialog-title">${t('generator.title')}</h2>
       <haskp-generator
         .t=${t}
         .settings=${this.state.prefs.generator}
@@ -2033,8 +2347,12 @@ export class VaultView extends LitElement {
       this.selection = { kind: 'search', name };
       this.#closeDialog('#save-search-dialog');
     };
-    return html`<dialog id="save-search-dialog" @close=${() => (this.dialog = null)}>
-      <h2>${t('search.save')}</h2>
+    return html`<dialog
+      id="save-search-dialog"
+      aria-labelledby="save-search-dialog-title"
+      @close=${() => (this.dialog = null)}
+    >
+      <h2 id="save-search-dialog-title">${t('search.save')}</h2>
       <p class="hint">${this.query}</p>
       <label class="field">
         ${t('search.name')}
@@ -2045,6 +2363,49 @@ export class VaultView extends LitElement {
           ${t('common.cancel')}
         </button>
         <button type="button" class="primary" @click=${run}>${t('common.save')}</button>
+      </div>
+    </dialog>`;
+  }
+
+  #shortcutsDialog() {
+    const { t } = this;
+    if (this.dialog !== 'shortcuts') return nothing;
+    return html`<dialog
+      id="shortcuts-dialog"
+      aria-labelledby="shortcuts-title"
+      @close=${() => (this.dialog = null)}
+    >
+      <h2 id="shortcuts-title">${t('shortcuts.title')}</h2>
+      <table class="shortcuts">
+        <thead>
+          <tr>
+            <th scope="col">${t('shortcuts.action')}</th>
+            <th scope="col">${t('shortcuts.keys')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${SHORTCUTS.map(
+            ([label, keys]) =>
+              html`<tr>
+                <td>${t(label)}</td>
+                <td>
+                  ${keys.map(
+                    (combo, index) => html`${index > 0 ? html` · ` : nothing}<kbd>${combo}</kbd>`,
+                  )}
+                </td>
+              </tr>`,
+          )}
+        </tbody>
+      </table>
+      <p class="hint">${t('shortcuts.browser_note')}</p>
+      <div class="actions">
+        <button
+          type="button"
+          class="primary"
+          @click=${() => this.#closeDialog('#shortcuts-dialog')}
+        >
+          ${t('common.close')}
+        </button>
       </div>
     </dialog>`;
   }
@@ -2187,7 +2548,7 @@ export class VaultView extends LitElement {
       }
       ${this.#deleteDialog()} ${this.#cloneDialog()} ${this.#moveDialog()} ${this.#totpDialog()}
       ${this.#groupDialog()} ${this.#generatorDialog()} ${this.#saveSearchDialog()}
-      ${this.#componentDialogs()}
+      ${this.#shortcutsDialog()} ${this.#componentDialogs()}
     `;
   }
 }

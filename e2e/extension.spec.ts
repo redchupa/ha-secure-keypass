@@ -32,6 +32,7 @@ import {
 } from '@playwright/test';
 import { argon2d, argon2id } from 'hash-wasm';
 import * as kdbxweb from 'kdbxweb';
+import { expectAccessible } from './a11y';
 import { FakeHomeAssistant, TEST_USER } from './fake-ha.mjs';
 import { startSite } from './site.mjs';
 
@@ -221,6 +222,12 @@ test('shows "not connected" until a server is added', async () => {
   await expect.poll(() => inExtension(() => chrome.action.getBadgeText({}))).toBe('!');
   await openPopup();
   await expect(popup.getByText('Connect Home Assistant')).toBeVisible();
+  // The getting-started guide (M7) is open, with no step done yet.
+  await expect(options.locator('#getting-started details')).toHaveAttribute('open', '');
+  await expect(options.locator('#guide-steps li')).toHaveCount(5);
+  await expect(options.locator('#guide-steps li[data-done="yes"]')).toHaveCount(0);
+  await expectAccessible(options, 'options page, no server');
+  await expectAccessible(popup, 'popup, not connected');
 });
 
 test('creates a vault in the panel and a login for the shop', async () => {
@@ -278,7 +285,7 @@ test('signs in with Home Assistant (OAuth + PKCE) and registers the browser', as
 
   const devices = fake.devicesOf(TEST_USER.id);
   expect(devices).toHaveLength(1);
-  expect(devices[0]).toMatchObject({ client: 'extension', client_version: '0.1.0' });
+  expect(devices[0]).toMatchObject({ client: 'extension', client_version: '1.0.0' });
   // Signed in, vault still locked: grey icon, no badge text.
   await expect.poll(() => inExtension(() => chrome.action.getBadgeText({}))).toBe('');
   await expect.poll(() => inExtension(() => chrome.action.getTitle({}))).toContain('locked');
@@ -291,7 +298,7 @@ test('the panel lists the connected browser', async () => {
   const f = frame(panel);
   await f.getByRole('button', { name: 'Settings' }).click();
   await expect(f.locator('.device-name')).toHaveCount(1);
-  await expect(f.locator('.device')).toContainText('Extension 0.1.0');
+  await expect(f.locator('.device')).toContainText('Extension 1.0.0');
   await f.locator('#settings-dialog').getByRole('button', { name: 'Cancel' }).click();
 });
 
@@ -318,6 +325,51 @@ test('fills the shop login from the toolbar popup (R4)', async () => {
   const ad = shop.frameLocator('#ad');
   await expect(ad.locator('#ad-password')).toHaveValue('');
   await expect(ad.locator('#ad-user')).toHaveValue('');
+});
+
+test('the popup and the options page pass the accessibility audit (M7)', async () => {
+  // Signed in with a vault open: every getting-started step is done and the
+  // guide folds itself away.
+  await expect(options.locator('#guide-steps li[data-done="yes"]')).toHaveCount(5);
+  await expect(options.locator('#getting-started details')).not.toHaveAttribute('open', '');
+  for (const scheme of ['light', 'dark'] as const) {
+    await options.emulateMedia({ colorScheme: scheme });
+    await popup.emulateMedia({ colorScheme: scheme });
+    await expectAccessible(options, `options page, signed in (${scheme})`);
+
+    await openPopup();
+    const rows = popup.locator('#site-logins li');
+    await expect(rows).toHaveCount(1);
+    await expectAccessible(popup, `popup, this site (${scheme})`);
+    if (scheme === 'light' && process.env.HASKP_SCREENSHOTS) {
+      // README screenshot (scripts/make-screenshots.mjs has the panel ones).
+      const size = popup.viewportSize();
+      await popup.setViewportSize({ width: 380, height: 420 });
+      await popup.screenshot({
+        path: resolve(process.env.HASKP_SCREENSHOTS, 'extension-popup.png'),
+      });
+      if (size) await popup.setViewportSize(size);
+    }
+    await rows.first().getByRole('button', { name: 'Details' }).click();
+    await expect(popup.locator('#detail')).toBeVisible();
+    await expectAccessible(popup, `popup, details (${scheme})`);
+    await popup.locator('#edit').click();
+    await expect(popup.locator('#editor')).toBeVisible();
+    await expectAccessible(popup, `popup, editor (${scheme})`);
+
+    await openPopup();
+    await popup.locator('#generator').click();
+    await expect(popup.locator('#generator-view')).toBeVisible();
+    await expectAccessible(popup, `popup, generator (${scheme})`);
+
+    await openPopup();
+    await popup.locator('#lock').click();
+    await expect(popup.locator('#master')).toBeVisible();
+    await expectAccessible(popup, `popup, locked (${scheme})`);
+    await unlockPopup();
+  }
+  await options.emulateMedia({ colorScheme: null });
+  await popup.emulateMedia({ colorScheme: null });
 });
 
 test('saves a login typed on the page; the panel shows it (R5)', async () => {
