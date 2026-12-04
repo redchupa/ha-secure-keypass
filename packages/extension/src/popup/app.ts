@@ -56,6 +56,7 @@ import {
   type UiState,
   type VaultSummary,
 } from '../shared/messages';
+import { oneAtATime } from '../shared/one-at-a-time';
 import { baseStyles, hostOf, icon, onEnter } from '../shared/ui';
 
 type View = 'main' | 'detail' | 'edit' | 'generator';
@@ -147,6 +148,9 @@ export class PopupApp extends LitElement {
   #toastTimer: ReturnType<typeof setTimeout> | undefined;
   #searchTimer: ReturnType<typeof setTimeout> | undefined;
   #returnTo: View = 'main';
+  /** The popup just opened: the next load is its first. */
+  #opening = false;
+  readonly #loads = oneAtATime(() => this.#load());
 
   readonly #onMessage = (message: unknown): boolean => {
     // Status broadcasts from the engine; never answered here.
@@ -328,7 +332,20 @@ export class PopupApp extends LitElement {
 
   // ------------------------------------------------------------ data
 
-  async #refresh(first = false): Promise<void> {
+  /**
+   * Reloads what the popup shows; `first` when it opens. Loads overlapped and
+   * an older one could finish last, showing a vault that had just been
+   * unlocked as locked again; now they run one at a time and the last one
+   * starts after the last change.
+   */
+  #refresh(first = false): Promise<void> {
+    if (first) this.#opening = true;
+    return this.#loads();
+  }
+
+  async #load(): Promise<void> {
+    const first = this.#opening;
+    this.#opening = false;
     try {
       const state = await askBackground<UiState>({ kind: 'state' });
       applyLanguage(state.settings.language);

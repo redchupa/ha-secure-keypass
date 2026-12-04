@@ -22,6 +22,7 @@ import {
   type UiState,
   type VaultSummary,
 } from '../shared/messages';
+import { oneAtATime } from '../shared/one-at-a-time';
 import {
   AUTO_LOCK_CHOICES,
   CLIPBOARD_CHOICES,
@@ -70,9 +71,13 @@ export class OptionsApp extends LitElement {
   declare error: string | null;
   declare busy: boolean;
   #messageTimer: ReturnType<typeof setTimeout> | undefined;
-  /** The load in progress, if any (see `#refresh`). */
-  #refreshing: Promise<void> | null = null;
-  #refreshAgain = false;
+  /**
+   * Reloads what the page shows. Loads overlapped (one per storage change)
+   * and an older one could finish last, bringing back what had changed since,
+   * such as the user's name right after signing in; now they run one at a
+   * time and the last one starts after the last change.
+   */
+  readonly #refresh = oneAtATime(() => this.#load());
 
   readonly #onStorage = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
     if (area === 'local' && ('settings' in changes || 'auth' in changes)) void this.#refresh();
@@ -180,32 +185,6 @@ export class OptionsApp extends LitElement {
 
   get #settings(): ExtensionSettings | null {
     return this.state?.settings ?? null;
-  }
-
-  /**
-   * Reloads what the page shows, one load at a time. Overlapping loads (one
-   * per storage change) could finish out of order: a load that waited for the
-   * engine to start finished last and brought back what had changed since,
-   * such as the user's name right after signing in. A request during a load
-   * runs it once more afterwards, so every caller resolves after a load that
-   * started after its request.
-   */
-  #refresh(): Promise<void> {
-    if (this.#refreshing) {
-      this.#refreshAgain = true;
-      return this.#refreshing;
-    }
-    this.#refreshing = (async () => {
-      try {
-        do {
-          this.#refreshAgain = false;
-          await this.#load();
-        } while (this.#refreshAgain);
-      } finally {
-        this.#refreshing = null;
-      }
-    })();
-    return this.#refreshing;
   }
 
   async #load(): Promise<void> {
