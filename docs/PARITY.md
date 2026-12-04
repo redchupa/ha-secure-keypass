@@ -89,8 +89,8 @@
 | 사용자명·비밀번호·메모 숨김 | `Config::GUI_Hide*`, `Security_HideNotes` | ✅ | M3 | 비밀번호 숨김은 M1부터 기본 · `tests/test_websocket_api.py` |
 | 잠금 해제 시 만료(임박) 항목 표시 | `Config::GUI_ShowExpiredEntriesOnDatabaseUnlock` | ✅ | M3 | 기본 3일 전 · `packages/frame/test/controller-m3.test.ts` |
 | 테마 | `src/gui/styles/` | 🔁 | M1 | Home Assistant 테마 색을 따른다 |
-| 컴팩트 모드 | `Config::GUI_CompactMode` | ✅ | M7 | |
-| 키보드 단축키 | `docs/topics/KeyboardShortcuts.adoc` | ✅ | M3, M7 | 프레임 안에서 동작 |
+| 컴팩트 모드 | `Config::GUI_CompactMode` | ✅ | M7 | 앱 설정 `compact`(행·버튼을 작게, 서버 `prefs`에 저장) · `e2e/panel-m7.spec.ts`, `tests/test_invariants.py` |
+| 키보드 단축키 | `docs/topics/KeyboardShortcuts.adoc` | ✅ | M3, M7 | 프레임 안에서 동작. M7: 키보드만으로 전체 흐름(메뉴·탭은 화살표, 창을 닫으면 초점 복귀) · `e2e/a11y.spec.ts` |
 | 더블클릭 복사 | `Config::Security_EnableCopyOnDoubleClick` | ✅ | M3 | 기본 꺼짐 |
 | 언어 선택 | `Config::GUI_Language` | ✅ | M1 | 자동(HA 언어)·직접 선택, 새로고침 없이 · `e2e/panel.spec.ts` |
 | 사이트별 묶음 보기(1번·2번 계정) | — | 추가 | M1 | 사용자 요청 · `packages/frame/test/table-model.test.ts`, `e2e/panel.spec.ts` |
@@ -138,7 +138,7 @@
 | XML 내보내기 | `src/format/KdbxXmlWriter` | ✅ | M3 | `packages/core/test/io.test.ts`, `packages/core/test/m3-preservation.test.ts`(KeePassXC가 가져옴) |
 | HTML 내보내기(인쇄용) | `src/format/HtmlExporter` | ✅ | M3 | 금고 문자열은 모두 이스케이프, 스크립트 금지 CSP · `packages/core/test/io.test.ts` |
 | 데이터베이스 백업 저장 | `DatabaseWidget` | ✅ | M3 | KDBX 내려받기, 서버 백업 목록에서 내려받기·되돌리기 · `packages/frame/test/controller-m3.test.ts`, `e2e/panel-m3.spec.ts` |
-| 설정 가져오기·내보내기 | `Config::importSettings` | ✅ | M7 | |
+| 설정 가져오기·내보내기 | `Config::importSettings` | ✅ | M7 | 패널 앱 설정을 JSON 파일로(비밀 없음, 서버가 값을 다시 검사, 설정 파일이 아니면 바꾸지 않음) · `e2e/panel-m7.spec.ts` |
 
 ## G. 브라우저 연동
 
@@ -180,7 +180,7 @@
 
 | 기능 | 원본 위치 | 처리 | M | 비고 |
 |---|---|---|---|---|
-| 아이콘 상태(미연결·미연동·잠김·준비됨)와 일치 개수 배지 | `background/browserAction.js` | ✅ | M2 | M2: 연결 안 됨·로그인 필요·잠김·준비됨 · `packages/extension/test/settings-badge.test.ts`, `e2e/extension.spec.ts`. M4: 2단계 권한에서 탭마다 계정 수(9+) · `packages/extension/test/page-integration.test.ts`. 모노크롬 아이콘(`useMonochromeToolbarIcon`)은 M7 |
+| 아이콘 상태(미연결·미연동·잠김·준비됨)와 일치 개수 배지 | `background/browserAction.js` | ✅ | M2 | M2: 연결 안 됨·로그인 필요·잠김·준비됨 · `packages/extension/test/settings-badge.test.ts`, `e2e/extension.spec.ts`. M4: 2단계 권한에서 탭마다 계정 수(9+) · `packages/extension/test/page-integration.test.ts`. 모노크롬 아이콘(`useMonochromeToolbarIcon`)은 M7 · `packages/extension/test/m7.test.ts` |
 | 팝업에서 계정 선택·입력, 여러 계정 선택 창 | `popups/popup.js`, `popups/popup_login.js` | ✅ | M2 | 같은 출처 문서 하나에만 입력(I3) · `packages/extension/test/invariants.test.ts`, `e2e/extension.spec.ts` |
 | 연결 다시 시도, 자동 재연결 | `popups/popup.js`, `autoReconnect` | ✅ | M2 | WebSocket 재연결, 업로드 재시도와 "다시 시도" 버튼 · `packages/extension/test/engine.test.ts` |
 | 사용자명 필드 아이콘·드롭다운(자동완성 메뉴) | `content/username-field.js`, `content/credential-autocomplete.js`, `content/icon-handler.js` | ✅ | M4 | 확장 출처 iframe(동적 URL, 닫힌 섀도 루트), 클릭재킹 방지(IntersectionObserver v2), 아이디 칸을 누르면 열림(`autoCompleteUsernames`), 다른 출처 iframe은 확인 후 · `e2e/extension-m4.spec.ts` |
@@ -203,11 +203,11 @@
 | 패스키 사용, 브라우저 기본 동작으로 넘기기, 기본 패스키 그룹 | `content/passkeys*.js`, `passkeys`, `passkeysFallback`, `defaultPasskeyGroup` | ✅ | M8 | |
 | 기본 비밀번호 관리자로 설정(브라우저 저장 끄기) | `defaultPasswordManager`, `common/global_ui.js`(`privacy.services.passwordSavingEnabled`) | ✅ | M4 | 옵션 › 크롬 비밀번호 저장, 선택 권한 `privacy` · 사람 확인([MANUAL_CHECKS](MANUAL_CHECKS.md)) |
 | 가져온 계정 메모리 정리 시간 | `clearCredentialsTimeout`(10초) | 🔁 | M2 | 자동 잠금(확장을 안 쓴 지 N분, 화면 잠금)으로 대신한다. 엔진은 값을 입력할 때만 한 항목을 꺼낸다 |
-| 알림, 시작 가이드, 문제 해결 가이드 | `showNotifications`, `options/getting_started.*` | ✅ | M2, M7 | M2: 옵션 화면 안내 문구와 오류 문구. 시작 가이드(2단계 권한 설명 포함)는 M7 |
-| 테마(시스템·라이트·다크), 컴팩트 모드 | `colorTheme`, `useCompactMode`, `offscreen/` | ✅ | M7 | |
-| 설정 가져오기·내보내기 | `options/options.js` | ✅ | M7 | |
+| 알림, 시작 가이드, 문제 해결 가이드 | `showNotifications`, `options/getting_started.*` | ✅ | M2, M7 | M2: 옵션 화면 안내 문구와 오류 문구. M7: 옵션의 시작 가이드(주소·접근 허용·로그인·금고·잠금 해제 5단계, 두 단계 권한 설명, 다 하면 접힘) · `e2e/extension.spec.ts` |
+| 테마(시스템·라이트·다크), 컴팩트 모드 | `colorTheme`, `useCompactMode`, `offscreen/` | ✅ | M7 | 팝업·옵션·빠른 잠금 해제 창·페이지 메뉴에 같은 팔레트(WCAG AA) · `packages/extension/test/m7.test.ts`, `packages/extension/test/contrast.test.ts`, `e2e/extension.spec.ts`(밝게·어둡게 검사) |
+| 설정 가져오기·내보내기 | `options/options.js` | ✅ | M7 | 공통 설정만(이 브라우저의 이름·금고 선택·로그인은 빼고), 잘못된 값은 건너뜀 · `packages/extension/test/m7.test.ts` |
 | 관리자 정책 | `managed_storage.json`(`chrome.storage.managed`) | ⏳ | M10 | J 표와 같음 |
-| 디버그 로그 | `debugLogging` | 🔁 | M7 | M2 확장은 로그를 남기지 않는다. 비밀 없는 진단 화면은 M7(I6) |
+| 디버그 로그 | `debugLogging` | 🔁 | M7 | 확장은 로그를 남기지 않는다. 대신 옵션의 진단 정보(버전·상태·바꾼 스위치만, 주소·이름·토큰·금고 내용 없음, I6) · `packages/extension/test/m7.test.ts` |
 | KeePassXC 업데이트 확인 | `checkUpdateKeePassXC` | ❌ | — | HACS·스토어가 담당(J 표) |
 | 연결 방식(네이티브 메시징), NaCl 메시지 암호화 | `background/keepass.js`, `connectionMethod`, `nacl*.js` | ❌ | — | HTTPS API + 금고 종단간 암호화(G-1) |
 
@@ -236,7 +236,7 @@
 | 휴지통 이동 확인 | `Config::Security_NoConfirmMoveEntryToRecycleBin` | ✅ | M3 | 기본 켬(KeePassXC는 끔) |
 | 빠른 잠금 해제(Windows Hello, Touch ID) | `src/quickunlock/` | 🔁 | M5 | WebAuthn PRF 패스키(PRF 출력 → HKDF → AES-GCM으로 복합 키 구성요소를 봉함, 금고·`credentials_epoch`에 묶임). 확장: 옵션에서 등록, 별도 창에서 해제, 묶음은 확장 IndexedDB. 패널: 경고와 함께 선택, 묶음은 서버(불투명). 세션 PIN은 확장만(Argon2id, `storage.session`, 5회). KeePassXC처럼 마스터 키가 바뀌면 폐기 · `packages/core/test/quickunlock.test.ts`, `packages/frame/test/controller-m5.test.ts`, `packages/extension/test/engine.test.ts`, `tests/test_m5_server.py`, `e2e/panel-m5.spec.ts`, `e2e/extension-m5.spec.ts`. 실제 Windows Hello·보안 키는 사람 확인([MANUAL_CHECKS.md](MANUAL_CHECKS.md) 25–28번) |
 | 데이터베이스 비밀번호 최소 품질 | `Config::Security_DatabasePasswordMinimumQuality` | ✅ | M1 | zxcvbn "양호"(3) 이상 |
-| 화면 캡처 방지 | `docs/topics/UserInterface.adoc` | ❌ | — | 웹에서 불가. 창이 비활성일 때 가리는 옵션(M7) |
+| 화면 캡처 방지 | `docs/topics/UserInterface.adoc` | ❌ | — | 웹에서 불가. 대신 창이 비활성일 때 가리는 옵션(M7 `hide_when_inactive`, Esc로 걷히지 않음) · `e2e/panel-m7.spec.ts` |
 | 아이콘 다운로드 대체 서비스 | `Config::Security_IconDownloadFallback` | ❌ | — | 외부 조회를 하지 않는다 |
 
 ## J. 데스크톱 전용 기능
@@ -281,9 +281,9 @@
 | 사용자별 독립 관리 | `store.py` | ✅ | M1 | 금고·설정·기기가 사용자별 · `tests/test_http_api.py`(다른 사용자 403), `tests/test_devices.py` |
 | 설정 흐름·옵션 흐름 | `config_flow.py` | ✅ | M1 | 최대 크기·백업 보존·사이드바 · `tests/test_config_flow.py` |
 | YAML 설정 가져오기 | `__init__.py` | ❌ | — | 신규 통합이라 불필요 |
-| 다국어 프런트(패널·로그인 화면) | `frontend_translations.py`, `www/translations/` | ✅ | M1, M7 | |
+| 다국어 프런트(패널·로그인 화면) | `frontend_translations.py`, `www/translations/` | ✅ | M1, M7 | M7: 10개 언어(한·영·일·중 간체·독·프·스·포·이·네), 패널·카드·확장·설정 흐름·서비스. 키·자리표시자·복수형 검사 · `packages/core/test/i18n.test.ts`, `tests/test_manifest_translations.py` |
 | HTTPS 개발 환경 | `compose.yaml`, `Caddyfile` | ✅ | M0 | `compose.yaml`, `Caddyfile`, Docker 없는 `scripts/dev-ha-wsl.sh`, `docs/DEVELOPMENT.md` |
-| CI·릴리스 자동화 | `.github/workflows/`, `scripts/release.py` | ✅ | M0, M7 | M0: `.github/workflows/{validate,hacs,python,js}.yml`. 릴리스는 M7 |
+| CI·릴리스 자동화 | `.github/workflows/`, `scripts/release.py` | ✅ | M0, M7 | M0: `.github/workflows/{validate,hacs,python,js}.yml`. M7: `.github/workflows/release.yml`(릴리스를 발행하면 태그된 코드로 빌드·검사 후 파일 첨부), 재현 가능한 zip `scripts/make-release.mjs`, [PUBLISHING](PUBLISHING.md) |
 
 ## N. 참고 프로젝트에 없지만 넣는 것
 
@@ -296,6 +296,7 @@
 | Home Assistant 센서·이벤트 | M6 | Home Assistant다운 연동. 통계 센서는 관리자 옵션과 소유자의 공개를 둘 다 켜야 생긴다(개수·날짜만, 상태 속성 없음). 서비스 `backup_now`·`prune_backups`, 진단(버전·개수만), 새 브라우저 수리 알림(확인·해지) · `tests/test_m6_server.py`, `e2e/panel-m6.spec.ts`, `scripts/verify-dev-ha.mjs`, `scripts/verify-dev-ha-extension.mjs` |
 | Lovelace 카드 | M6 | 대시보드 요청. 읽기 전용, 카드마다 잠금 해제, 편집기(제목·금고) · `packages/frame/test/controller-m6.test.ts`, `packages/shell/test/m6.test.ts`, `e2e/panel-m6.spec.ts`, `tests/test_m6_server.py`, 실제 대시보드는 `scripts/verify-dev-ha.mjs` |
 | 만료 임박 알림 예시 자동화 | M6 | 만료 수 센서와 다음 만료 시각 센서로 · [README](../README.md) |
+| 접근성(WCAG 2.2 AA 대비, 키보드만으로 사용, 이름·역할·상태) | M7 | 모든 사람이 쓰도록. HA 테마에서 대비를 맞춘 팔레트를 만들고(밝게·어둡게), 의존성 없는 자체 검사로 모든 화면을 확인 · `e2e/a11y.ts`, `e2e/a11y.spec.ts`, `packages/core/test/contrast.test.ts`, `packages/frame/test/theme.test.ts` |
 | 오프라인 캐시(HA가 꺼져도 조회) | M2 | 가정용 서버의 가용성 보완 · `packages/extension/test/engine.test.ts`, `e2e/extension.spec.ts` |
 | 서버 백업 링과 복원 화면 | M1, M3 | |
 | 항목 유형(카드·신원·보안 메모·와이파이) | M10 | 1Password와 비슷한 사용성 |

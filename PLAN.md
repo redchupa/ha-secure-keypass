@@ -695,6 +695,18 @@ ha-secure-keypass/
 
 **수락**: hassfest·HACS 액션 통과, 릴리스 zip으로 깨끗한 HA에 설치 가능, 발행 전 점검(§7) 0건.
 
+**구현 메모** (2026-12-05, 사용자 위임으로 결정)
+- 언어: 한국어·영어 외에 일본어, 중국어(간체), 독일어, 프랑스어, 스페인어, 포르투갈어(HA는 `pt`·`pt-BR`, 확장은 `pt_PT`·`pt_BR`), 이탈리아어, 네덜란드어. 패널·카드·확장(`locales/`)과 설정 흐름·서비스·수리 항목(`translations/`)이 같은 키를 쓰고, 검사는 키·자리표시자·복수형(`Intl.PluralRules`)까지 본다(`packages/core/test/i18n.test.ts`, `tests/test_manifest_translations.py`). 한국어·영어 외는 기계 번역에서 시작했다고 README에 적고 검토를 받는다. 존댓말 "-습니다/-세요", 버튼은 동사. KeePassXC 호환 그룹 이름 "Sync conflicts"는 KeePassXC와 같게 영어로 둔다. 국제화 도메인(IDN)은 표시만 유니코드로, 다른 이름으로 보일 수 있으면(UTS #39 "Highly Restrictive" 밖, 라틴처럼 보이는 키릴·그리스 문자) `xn--` 그대로(`urlmatch/idn.ts`, 일치·저장은 ASCII)
+- 명암비: 패널은 HA 테마 색을 그대로 쓰되 WCAG AA(글자 4.5:1, 큰 글자·UI 3:1)에 못 미치면 색상(hue)을 지키며 필요한 만큼만 밝기를 옮긴 팔레트를 만든다(`packages/core/src/contrast.ts`, `packages/frame/src/theme.ts`). 옅은 배경(선택·hover)은 "테마 색을 배경에 n% 섞음" 모델로 계산해 반올림 뒤에도 기준을 넘는지 CSS의 모든 섞음 값을 테스트한다(`packages/frame/test/theme.test.ts`). 확장은 고정 팔레트(밝게: 기본색 `#1860c0`), 시스템·밝게·어둡게와 보통·컴팩트, 모노크롬 툴바 아이콘
+- 키보드·ARIA: 탭은 WAI-ARIA 탭 패턴(roving tabindex, 화살표·Home·End), 메뉴 버튼은 열면 첫 항목으로 초점·화살표 이동·Esc로 버튼 복귀, 체크박스 팝업은 펼침 패널(disclosure), 모든 대화 상자에 `aria-labelledby`, 선택 표시는 색만이 아니라 왼쪽 막대와 `aria-current`/`aria-selected`. 사이드바는 `tree` 역할 대신 평범한 중첩 목록(트리 키보드 모델을 다 갖추지 않으면 화면 읽기 프로그램이 오히려 헷갈린다)
+- 초점: 네이티브 `<dialog>`는 `showModal()` 순간의 초점으로 돌아가는데, 메뉴 항목 클릭 이벤트의 리스너 사이 microtask에서 Lit이 대화 상자를 먼저 열어 사라질 메뉴 항목이 그 자리가 됐다. 메뉴 선택은 캡처 단계 리스너에서 메뉴를 닫고 메뉴 버튼으로 초점을 옮기고, 대화 상자가 닫힌 뒤 초점이 문서 밖이면 검색 칸으로 보낸다(`vault-view.ts`)
+- 접근성 검사는 axe-core를 들이지 않고(부록 C) `e2e/a11y.ts`에 직접 만들었다: 이름·역할·상태, 고유 id, 초점 표시와 순서, 글자·UI 명암비(밝게·어둡게). 패널 모든 화면, 카드, 확장 팝업·옵션·빠른 잠금 해제 창·페이지 메뉴·막대에 돌린다. 라벨로 감싼 투명한 파일 입력은 라벨의 표시를 본다
+- 앱 설정(KeePassXC GUI 옵션): `compact`, `hide_when_inactive`(창이 비활성이면 금고 위를 덮는 모달, Esc로 걷히지 않음. 프레임은 자기 포커스만 알아서 셸이 `window_active`로 알려 준다), 설정 파일 내보내기·가져오기(비밀 없음, 서버가 값을 다시 검사). 확장: 테마·밀도·모노크롬 아이콘, 공통 설정 파일(이 브라우저 이름·금고 선택·로그인 제외), 비밀 없는 진단 정보(I6), 옵션의 시작 가이드(5단계, 두 단계 권한 설명, 다 하면 접힘)
+- 문서: README(한국어)·`README.en.md`, `docs/INSTALL.md`·`docs/FAQ.md`(한국어 + 영어), `PRIVACY.md`(한·영), `docs/STORE_LISTING.md`(스토어 등록 초안: 단일 목적, 권한별 사유, 데이터 사용 신고), `docs/PUBLISHING.md`(버전·발행 전 점검·릴리스·HACS 기본 저장소·스토어), SECURITY.md 상태 갱신, MANUAL_CHECKS 36–38. 화면은 `scripts/make-screenshots.mjs`(패널·카드)와 확장 e2e의 `HASKP_SCREENSHOTS`(팝업·계정 메뉴)로 합성 데이터에서 찍는다. 후원 이미지는 `../ha_secure_space/images/`에서 복사
+- 릴리스: 버전 1.0.0(모든 manifest·package.json 같게, `MIN_CLIENT_VERSION`은 프로토콜이 그대로라 0.1.0 유지). `scripts/make-release.mjs`는 의존성 없이 `node:zlib`(`crc32`·`deflateRawSync`)로 zip을 직접 쓴다(정렬, 고정 시각 2026-01-01, 0644. 같은 커밋이면 같은 SHA-256). `fflate`는 `@haskp/core`의 의존성이라 루트 스크립트가 쓰면 선언하지 않은 의존성이 되고, 새 zip 라이브러리는 부록 C를 늘린다. 압축 해제판 확장은 manifest `key`를 지켜 모든 사본의 ID가 같고(업데이트해도 설정·로그인 유지), 스토어판은 `key`만 뺀다. `.github/workflows/release.yml`은 릴리스를 **발행**하면 태그된 코드에서 검사·빌드해 파일 4개를 붙인다(개발자 PC에서 만든 파일을 올리지 않는다)
+- 깨끗한 설치 확인: 새 HA 2026.11.3 설정 폴더에 릴리스 zip만 풀어 통합 추가 → `loaded`, `frame.html`·`static/shell.js`·`static/card.js` 200, 다시 시작해도 `loaded`, 두 번째 추가는 `single_instance_allowed`. HA 2026.11의 YAML `http:` 블록은 "확인 대기" 설정이라 UI에서 5분 안에 확인하지 않으면 되돌리고 재시작한다(시험용 포트는 UI 설정이나 기본 포트로)
+- 남은 개선(후속): 페이지의 계정 메뉴 프레임이 300px 고정이라 계정이 적으면 아래가 비어 보인다(내용 높이에 맞추려면 메뉴 → 서비스워커 → 콘텐츠 스크립트로 크기를 알려야 하고, IO v2 "완전히 보임" 조건을 지켜야 한다)
+
 ### M8 — 패스키 저장소
 
 - 페이지의 `navigator.credentials.create/get` 가로채기(MAIN 월드), 동의 화면, 기본 동작으로 넘기기

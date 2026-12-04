@@ -1,0 +1,100 @@
+# 릴리스와 배포
+
+릴리스, HACS 기본 저장소 등록, 크롬 웹 스토어 등록은 모두 **사용자 승인 뒤에** 한다
+(`CLAUDE.md` "사용자와의 약속"). 이 문서는 그 절차와 점검 목록이다.
+
+## 버전
+
+- 유의적 버전(`MAJOR.MINOR.PATCH`). 다음 값이 모두 같아야 한다. `scripts/make-release.mjs`가
+  다르면 실패한다.
+  - `package.json`(루트)과 `packages/*/package.json`, 작업 공간 의존성 `"@haskp/core"`
+  - `packages/extension/manifest.json`
+  - `custom_components/ha_secure_keypass/manifest.json`
+  - `tests/test_init.py`의 `integration_version`
+- 바꾼 뒤 `npm install --package-lock-only`로 잠금 파일을 맞춘다.
+- `MIN_CLIENT_VERSION`(통합이 받아 주는 가장 낮은 확장 버전)은 프로토콜이 호환되지 않게 바뀔
+  때만 올린다. 1.0.0 기준 `0.1.0`.
+- 1.0.x는 보안 수정과 버그 수정, 1.x는 기능 추가.
+
+## 릴리스 전 점검
+
+1. `main`의 CI 4개(Python, JavaScript, HACS Action, Validate with hassfest)가 통과
+2. 로컬: `npm run lint`, `npm test`, `npm run build`, `npm run e2e`, WSL에서 `pytest -v`·`ruff`
+3. 실제 HA 확인: `scripts/verify-dev-ha.mjs`(패널), `scripts/verify-dev-ha-extension.mjs`(확장)
+4. **발행 전 점검(`PLAN.md` §7) 0건.** 검사 패턴(사설 IP, 개인 도메인, 실명, 토큰 머리말, 개인키
+   머리말 등)은 저장소에 적지 않는다. `../MASTER_PLAN.md`의 금지 목록에서 패턴을 가져와 로컬에서만
+   실행한다. 예:
+
+   ```powershell
+   git grep -nIE -f "$env:TEMP\haskp-forbidden.txt" -- . ':!package-lock.json'
+   git log -p --all | Select-String -Pattern (Get-Content "$env:TEMP\haskp-forbidden.txt")
+   ```
+
+   `haskp-forbidden.txt`는 저장소 밖(임시 폴더)에 두고 끝나면 지운다. 이미지(`docs/images/`)는
+   눈으로 확인한다(합성 데이터 `example.com`만).
+5. 릴리스 zip을 로컬에서 만들어 본다: `npm run build`, `npm run release -- --tag v<버전>`.
+   `dist/release/`에 파일 4개가 생기고, 같은 커밋에서 다시 만들면 SHA-256이 같다.
+6. 깨끗한 Home Assistant(새 설정 폴더)에 `ha_secure_keypass.zip`을 풀어 설치·로드되는지 본다.
+
+## 릴리스 만들기
+
+```powershell
+git tag -a v1.0.0 -m "v1.0.0"
+```
+
+```powershell
+git push origin v1.0.0
+```
+
+```powershell
+gh release create v1.0.0 --title "v1.0.0" --notes-file release-notes.md
+```
+
+릴리스를 **발행**하면 `.github/workflows/release.yml`이 태그된 코드에서 `npm ci`·`npm audit`·
+`npm test`·`npm run build`를 거쳐 `make-release.mjs --tag`를 실행하고 다음 파일을 첨부한다.
+태그가 버전과 다르면 실패한다.
+
+| 파일 | 용도 |
+|---|---|
+| `ha_secure_keypass.zip` | HACS가 설치하는 통합(`hacs.json`: `zip_release`, `filename`). 빌드된 패널 포함 |
+| `ha-secure-keypass-extension-<버전>.zip` | 압축 해제 로드용 확장. manifest `key`가 있어 모든 사본의 확장 ID가 같다 |
+| `ha-secure-keypass-extension-<버전>-chrome-web-store.zip` | 스토어 업로드용. `key`만 뺐다 |
+| `SHA256SUMS.txt` | 위 세 파일의 SHA-256 |
+
+릴리스 노트에는 바뀐 점, 업그레이드 주의(있다면), 알려진 한계, 확인 방법(`sha256sum -c
+SHA256SUMS.txt`)을 적는다.
+
+### 릴리스 뒤 확인
+
+- 릴리스에 파일 4개가 붙었는지, `SHA256SUMS.txt`가 맞는지
+- HACS 사용자 지정 저장소로 새 버전이 보이고 설치되는지(패널이 열리는지)
+- 확장 zip을 풀어 로드하고 로그인·입력이 되는지
+- 문제가 있으면 릴리스를 지우지 말고 `1.0.x`로 고쳐 다시 낸다(이미 받은 사람이 있을 수 있다)
+
+## HACS 기본 저장소
+
+사용자 지정 저장소 없이 HACS 검색에 나오게 하려면 `hacs/default` 저장소에 풀 리퀘스트를 보낸다.
+
+| 요구 사항 | 상태 |
+|---|---|
+| 공개 GitHub 저장소, 설명, 토픽 | 됨 |
+| `hacs.json`(`name`, `zip_release`, `filename`, `homeassistant`) | 됨 |
+| `manifest.json`(`domain`, `documentation`, `issue_tracker`, `codeowners`, `version`) | 됨 |
+| 브랜드 이미지(통합 폴더의 `brand/`) | 됨, HACS Action의 brands 검사 통과 |
+| README | 됨(한국어 본문 + 영어 `README.en.md`) |
+| HACS Action·hassfest 통과(무시한 검사 없음) | 됨(CI) |
+| GitHub 릴리스 1개 이상 | **릴리스 후** |
+| `hacs/default`에 PR(`integration` 목록에 `redchupa/ha-secure-keypass`를 알파벳 순서로 추가) | **사용자 승인 후**. HACS의 PR 양식(체크 목록)을 따른다 |
+
+검토에는 시간이 걸린다. 그동안 README의 사용자 지정 저장소 안내가 그대로 동작한다.
+
+## 크롬 웹 스토어
+
+등록은 사용자 결정(`PLAN.md` 부록 A-5: 개발자 등록비). 기본 배포는 GitHub 릴리스 zip이다.
+
+1. 크롬 웹 스토어 개발자 계정 등록(사용자 본인)
+2. 새 항목 › `...-chrome-web-store.zip` 업로드
+3. [STORE_LISTING.md](STORE_LISTING.md)의 설명, 단일 목적, 권한별 사유, 데이터 사용 신고,
+   개인정보 처리방침 주소를 옮겨 적고 1280×800 스크린샷을 올림
+4. 검토 제출. 스토어판은 확장 ID가 달라서 압축 해제판에서 옮겨 가는 사용자는 다시 로그인해야
+   한다. README와 FAQ의 설치 안내를 스토어 링크로 바꾼다

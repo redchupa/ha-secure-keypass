@@ -1,0 +1,152 @@
+# 개인정보 처리방침 / Privacy policy
+
+[한국어](#한국어) | [English](#english)
+
+적용 대상: HA Secure KeyPass 통합(`ha_secure_keypass`), 사이드바 패널과 대시보드 카드,
+크롬 확장프로그램 "HA Secure KeyPass". 시행일: 2026-12-05(버전 1.0.0).
+
+---
+
+## 한국어
+
+### 요약
+
+- 개발자는 **어떤 데이터도 수집하지 않습니다.** 분석·원격 측정·오류 보고·광고·원격 설정이
+  없고, 개발자가 운영하는 서버도 없습니다.
+- 금고는 **여러분의 Home Assistant에만** 암호문(KDBX 4)으로 저장됩니다. 복호화는 여러분의
+  브라우저(확장프로그램, 패널의 격리된 프레임) 안에서만 일어납니다.
+- 마스터 비밀번호, 키 파일, 복호화된 비밀은 어디로도 전송되지 않습니다. Home Assistant도
+  받지 않습니다.
+
+### 데이터가 오가는 곳
+
+| 어디로 | 언제 | 무엇이 |
+|---|---|---|
+| 여러분의 Home Assistant | 로그인, 동기화, 패널 사용 | 로그인 토큰, 암호화된 금고 파일, 금고 이름·리비전 같은 관리 정보 |
+| 로그인하려는 사이트(페이지 자신) | 확장 옵션 "새 계정에 사이트 아이콘 저장"을 켰을 때만(기본 꺼짐) | 그 사이트의 아이콘 요청 하나. 쿠키는 보내지 않습니다 |
+| Have I Been Pwned(`api.pwnedpasswords.com`) | 패널에서 유출 확인을 직접 시작했을 때만 | 확인하는 비밀번호마다 SHA-1 해시의 **앞 5글자**. 비밀번호와 전체 해시는 보내지 않습니다. 이 서비스는 여러분의 IP 주소와, 브라우저가 붙이는 `Origin` 헤더로 Home Assistant 주소를 봅니다 |
+
+이 밖의 곳으로는 아무것도 보내지 않습니다. 확장프로그램은 원격 코드를 내려받거나 실행하지
+않습니다.
+
+### 저장하는 것
+
+**Home Assistant(`<config>/ha_secure_keypass/` 폴더)**
+
+- 금고 파일(KDBX 4 암호문)과 그 백업
+- 금고 목록: 이름, 소유자(Home Assistant 사용자 ID), 리비전, 크기, 시각
+- 패널 설정(열 선택 같은 화면 설정. 비밀은 없음)
+- 연결된 브라우저 목록: 사용자가 정한 이름, 확장 버전, 만든 시각, 그 브라우저의 Home
+  Assistant 로그인 토큰 ID
+- 간편 잠금 해제 묶음: 패스키나 PIN 없이는 열 수 없는 암호화된 데이터
+- 통계 공개를 켠 금고의 숫자(항목 수, 약한·재사용·만료된 비밀번호 수, 다음 만료 시각)
+
+통합을 지워도 이 폴더는 남습니다. 지우려면 폴더를 직접 삭제하세요. Home Assistant 백업에는
+이 폴더가 들어갑니다(금고는 암호문 그대로).
+
+**확장프로그램(이 브라우저 안)**
+
+- `chrome.storage.local`: 설정, Home Assistant 주소, Home Assistant 로그인 토큰, 브라우저 ID
+- IndexedDB: 마지막으로 받은 금고 암호문과 아직 올리지 못한 변경(암호문), 패스키 간편 잠금
+  해제 묶음(암호화), "이 브라우저에 기억"을 고른 경우의 키 파일 값
+- `chrome.storage.session`: 세션 PIN으로 봉한 잠금 해제 정보. 브라우저를 닫으면 사라집니다
+
+로그아웃하거나 패널에서 이 브라우저를 해지하면 로그인 토큰, 금고 캐시, PIN, 기억한 키 파일이
+지워집니다. 확장프로그램을 제거하면 크롬이 남은 데이터를 모두 지웁니다.
+
+### 확장프로그램 권한과 쓰는 이유
+
+| 권한 | 쓰는 이유 |
+|---|---|
+| `storage` | 위 설정과 캐시 저장 |
+| `activeTab`, `scripting` | 툴바 버튼을 누른 탭에 계정을 입력 |
+| `offscreen` | 잠금 해제한 금고를 서비스워커 바깥의 확장 전용 문서에 보관 |
+| `identity` | Home Assistant 로그인 창(OAuth) 열기 |
+| `alarms`, `idle` | 자동 잠금과 동기화 시각 |
+| `contextMenus` | 오른쪽 클릭 메뉴 |
+| `clipboardWrite` | 값 복사와, 정해진 시간 뒤 클립보드 지우기 |
+| 주소 권한(선택) | 여러분이 넣은 Home Assistant 주소에만 접속. "모든 사이트"는 페이지 연동을 켤 때만 |
+| `webRequest`, `webRequestAuthProvider`(선택) | HTTP 기본 인증 창에 계정 입력 |
+| `privacy`(선택) | 크롬 자체의 비밀번호 저장을 끄도록 요청할 때만 |
+
+### 연락
+
+질문은 GitHub 저장소의 Issues에, 보안 문제는 Security 탭의 비공개 보고에 남겨 주세요
+([SECURITY.md](SECURITY.md)). 이 방침이 바뀌면 저장소 기록과 릴리스 노트에 남깁니다.
+
+---
+
+## English
+
+### Summary
+
+- The developer **collects no data at all**. There is no analytics, telemetry,
+  crash reporting, advertising or remote configuration, and no server run by
+  the developer.
+- Vaults are stored **only in your own Home Assistant**, as ciphertext
+  (KDBX 4). They are decrypted only in your browser: in the extension and in
+  the panel's isolated frame.
+- Your master password, key file and decrypted secrets are never sent
+  anywhere, Home Assistant included.
+
+### Where data goes
+
+| To | When | What |
+|---|---|---|
+| Your Home Assistant | Sign-in, sync, using the panel | Sign-in tokens, encrypted vault files, housekeeping data such as vault names and revisions |
+| The site you sign in to (the page itself) | Only with the extension option "Store the site icon with new logins" turned on (off by default) | One request for that site's icon, without cookies |
+| Have I Been Pwned (`api.pwnedpasswords.com`) | Only when you start a breach check in the panel | The **first five characters** of each checked password's SHA-1 hash; never the password or the full hash. The service sees your IP address, and your Home Assistant address in the `Origin` header the browser adds |
+
+Nothing is sent anywhere else. The extension never downloads or runs remote
+code.
+
+### What is stored
+
+**Home Assistant (the `<config>/ha_secure_keypass/` folder)**
+
+- Vault files (KDBX 4 ciphertext) and their backups
+- The vault list: name, owner (Home Assistant user ID), revision, size, times
+- Panel preferences (display settings such as chosen columns; no secrets)
+- Connected browsers: the name you gave, extension version, creation time and
+  the ID of that browser's Home Assistant sign-in token
+- Quick-unlock bundles: encrypted data that opens only with your passkey or PIN
+- For vaults whose statistics you publish: counts (entries, weak, reused and
+  expired passwords) and the next expiry time
+
+Removing the integration leaves this folder in place; delete it yourself to
+remove the data. Home Assistant backups include it (vaults stay encrypted).
+
+**The extension (in this browser)**
+
+- `chrome.storage.local`: settings, Home Assistant addresses, the Home
+  Assistant sign-in token, the browser ID
+- IndexedDB: the latest vault ciphertext and changes not uploaded yet
+  (ciphertext), passkey quick-unlock bundles (encrypted), and a key file you
+  chose to "remember in this browser"
+- `chrome.storage.session`: unlock data sealed with the session PIN; gone when
+  the browser closes
+
+Signing out, or revoking this browser in the panel, deletes the sign-in
+token, the vault cache, the PIN and remembered key files. Uninstalling the
+extension makes Chrome delete everything it kept.
+
+### Extension permissions and why
+
+| Permission | Used for |
+|---|---|
+| `storage` | The settings and cache above |
+| `activeTab`, `scripting` | Filling a login into the tab where you pressed the toolbar button |
+| `offscreen` | Keeping an unlocked vault in an extension-only document outside the service worker |
+| `identity` | Opening the Home Assistant sign-in window (OAuth) |
+| `alarms`, `idle` | Automatic locking and sync timing |
+| `contextMenus` | The right-click menu |
+| `clipboardWrite` | Copying values, and clearing the clipboard after a set time |
+| Host access (optional) | Only the Home Assistant addresses you enter; "all sites" only when you turn on page integration |
+| `webRequest`, `webRequestAuthProvider` (optional) | Filling HTTP basic authentication prompts |
+| `privacy` (optional) | Only to turn off Chrome's own password saving when you ask for it |
+
+### Contact
+
+Ask questions in the GitHub repository's Issues; report security problems
+privately from its Security tab ([SECURITY.md](SECURITY.md)). Changes to this
+policy are recorded in the repository history and the release notes.

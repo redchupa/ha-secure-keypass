@@ -2,16 +2,22 @@
 
 ## Status
 
-HA Secure KeyPass is pre-release software. Milestone M5, the security review,
-is done: every invariant below has automated tests, and the shell ↔ frame and
-extension message schemas are fuzz-tested. There has been no external audit
-yet. Until the first release, keep a copy of important vaults somewhere else.
-The files are standard KDBX 4 and open in KeePassXC.
+Version 1.0. Every invariant below has automated tests that run in CI, and
+the shell ↔ frame and extension message schemas are fuzz-tested (milestone
+M5, the security review). There has been **no external audit** yet, so keep
+a copy of important vaults somewhere else as well. The files are standard
+KDBX 4 and open in KeePassXC.
 
-Milestone M6 added reports with a breach check, optional statistics sensors,
-diagnostics and a dashboard card. What each of them reveals, and to whom, is
-listed under [Reports and the breach check](#reports-and-the-breach-check)
-and [Home Assistant side](#home-assistant-side).
+Reports with a breach check, optional statistics sensors, diagnostics and a
+dashboard card came in M6. What each of them reveals, and to whom, is listed
+under [Reports and the breach check](#reports-and-the-breach-check) and
+[Home Assistant side](#home-assistant-side). What the integration and the
+extension keep, and where, is in [PRIVACY.md](PRIVACY.md).
+
+| Version | Supported |
+|---|---|
+| 1.0.x | Yes: fixes are released as 1.0.x |
+| Earlier development builds | No |
 
 ## Design in one paragraph
 

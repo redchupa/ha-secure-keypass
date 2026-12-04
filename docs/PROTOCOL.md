@@ -56,7 +56,7 @@ M1–M6 기준 구현 명세. 설계 배경은 [PLAN.md](../PLAN.md) §4.5–§4
 | `vaults/delete` | `vault_id` | 휴지통으로 이동(소유자만) |
 | `vaults/backups` | `vault_id` | `{backups: [{revision, size, created_at}]}` |
 | `vaults/restore_backup` | `vault_id`, `revision`, `base_revision` | 백업을 새 리비전으로(현재 파일은 먼저 백업) |
-| `prefs/get` · `prefs/set` | `prefs{language, auto_lock_minutes, lock_on_hidden_minutes, clipboard_clear_seconds}` + M3 `table_columns`, `show_preview`, `hide_usernames`, `hide_notes`, `hide_password_preview`, `hide_totp_preview`, `copy_on_double_click`, `confirm_recycle`, `clear_search_minutes`, `expiring_days`, `autogenerate_password`, `autocomplete_usernames`, `generator{type, length, 글자 묶음 9개, additional, excluded, exclude_look_alike, every_group, word_count, separator, word_case}` | 사용자별 패널 설정(KeePassXC 응용 프로그램 설정에 해당). `set`은 일부만 보내도 되고 `generator`는 합친다. 비밀이 아니며, 이름에 비밀처럼 보이는 단어가 든 키(`hide_password_preview` 등)는 참·거짓만 받는다(`tests/test_invariants.py`) |
+| `prefs/get` · `prefs/set` | `prefs{language, auto_lock_minutes, lock_on_hidden_minutes, clipboard_clear_seconds}` + M3 `table_columns`, `show_preview`, `hide_usernames`, `hide_notes`, `hide_password_preview`, `hide_totp_preview`, `copy_on_double_click`, `confirm_recycle`, `clear_search_minutes`, `expiring_days`, `autogenerate_password`, `autocomplete_usernames`, M7 `compact`, `hide_when_inactive`, `generator{type, length, 글자 묶음 9개, additional, excluded, exclude_look_alike, every_group, word_count, separator, word_case}` | 사용자별 패널 설정(KeePassXC 응용 프로그램 설정에 해당). `set`은 일부만 보내도 되고 `generator`는 합친다. 비밀이 아니며, 이름에 비밀처럼 보이는 단어가 든 키(`hide_password_preview` 등)는 참·거짓만 받는다(`tests/test_invariants.py`) |
 | `lock_all` | — | 내 "모두 잠그기" 횟수를 1 올려 저장하고 내 패널·확장 모두에 `lock_requested{lock_seq}`(§7) |
 | `devices/list` | — | `{devices: [기기 레코드]}`(내 기기만) |
 | `devices/rename` | `device_id`, `name` | 기기 레코드 |
@@ -108,6 +108,7 @@ Content-Security-Policy: default-src 'none'; script-src 'nonce-N' 'wasm-unsafe-e
 | `hibp_range` | `req`, `prefix`(대문자 hex 정확히 5자리) (M6). 비밀번호 SHA-1의 앞 5자리만, §8 |
 | `open_url` | `url`(http/https만, 2048자 이하). **사용자가 주소를 누를 때만** 보내는 유일한 금고 데이터 |
 | `stash_clear` | `vault_id` |
+| `focus_check` | — (M7). 프레임이 포커스를 잃었다. 셸이 브라우저 창이 아직 활성인지 `window_active`로 답한다 |
 | `pong` | — |
 
 **셸 → 프레임** (비밀을 보이거나 내보내게 하는 메시지는 없다. `webauthn_result`는 프레임이 먼저 요청한 의식의 답일 뿐 아무것도 보이거나 내보내지 않는다)
@@ -121,6 +122,7 @@ Content-Security-Policy: default-src 'none'; script-src 'nonce-N' 'wasm-unsafe-e
 | `hibp_range_result` | `req`, `ok`, 성공 시 `body`(`접미사35자리:개수` 줄만, 2 MiB 이하), 실패 시 `code` (M6) |
 | `event` | `data` = 서버 이벤트(셸이 필드를 걸러서 보냄) |
 | `theme_changed`, `language_changed` | `theme` / `language` |
+| `window_active` | `active` (M7). 창이 활성인지(`document.visibilityState`와 `document.hasFocus()`). 셸은 `focus`·`blur`·`visibilitychange`와 `focus_check`에 보낸다. `hide_when_inactive`가 켜져 있으면 프레임이 금고를 덮는다 |
 | `ping` | — |
 
 **보관본(stash)**: HA에 닿지 못해 올리지 못한 업로드는 셸이 그 암호문을 IndexedDB(`ha-secure-keypass`/`pending`)에 보관하고 `stashed: true`로 답한다. 다음에 패널을 열면 `init.pending`으로 프레임에 넘어가고, 잠금을 해제하면 프레임이 같은 비밀번호로 열어 서버 최신본과 병합해 올린다. 열 수 없으면(마스터 키가 바뀜) 사용자에게 내려받기·버리기를 고르게 한다. 변경을 조용히 버리지 않는다.
@@ -351,3 +353,11 @@ offscreen 문서에는 `chrome.runtime`의 메시지 기능만 있다(`getURL`·
 
 - 패널과 카드 모듈은 언로드 때 바로 지우지 않고 10초(`UNREGISTER_DELAY`) 기다린다. 그 안에 다시 설정되면 그대로 두고, 등록 값(사이드바 제목·아이콘, 모듈 버전)이 바뀌었으면 기다림 없이 바로 바꿔 끼운다(사이에 이벤트 루프로 넘어가지 않아 프런트엔드가 빈 틈을 보지 못한다). 계속 언로드돼 있으면(비활성화) 10초 뒤 지우고, 통합을 지우면 바로 지운다
 - 실시간 구독(`subscribe`)의 허브는 설정 항목이 아니라 HA 실행 전체에 하나다. 그래서 다시 불러온 뒤에도 열린 패널과 확장이 `vault_updated`·`lock_requested`를 계속 받는다. 처음에는 설정 항목마다 허브를 만들어 다시 불러온 뒤의 이벤트가 옛 구독에 닿지 않았다(실제 HA 확인에서 발견, `tests/test_websocket_api.py::test_subscription_outlives_a_reload`)
+
+## 9. 다국어·접근성·배포 (M7)
+
+- **패널 설정 파일**: `prefsFile`/`parsePrefsFile`(`packages/core/src/frame-protocol.ts`). `{format: "ha-secure-keypass/panel-settings", version: 1, prefs}` JSON, 64 KiB 이하. 가져오기는 아는 키 중 값이 맞는 것만 골라 `prefs/set`으로 보내고 서버가 다시 검사한다. 비밀이 없다(`prefs`에는 비밀이 들어가지 않는다, I6)
+- **확장 설정 파일**: `{format: "ha-secure-keypass/extension-settings", version: 1, settings}` JSON, 512 KiB 이하(`packages/extension/src/shared/settings-file.ts`). HA 주소 목록을 포함한 설정만 담고, 이 브라우저의 이름(`deviceName`)과 금고 선택(`vaultId`)은 뺀다. 로그인·토큰·키 파일·PIN·금고 데이터는 설정이 아니라 들어가지 않는다. 가져오기는 저장된 설정과 같은 검사를 거쳐 그대로 통과한 값만 쓰고, 고쳐야 하는 값은 기본값으로 바꾸지 않고 건너뛴다. 주소별 접근 권한과 페이지 연동 권한은 새 브라우저에서 다시 허용한다
+- **확장 진단 정보**: 버전, 상태, 바뀐 스위치·고정 선택지만(주소·이름·id·사이트·항목 수 없음, I6, `shared/diagnostics.ts`). 옵션에서 복사한다
+- **`engine.scheme`** (offscreen → 서비스워커): `{dark}`. 서비스워커는 `prefers-color-scheme`을 볼 수 없어 offscreen 문서가 알려 주고, 모노크롬 툴바 아이콘(검정·흰색)을 고른다
+- **릴리스 파일**: `scripts/make-release.mjs`가 `ha_secure_keypass.zip`(통합, zip 루트 = 통합 폴더 내용), `ha-secure-keypass-extension-<버전>.zip`(manifest `key` 포함), `…-chrome-web-store.zip`(`key` 제외), `SHA256SUMS.txt`를 만든다. 절차는 [PUBLISHING.md](PUBLISHING.md)
