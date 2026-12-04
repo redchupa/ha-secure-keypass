@@ -83,7 +83,7 @@ SHA256SUMS.txt`)을 적는다.
 | 브랜드 이미지(통합 폴더의 `brand/`) | 됨, HACS Action의 brands 검사 통과 |
 | README | 됨(한국어 본문 + 영어 `README.en.md`) |
 | HACS Action·hassfest 통과(무시한 검사 없음) | 됨(CI) |
-| GitHub 릴리스 1개 이상 | **릴리스 후** |
+| GitHub 릴리스 1개 이상 | 됨([v1.0.0](https://github.com/redchupa/ha-secure-keypass/releases/tag/v1.0.0)) |
 | `hacs/default`에 PR(`integration` 목록에 `redchupa/ha-secure-keypass`를 알파벳 순서로 추가) | **사용자 승인 후**. HACS의 PR 양식(체크 목록)을 따른다 |
 
 검토에는 시간이 걸린다. 그동안 README의 사용자 지정 저장소 안내가 그대로 동작한다.
