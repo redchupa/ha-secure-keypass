@@ -3,7 +3,8 @@
 Every write follows the order from PLAN.md §4.5 under a per-vault lock:
 check revision → back up the current file (I8) → replace it → save the index
 → publish events. The body is opaque KDBX ciphertext; only the outer header is
-read (invariant I1).
+read (invariant I1). Shared vaults (M9) carry envelopes: the vault key sealed
+in the owner's browser to each member, which the server cannot open.
 """
 
 from __future__ import annotations
@@ -25,14 +26,18 @@ from .blob_store import BackupInfo, BlobStore
 from .const import (
     COLOR_RE,
     ERR_CHECKSUM_MISMATCH,
+    ERR_ENVELOPES_REQUIRED,
     ERR_FORBIDDEN,
+    ERR_IDENTITY_VAULT,
     ERR_INVALID_KDBX,
     ERR_INVALID_REQUEST,
     ERR_NOT_FOUND,
     ERR_QUOTA_EXCEEDED,
     ERR_REVISION_CONFLICT,
+    ERR_SHARED_VAULT,
     ERR_STALE_EPOCH,
     ERR_TOO_LARGE,
+    ERR_VAULT_EXISTS,
     EVENT_VAULT_UPDATED,
     ICON_RE,
     KNOWN_CLIENTS,
@@ -45,6 +50,8 @@ from .const import (
     WS_EVENT_VAULT_DELETED,
     WS_EVENT_VAULT_UPDATED,
 )
+from .envelopes import check_envelopes, stamped
+from .errors import VaultError
 from .index_store import IndexStore, QuickUnlockRecord, VaultRecord
 from .kdbx_header import KdbxHeaderError, KdbxHeaderInfo, parse_kdbx_header
 
@@ -52,16 +59,12 @@ _LOGGER = logging.getLogger(__name__)
 
 type Publisher = Callable[[set[str], str, dict[str, Any]], None]
 
+__all__ = ["Limits", "VaultError", "VaultManager", "audience"]
 
-class VaultError(Exception):
-    """An API error with a stable code and HTTP status."""
 
-    def __init__(self, code: str, status: int, **extra: Any) -> None:
-        """Create the error; ``extra`` is added to the JSON body."""
-        super().__init__(code)
-        self.code = code
-        self.status = status
-        self.extra = extra
+def audience(record: VaultRecord) -> set[str]:
+    """The users who hear about a vault: its owner and members."""
+    return {record.owner_user_id, *record.members}
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,6 +116,10 @@ class VaultManager:
 
     def _lock(self, vault_id: str) -> asyncio.Lock:
         return self._locks.setdefault(vault_id, asyncio.Lock())
+
+    def vault_lock(self, vault_id: str) -> asyncio.Lock:
+        """The lock every change of one vault's record holds (sharing too)."""
+        return self._lock(vault_id)
 
     # ---------------------------------------------------------------- reading
 
@@ -181,8 +188,16 @@ class VaultManager:
         sha256: str | None,
         client: str | None,
         device_id: str | None = None,
+        envelopes: dict[str, dict[str, Any]] | None = None,
+        vault_id: str | None = None,
     ) -> VaultRecord:
-        """Store a new vault and return its record (revision 1)."""
+        """Store a new vault and return its record (revision 1).
+
+        With ``envelopes`` the vault is shared from the start (M9): its
+        master password is a vault key, sealed so far to the owner alone.
+        Its id then comes from the owner's browser (``vault_id``), because
+        the envelope names the vault it opens.
+        """
         clean_label = normalise_label(label)
         header = self._validate_body(data, sha256)
         async with self._create_lock:
@@ -190,7 +205,19 @@ class VaultManager:
                 raise VaultError(
                     ERR_QUOTA_EXCEEDED, 403, max_vaults=self.limits.max_vaults_per_user
                 )
-            vault_id = secrets.token_hex(16)
+            if envelopes is not None:
+                check_envelopes(
+                    envelopes,
+                    owner_id=user_id,
+                    owner_identity=self.index.identities.get(user_id),
+                    members=[],
+                    epoch=0,
+                    sealed_to={},
+                )
+            if vault_id is None:
+                vault_id = secrets.token_hex(16)
+            elif await self._id_taken(vault_id):
+                raise VaultError(ERR_VAULT_EXISTS, 409)
             now = dt_util.utcnow().isoformat()
             await self.hass.async_add_executor_job(
                 self.blobs.write_current, vault_id, data
@@ -206,11 +233,19 @@ class VaultManager:
                 updated_at=now,
                 kdbx=header.as_dict(),
                 updated_by={"client": normalise_client(client), "device_id": device_id},
+                envelopes=stamped(envelopes) if envelopes else {},
+                epoch_revision=1,
             )
             self.index.vaults[vault_id] = record
             await self.index.async_save()
         self._notify_updated(record, user_id)
         return record
+
+    async def _id_taken(self, vault_id: str) -> bool:
+        """A vault (or its folder) already uses this id."""
+        if vault_id in self.index.vaults:
+            return True
+        return await self.hass.async_add_executor_job(self.blobs.exists, vault_id)
 
     async def replace_blob(
         self,
@@ -223,6 +258,7 @@ class VaultManager:
         client: str | None,
         device_id: str | None = None,
         credentials_changed: bool = False,
+        envelopes: dict[str, dict[str, Any]] | None = None,
     ) -> VaultRecord:
         """Replace the vault body if ``if_match`` is the current revision.
 
@@ -230,12 +266,20 @@ class VaultManager:
         key) bumps ``credentials_epoch``; quick-unlock bundles of the old key
         are void from then on (PLAN.md §4.10). The server cannot check it: it
         never sees the key.
+
+        Shared vaults (M9): only the owner changes the key, and the upload
+        carries the envelopes of the new key for the owner and every member
+        (``envelopes``). Sending envelopes for an unshared vault shares it.
+        An owner without members may change the key without envelopes: the
+        vault stops being shared.
         """
         record = self.get_record(user_id, vault_id)
         if record.revision != if_match:
             raise VaultError(
                 ERR_REVISION_CONFLICT, 412, current_revision=record.revision
             )
+        if envelopes is not None and not credentials_changed:
+            raise VaultError(ERR_INVALID_REQUEST, 400, field="envelopes")
         header = self._validate_body(data, sha256)
         async with self._lock(vault_id):
             # Re-check: another upload may have finished while we waited.
@@ -245,12 +289,52 @@ class VaultManager:
                     ERR_REVISION_CONFLICT, 412, current_revision=record.revision
                 )
             if credentials_changed:
-                record.credentials_epoch += 1
-                # Bundles of the old master key can never open the vault again.
-                self.index.drop_quick_unlock(vault_id)
-            await self._write_new_revision(record, data, header, client, device_id)
+                self._check_new_key(record, user_id, envelopes)
+            apply = None
+            if credentials_changed:
+
+                def apply() -> None:
+                    record.credentials_epoch += 1
+                    record.epoch_revision = record.revision
+                    record.envelopes = stamped(envelopes) if envelopes else {}
+                    record.rotation_needed = False
+                    # Bundles of the old master key can never open the vault again.
+                    self.index.drop_quick_unlock(vault_id)
+
+            await self._write_new_revision(
+                record, data, header, client, device_id, apply=apply
+            )
         self._notify_updated(record, user_id)
         return record
+
+    def _check_new_key(
+        self,
+        record: VaultRecord,
+        user_id: str,
+        envelopes: dict[str, dict[str, Any]] | None,
+    ) -> None:
+        """Who may change the key of ``record``, and with which envelopes."""
+        is_owner = user_id == record.owner_user_id
+        if envelopes is not None:
+            if not is_owner:
+                raise VaultError(ERR_FORBIDDEN, 403)
+            if record.vault_id in self.index.identity_vault_ids():
+                # Members would receive the owner's private sharing key.
+                raise VaultError(ERR_IDENTITY_VAULT, 409)
+            check_envelopes(
+                envelopes,
+                owner_id=user_id,
+                owner_identity=self.index.identities.get(user_id),
+                members=record.members,
+                epoch=record.credentials_epoch + 1,
+                sealed_to=record.envelopes,
+            )
+        elif record.is_shared:
+            # A member's new password would lock everyone else out.
+            if not is_owner:
+                raise VaultError(ERR_FORBIDDEN, 403)
+            if record.members:
+                raise VaultError(ERR_ENVELOPES_REQUIRED, 409)
 
     async def restore_backup(
         self, user_id: str, vault_id: str, revision: int, base_revision: int
@@ -265,6 +349,12 @@ class VaultManager:
                 raise VaultError(
                     ERR_REVISION_CONFLICT, 412, current_revision=record.revision
                 )
+            if record.is_shared and revision < record.epoch_revision:
+                # Written with an earlier vault key that no envelope holds:
+                # nobody could open the vault afterwards (M9).
+                raise VaultError(
+                    ERR_STALE_EPOCH, 409, credentials_epoch=record.credentials_epoch
+                )
             await self._write_new_revision(record, data, header, "panel")
         self._notify_updated(record, user_id)
         return record
@@ -276,13 +366,21 @@ class VaultManager:
         header: KdbxHeaderInfo,
         client: str | None,
         device_id: str | None = None,
+        *,
+        apply: Callable[[], None] | None = None,
     ) -> None:
+        """Back up, write the file, then update the record and save the index.
+
+        ``apply`` changes more of the record once the file is written.
+        """
         vault_id = record.vault_id
         await self.hass.async_add_executor_job(
             self.blobs.backup_current, vault_id, record.revision
         )
         await self.hass.async_add_executor_job(self.blobs.write_current, vault_id, data)
         record.revision += 1
+        if apply is not None:
+            apply()
         record.sha256 = hashlib.sha256(data).hexdigest()
         record.size = len(data)
         record.updated_at = dt_util.utcnow().isoformat()
@@ -336,7 +434,7 @@ class VaultManager:
             record.updated_at = dt_util.utcnow().isoformat()
             await self.index.async_save()
         self._publish(
-            self._audience(record),
+            audience(record),
             WS_EVENT_VAULT_UPDATED,
             {"vault_id": vault_id, "revision": record.revision, "meta_only": True},
         )
@@ -420,16 +518,21 @@ class VaultManager:
     async def delete(self, user_id: str, vault_id: str) -> None:
         """Move the vault to the trash (kept 30 days) and drop it from the index."""
         record = self.get_owned_record(user_id, vault_id)
-        audience = self._audience(record)
         async with self._lock(vault_id):
+            record = self.get_owned_record(user_id, vault_id)
+            listeners = audience(record)
             await self.hass.async_add_executor_job(
                 self.blobs.move_to_trash, vault_id, datetime.now(tz=UTC)
             )
             self.index.vaults.pop(vault_id, None)
             self.index.drop_quick_unlock(vault_id)
+            # The sharing key kept in this vault is gone with it (M9).
+            for holder, identity in list(self.index.identities.items()):
+                if identity.vault_id == vault_id:
+                    del self.index.identities[holder]
             await self.index.async_save()
         self._locks.pop(vault_id, None)
-        self._publish(audience, WS_EVENT_VAULT_DELETED, {"vault_id": vault_id})
+        self._publish(listeners, WS_EVENT_VAULT_DELETED, {"vault_id": vault_id})
         self._changed()
 
     # ----------------------------------------------------------- quick unlock
@@ -469,6 +572,9 @@ class VaultManager:
             raise VaultError(ERR_INVALID_REQUEST, 400, field="label")
         async with self._lock(vault_id):
             record = self.get_record(user_id, vault_id)
+            if record.is_shared:
+                # A shared vault opens with the user's sharing key (M9).
+                raise VaultError(ERR_SHARED_VAULT, 409)
             if epoch != record.credentials_epoch:
                 raise VaultError(
                     ERR_STALE_EPOCH, 409, credentials_epoch=record.credentials_epoch
@@ -531,10 +637,6 @@ class VaultManager:
 
     # ----------------------------------------------------------------- events
 
-    @staticmethod
-    def _audience(record: VaultRecord) -> set[str]:
-        return {record.owner_user_id, *record.members}
-
     def _changed(self) -> None:
         if self.on_change is not None:
             self.on_change()
@@ -543,7 +645,7 @@ class VaultManager:
         self._changed()
         client = record.updated_by.get("client")
         self._publish(
-            self._audience(record),
+            audience(record),
             WS_EVENT_VAULT_UPDATED,
             {
                 "vault_id": record.vault_id,

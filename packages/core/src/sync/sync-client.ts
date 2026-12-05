@@ -143,6 +143,18 @@ export class SyncClient {
     this.markDirty([]);
   }
 
+  /**
+   * The server's revisions now use credentials someone else set (the owner
+   * of a shared vault rotated its key): pulls open them with these, and the
+   * local database takes them so the next push uploads under them. Local
+   * edits stay dirty and are merged by the next pull.
+   */
+  useServerCredentials(credentials: kdbxweb.KdbxCredentials): void {
+    this.#credentials = credentials;
+    this.db.credentials = credentials;
+    this.#nextCredentials = undefined;
+  }
+
   /** True between a master key change and the upload that carries it. */
   get credentialsPending(): boolean {
     return this.#nextCredentials !== undefined;

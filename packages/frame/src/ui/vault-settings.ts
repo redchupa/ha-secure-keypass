@@ -3,7 +3,9 @@
  * on the server and statistics publishing (M6), Security (cipher, KDF,
  * format), Master key with the emergency kit, panel quick unlock with
  * passkeys (M5), the server's backup ring (list, download, restore) and
- * Maintenance (custom icons, M6).
+ * Maintenance (custom icons, M6). M9: Sharing; a shared vault opens with
+ * sharing keys, so it has no master key, emergency kit or quick unlock of
+ * its own, and only its owner changes the public details or restores.
  */
 import { css, html, LitElement, nothing } from 'lit';
 import {
@@ -18,6 +20,7 @@ import {
 } from '@mdi/js';
 import {
   generateKeyFile,
+  vaultUrl,
   type GeneralSettings,
   type IconUsage,
   type SecurityInfo,
@@ -26,9 +29,11 @@ import {
 import type { FrameController, FrameState } from '../controller';
 import { formatSize } from './entry-editor';
 import { downloadKit, kitSheet, printKit } from './kit';
+import './sharing-panel';
 import { baseStyles, formatDateTime, icon, readFile, tabList, tabPanel, type T } from './shared';
 
-type Tab = 'general' | 'public' | 'security' | 'master' | 'quick' | 'backups' | 'maintenance';
+type Tab =
+  'general' | 'public' | 'security' | 'master' | 'quick' | 'sharing' | 'backups' | 'maintenance';
 
 const ICON_CHOICES = [
   'mdi:shield-key-outline',
@@ -155,6 +160,9 @@ export class VaultSettingsDialog extends LitElement {
         width: auto;
         min-height: 0;
       }
+      .mono {
+        font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+      }
       .warning-box {
         border-inline-start: 4px solid var(--warning);
         padding: 8px 12px;
@@ -275,7 +283,26 @@ export class VaultSettingsDialog extends LitElement {
           ${t('common.save')}
         </button>
       </div>
+      ${this.#vaultLink()}
     `;
+  }
+
+  /** `haskp://vault/<id>` (M9): the URL an AutoOpen entry in another vault uses for this one. */
+  #vaultLink() {
+    const meta = this.#meta();
+    if (!meta) return nothing;
+    const { t } = this;
+    return html`<label class="field">
+      ${t('vault_settings.link_title')}
+      <input
+        id="vault-link"
+        class="mono"
+        readonly
+        .value=${vaultUrl(meta.vault_id)}
+        @focus=${(e: Event) => (e.target as HTMLInputElement).select()}
+      />
+      <span class="hint">${t('vault_settings.link_hint')}</span>
+    </label>`;
   }
 
   // ------------------------------------------------------------- public
@@ -787,14 +814,18 @@ export class VaultSettingsDialog extends LitElement {
                         >
                           ${icon(mdiDownload)}
                         </button>
-                        <button
-                          type="button"
-                          class="outlined restore"
-                          ?disabled=${this.busy}
-                          @click=${() => void this.#restore(backup.revision)}
-                        >
-                          ${icon(mdiBackupRestore)} ${t('backups.restore')}
-                        </button>
+                        ${
+                          this.controller.ownsVault(this.state.selectedVaultId)
+                            ? html`<button
+                                type="button"
+                                class="outlined restore"
+                                ?disabled=${this.busy}
+                                @click=${() => void this.#restore(backup.revision)}
+                              >
+                                ${icon(mdiBackupRestore)} ${t('backups.restore')}
+                              </button>`
+                            : nothing
+                        }
                       </li>`,
                   )}
                 </ul>`
@@ -895,17 +926,26 @@ export class VaultSettingsDialog extends LitElement {
   override render() {
     const { t } = this;
     if (!this.general) return nothing;
-    const tabs: [Tab, string][] = [
-      ['general', t('vault_settings.tab_general')],
-      ['public', t('vault_settings.tab_public')],
-      ['security', t('vault_settings.tab_security')],
-      ['master', t('vault_settings.tab_master')],
-      ['quick', t('vault_settings.tab_quick')],
-      ['backups', t('vault_settings.tab_backups')],
-      ['maintenance', t('vault_settings.tab_maintenance')],
+    const vaultId = this.state.selectedVaultId;
+    const shared = this.controller.isShared(vaultId);
+    const owner = this.controller.ownsVault(vaultId);
+    const all: [Tab, string, boolean][] = [
+      ['general', t('vault_settings.tab_general'), true],
+      ['public', t('vault_settings.tab_public'), owner],
+      ['security', t('vault_settings.tab_security'), true],
+      ['master', t('vault_settings.tab_master'), !shared],
+      ['quick', t('vault_settings.tab_quick'), !shared],
+      ['sharing', t('vault_settings.tab_sharing'), true],
+      ['backups', t('vault_settings.tab_backups'), true],
+      ['maintenance', t('vault_settings.tab_maintenance'), true],
     ];
+    const tabs = all
+      .filter(([, , shown]) => shown)
+      .map(([tab, text]) => [tab, text] as [Tab, string]);
+    // A tab that went away (the vault was just shared) falls back to General.
+    const selected = tabs.some(([tab]) => tab === this.tab) ? this.tab : 'general';
     let body;
-    switch (this.tab) {
+    switch (selected) {
       case 'public':
         body = this.#publicTab();
         break;
@@ -917,6 +957,13 @@ export class VaultSettingsDialog extends LitElement {
         break;
       case 'quick':
         body = this.#quickTab();
+        break;
+      case 'sharing':
+        body = html`<haskp-sharing
+          .controller=${this.controller}
+          .state=${this.state}
+          .t=${t}
+        ></haskp-sharing>`;
         break;
       case 'backups':
         body = this.#backupsTab();
@@ -937,10 +984,10 @@ export class VaultSettingsDialog extends LitElement {
         idPrefix: 'vs',
         labelledBy: 'vault-settings-title',
         tabs,
-        selected: this.tab,
+        selected,
         select: (tab) => this.#select(tab),
       })}
-      ${tabPanel('vs', this.tab, body)}
+      ${tabPanel('vs', selected, body)}
       ${
         this.message
           ? html`<p class=${this.message.tone === 'error' ? 'error' : 'info'} role="status">

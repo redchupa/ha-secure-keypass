@@ -4,7 +4,7 @@
  */
 import type { UploadResult, VaultTransport } from '@haskp/core/sync';
 import { ShellError, type ShellLink } from './shell-link';
-import { toVaultMeta } from '@haskp/core/frame-protocol';
+import { toVaultMeta, type Envelope, type VaultMeta } from '@haskp/core/frame-protocol';
 
 export class PortTransport implements VaultTransport {
   readonly #link: ShellLink;
@@ -12,6 +12,10 @@ export class PortTransport implements VaultTransport {
   readonly #lastSyncedAt: () => number;
   /** Set after a master key change until an upload carrying it succeeds. */
   credentialsChanged = false;
+  /** A shared vault's new key sealed to its people, sent with that upload (M9). */
+  envelopes: Record<string, Envelope> | undefined;
+  /** The server's metadata after the last successful upload. */
+  lastMeta: VaultMeta | undefined;
   /**
    * After a download: the newer revision this browser saw before, when the
    * server's copy is older (M5 rollback warning); undefined otherwise.
@@ -47,8 +51,11 @@ export class PortTransport implements VaultTransport {
         data,
         this.#lastSyncedAt(),
         this.credentialsChanged,
+        this.envelopes,
       );
       this.credentialsChanged = false;
+      this.envelopes = undefined;
+      this.lastMeta = meta;
       return { ok: true, revision: meta.revision };
     } catch (error) {
       if (error instanceof ShellError && error.code === 'revision_conflict') {

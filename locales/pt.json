@@ -23,7 +23,8 @@
     "seconds": {
       "one": "{count} segundo",
       "other": "{count} segundos"
-    }
+    },
+    "back": "Voltar"
   },
   "shell": {
     "https_title": "HTTPS é obrigatório",
@@ -79,7 +80,16 @@
     "discard_pending": "Descartar alterações guardadas",
     "discard_pending_confirm": "Descartar as alterações guardadas deste cofre? Elas não poderão ser recuperadas.",
     "key_file": "Arquivo de chave…",
-    "key_file_clear": "Remover arquivo de chave"
+    "key_file_clear": "Remover arquivo de chave",
+    "already_open": "Este cofre está aberto.",
+    "open_shared": "Abrir",
+    "option_open": "{label} (aberto)",
+    "option_shared": "{label} (compartilhado)",
+    "option_shared_open": "{label} (compartilhado, aberto)",
+    "shared_needs_key": "Este cofre foi compartilhado com você e abre com sua chave de compartilhamento: configure primeiro o compartilhamento em um dos seus próprios cofres (Configurações do cofre › Compartilhamento).",
+    "shared_ready": "Este cofre compartilhado abre com sua chave de compartilhamento.",
+    "shared_through": "Este cofre compartilhado abre com sua chave de compartilhamento, guardada em “{label}”. Digite a senha mestra de “{label}”.",
+    "title_another": "Abrir outro cofre"
   },
   "vault": {
     "search_placeholder": "Pesquisar (título, nome de usuário, endereço, tags, notas…)",
@@ -274,7 +284,8 @@
     "credentials_changed": "O cofre foi criptografado novamente em outro dispositivo. Desbloqueie de novo com a senha mestra atual.",
     "older_server": "O Home Assistant tem uma versão deste cofre (revisão {server}) mais antiga do que a que este navegador abriu antes (revisão {seen}). Isso acontece quando o Home Assistant é restaurado de um backup ou quando alguém substitui o arquivo. Verifique se não falta nada; as revisões anteriores estão em Configurações do cofre › Backups.",
     "accept_older": "Continuar com esta versão",
-    "paused": "Sincronização pausada; escolha uma versão acima"
+    "paused": "Sincronização pausada; escolha uma versão acima",
+    "unsaved_lost": "As alterações dele que ainda não tinham sido enviadas não puderam ser mantidas."
   },
   "clipboard": {
     "copied": "Copiado. A área de transferência será limpa em {seconds} s.",
@@ -378,7 +389,9 @@
       "choose_fields": "Escolher os campos de login nesta página",
       "redetect": "Detectar os campos de login novamente",
       "group_label": "Grupo",
-      "default_group": "HA Secure KeyPass (padrão)"
+      "default_group": "HA Secure KeyPass (padrão)",
+      "open_vaults": "Cofres abertos: {list}",
+      "vault_name": "Cofre {name}"
     },
     "options": {
       "title": "Configurações do HA Secure KeyPass",
@@ -518,7 +531,9 @@
       "diagnostics": "Diagnóstico",
       "diagnostics_hint": "Copie isto ao relatar um problema. Contém apenas versões e estados: nenhum endereço, nome, token ou conteúdo do cofre.",
       "diagnostics_copy": "Copiar",
-      "diagnostics_copied": "Copiado."
+      "diagnostics_copied": "Copiado.",
+      "search_all_vaults": "Oferecer logins de todos os cofres abertos",
+      "search_all_vaults_hint": "Os cofres vinculados ao que você desbloqueia (AutoOpen) e os cofres compartilhados com você abrem junto com ele. Logins novos são salvos no cofre que você desbloqueou."
     },
     "guide": {
       "title": "Primeiros passos",
@@ -598,7 +613,8 @@
       "not_allowed": "A solicitação da chave de acesso foi cancelada ou expirou.",
       "cancelled": "A solicitação da chave de acesso foi cancelada.",
       "unsupported": "Este navegador não pode usar chaves de acesso aqui.",
-      "failed": "A solicitação da chave de acesso falhou."
+      "failed": "A solicitação da chave de acesso falhou.",
+      "shared_vault": "Um cofre compartilhado abre com a sua chave de compartilhamento: desbloqueie o cofre que a guarda."
     },
     "commands": {
       "fill-username-password": "Preencher nome de usuário e senha",
@@ -723,7 +739,10 @@
     "browser_skipAutoSubmit": "Nunca enviar formulários depois de preencher",
     "browser_onlyHttpAuth": "Somente para autenticação HTTP",
     "browser_notHttpAuth": "Não para autenticação HTTP",
-    "browser_omitWww": "Tratar www.example.com como example.com"
+    "browser_omitWww": "Tratar www.example.com como example.com",
+    "restrict_key": "Somente este navegador",
+    "restrict_hint": "Se definido, somente o navegador conectado escolhido vê os logins deste grupo e de seus subgrupos.",
+    "restrict_unknown": "Um navegador que não está mais conectado"
   },
   "tags": {
     "title": "Tags",
@@ -882,6 +901,8 @@
     "name": "Nome do cofre (dentro do arquivo)",
     "description": "Descrição",
     "default_username": "Nome de usuário padrão para novas entradas",
+    "link_title": "Link para este cofre",
+    "link_hint": "Outro cofre abre este também quando uma entrada do grupo AutoOpen dele tem este link como URL e a senha mestra deste cofre como senha.",
     "recycle_bin": "Usar a lixeira",
     "history_items": "Versões mantidas por entrada",
     "history_size": "Tamanho do histórico por entrada",
@@ -911,7 +932,8 @@
     "tab_quick": "Desbloqueio rápido",
     "tab_maintenance": "Manutenção",
     "publish_stats": "Publicar estatísticas no Home Assistant",
-    "publish_stats_hint": "Cria sensores com o número de entradas deste cofre e de senhas fracas, reutilizadas e expiradas, e a próxima data de expiração, para automações. Todo usuário do Home Assistant pode ver os sensores e o nome do cofre. Títulos, endereços e senhas nunca saem deste quadro. Um administrador também precisa ativar os sensores de estatísticas nas opções da integração. Os números são atualizados quando este cofre está aberto no painel."
+    "publish_stats_hint": "Cria sensores com o número de entradas deste cofre e de senhas fracas, reutilizadas e expiradas, e a próxima data de expiração, para automações. Todo usuário do Home Assistant pode ver os sensores e o nome do cofre. Títulos, endereços e senhas nunca saem deste quadro. Um administrador também precisa ativar os sensores de estatísticas nas opções da integração. Os números são atualizados quando este cofre está aberto no painel.",
+    "tab_sharing": "Compartilhamento"
   },
   "master_key": {
     "hint": "Uma nova chave mestra criptografa o cofre novamente. Os outros dispositivos vão pedi-la na próxima vez que abrirem o cofre.",
@@ -1264,5 +1286,127 @@
     "purge": "Excluir ícones não usados",
     "deleted": "{count} ícones excluídos",
     "none_unused": "Nenhum ícone não usado."
+  },
+  "autoopen": {
+    "failed": {
+      "one": "Não foi possível abrir {count} cofre vinculado.",
+      "other": "Não foi possível abrir {count} cofres vinculados."
+    },
+    "key_file": {
+      "one": "{count} cofre vinculado precisa de um arquivo de chave: abra-o pela lista de cofres.",
+      "other": "{count} cofres vinculados precisam de um arquivo de chave: abra-os pela lista de cofres."
+    },
+    "not_found": "O cofre vinculado não está neste Home Assistant ou não foi compartilhado com você."
+  },
+  "keeshare": {
+    "title": "Compartilhar como arquivo (KeeShare)",
+    "hint": "Um arquivo .kdbx separado com sua própria senha: o KeePassXC o importa em um grupo (KeeShare) ou o abre.",
+    "export_title": "Exportar este grupo",
+    "password": "Senha do contêiner",
+    "export": "Exportar grupo",
+    "exported": "O grupo foi salvo como arquivo.",
+    "import_title": "Importar para este grupo",
+    "import_hint": "Entradas e grupos são combinados pelos seus IDs: cópias mais novas substituem as mais antigas e as exclusões são aplicadas.",
+    "choose_file": "Escolher arquivo…",
+    "import": "Importar",
+    "imported": "Importado: {added} adicionados, {updated} atualizados, {deleted} excluídos.",
+    "not_container": "Este arquivo não é um contêiner KeeShare nem um cofre KDBX."
+  },
+  "sharing": {
+    "accept_key": "Aceitar a nova chave",
+    "access_ended": "Você não tem mais acesso a este cofre compartilhado.",
+    "add": "Adicionar",
+    "add_label": "Adicionar uma pessoa",
+    "already_shared": "Este cofre já está compartilhado.",
+    "choose_person": "Escolha uma pessoa…",
+    "compare": "Compare estas palavras com {name}. Essa pessoa as vê em Configurações do cofre › Compartilhamento.",
+    "converted": "O cofre agora está compartilhado. Ele abre com sua chave de compartilhamento.",
+    "create": "Criar",
+    "created": "Cofre compartilhado “{label}” criado.",
+    "directory_failed": "Não foi possível carregar a lista de pessoas.",
+    "error_envelope": "Não foi possível abrir a chave do cofre selada para você.",
+    "error_identity_exists": "Você já tem uma chave de compartilhamento.",
+    "error_identity_mismatch": "A chave de compartilhamento dessa pessoa mudou nesse meio-tempo. Compare as novas palavras e tente de novo.",
+    "error_identity_vault": "O cofre que guarda sua chave de compartilhamento não pode ser compartilhado.",
+    "error_members_changed": "As pessoas deste cofre mudaram nesse meio-tempo. Tente de novo.",
+    "error_no_envelope": "O proprietário ainda não selou a chave deste cofre para você.",
+    "error_no_identity": "Essa pessoa ainda não tem chave de compartilhamento.",
+    "error_not_pinned": "Esta pessoa ainda não foi verificada no cofre. Adicione-a de novo.",
+    "error_not_shared": "Este cofre não está compartilhado.",
+    "error_shared_vault": "Escolha um dos seus próprios cofres que não esteja compartilhado.",
+    "error_wrong_recipient": "Esta chave de cofre foi selada para outra pessoa.",
+    "fingerprint_after": "Chave atual",
+    "fingerprint_before": "Chave aceita antes",
+    "full": {
+      "one": "Um cofre compartilhado comporta até {count} pessoa além do proprietário.",
+      "other": "Um cofre compartilhado comporta até {count} pessoas além do proprietário."
+    },
+    "holder_not_shared": "Este cofre guarda sua chave de compartilhamento, então não pode ser compartilhado.",
+    "kept_in": "Guardada no cofre “{label}”.",
+    "key_broken": "O cofre que deveria guardar sua chave de compartilhamento não a contém, ou contém outra. Configure o compartilhamento de novo.",
+    "key_hint": "Sua chave de compartilhamento permite que outros usuários do Home Assistant compartilhem cofres com você e abre cofres compartilhados sem outra senha.",
+    "key_title": "Sua chave de compartilhamento",
+    "leave": "Sair deste cofre",
+    "leave_confirm": "Sair de “{label}”? Você só o terá de volta se o proprietário adicionar você de novo.",
+    "left": "Você saiu do cofre compartilhado.",
+    "member_added": "{name} já pode abrir este cofre.",
+    "member_hint": "O proprietário adiciona e remove pessoas. Todos aqui podem ler e alterar todas as entradas.",
+    "member_removed": "Removido. O cofre recebeu uma nova chave.",
+    "needs_key": "Cofres compartilhados precisam da sua chave de compartilhamento: abra o cofre que a guarda ou configure o compartilhamento primeiro.",
+    "new_hint": "Um novo cofre que abre com chaves de compartilhamento. Adicione pessoas depois.",
+    "new_title": "Novo cofre compartilhado",
+    "no_key": "Sem chave de compartilhamento",
+    "no_master_key": "Um cofre compartilhado abre com chaves de compartilhamento e não tem senha mestra própria.",
+    "no_quick_unlock": "Um cofre compartilhado não tem chaves de acesso próprias: uma chave de acesso do cofre que guarda sua chave de compartilhamento o abre.",
+    "nobody": "Ninguém mais tem uma chave de compartilhamento ainda. Cada pessoa configura primeiro a sua no próprio cofre.",
+    "not_now": "Agora não",
+    "open_holder": "Abra “{label}” para usar cofres compartilhados.",
+    "owner_changed_body": "O cofre “{vault}” agora vem com outra chave de compartilhamento de {owner}. Isso só é esperado se {owner} configurou o compartilhamento de novo.",
+    "owner_changed_card": "A chave do proprietário de “{vault}” mudou. Abra o painel para verificá-la.",
+    "owner_changed_hint": "Peça a {owner} que leia as palavras para você (Configurações do cofre › Compartilhamento). Aceite somente se forem iguais às da chave atual.",
+    "owner_changed_title": "A chave do proprietário mudou",
+    "owner_hint": "Todos aqui podem ler e alterar todas as entradas. Remover alguém dá ao cofre uma nova chave que essa pessoa nunca teve.",
+    "people_title": "Pessoas",
+    "person_missing": "Essa pessoa não está mais na lista.",
+    "remove": "Remover {name}",
+    "remove_confirm": "Remover {name} deste cofre? O cofre recebe então uma nova chave.",
+    "reseal": "Selar para a nova chave",
+    "resealed": "A chave do cofre está selada para a nova chave de compartilhamento da pessoa.",
+    "role_owner": "Proprietário",
+    "rotate": "Dar uma nova chave ao cofre",
+    "rotate_failed": "O cofre compartilhado ainda não conseguiu uma nova chave. Isso será tentado de novo na próxima vez que você o abrir.",
+    "rotate_hint": "Todos que continuam recebem a nova chave; cópias da antiga deixam de funcionar.",
+    "rotate_title": "Nova chave do cofre",
+    "rotated": "O cofre tem uma nova chave.",
+    "save_first": "Salve o cofre primeiro (não foi possível enviá-lo).",
+    "set_up": "O compartilhamento está configurado.",
+    "set_up_again": "Configurar de novo",
+    "set_up_again_confirm": "Criar uma nova chave de compartilhamento? Os proprietários precisarão selar seus cofres compartilhados para ela de novo.",
+    "set_up_elsewhere": "Abra um dos seus próprios cofres não compartilhados para configurar o compartilhamento.",
+    "set_up_here": "Configurar o compartilhamento neste cofre",
+    "share_confirm": "Compartilhar “{label}”? A senha mestra e as chaves de acesso dele deixam de funcionar; ele abrirá com sua chave de compartilhamento.",
+    "share_hint": "Ao compartilhar, este cofre recebe uma chave aleatória que abre com chaves de compartilhamento. Depois adicione pessoas.",
+    "share_this": "Compartilhar este cofre",
+    "share_warning": "Depois de compartilhado, a senha mestra e as chaves de acesso do cofre não o abrem mais.",
+    "status_new_key": "Tem uma nova chave de compartilhamento: sele o cofre para ela de novo",
+    "status_no_key": "Não tem mais chave de compartilhamento",
+    "status_sealed": "Pode abrir o cofre",
+    "status_waiting": "Aguardando a chave do cofre",
+    "stop": "Parar de compartilhar",
+    "stop_confirm": "Excluir sua chave de compartilhamento? Ninguém poderá compartilhar com você até que você a configure de novo.",
+    "stop_has_shared": "Você ainda é proprietário ou membro de um cofre compartilhado, então o compartilhamento não pode parar.",
+    "stopped": "Compartilhamento encerrado. Sua chave de compartilhamento foi excluída.",
+    "unknown_person": "o proprietário",
+    "unsupported": "O compartilhamento precisa de um navegador com suporte a chaves X25519 e de um nome de usuário do Home Assistant.",
+    "vault_added": "Você recebeu o cofre compartilhado “{label}”.",
+    "vault_title": "Este cofre",
+    "your_fingerprint": "Sua impressão digital (leia-a para as pessoas que compartilham com você):"
+  },
+  "vaults": {
+    "open_another": "Abrir outro cofre",
+    "open_link": "Abrir o cofre “{label}”",
+    "open_list": "Cofres abertos",
+    "shared": "(compartilhado)",
+    "unsaved": "(ainda não salvo)"
   }
 }

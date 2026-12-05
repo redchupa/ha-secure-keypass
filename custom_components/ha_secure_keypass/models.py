@@ -15,6 +15,7 @@ from homeassistant.util.hass_dict import HassKey
 
 from .const import DOMAIN, WRITES_PER_MINUTE
 from .devices import DeviceRegistry
+from .sharing import SharingManager
 from .vault_manager import VaultManager
 
 type EventListener = Callable[[str, dict[str, Any]], None]
@@ -100,6 +101,7 @@ class HaSecureKeyPassData:
 
     manager: VaultManager
     devices: DeviceRegistry
+    sharing: SharingManager
     frontend_dir: Path
     hub: SubscriptionHub = field(default_factory=SubscriptionHub)
     rate_limiter: RateLimiter = field(default_factory=RateLimiter)

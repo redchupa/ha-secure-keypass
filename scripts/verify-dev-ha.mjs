@@ -28,6 +28,17 @@
  * backup services answer; the Lovelace card on a dashboard unlocks, shows a
  * masked password and uploads nothing. Options are put back as found.
  *
+ * M9 on the same server, with a second Home Assistant user made for the
+ * check (a synthetic member, deleted afterwards): each sets sharing up in a
+ * vault of their own; the dev user creates a shared vault and adds the
+ * member after comparing the member's words; the member is told, opens it
+ * without another password while their own vault is open, and with only
+ * their own master password once locked; a login the member adds reaches the
+ * owner live; the owner removes the member: the member's panel closes it, the
+ * server refuses the member (403) and the owner's panel seals a new vault key
+ * to the owner alone. The index keeps envelopes (public fields only) and no
+ * password; the shared vault file holds no plaintext.
+ *
  *   $env:HASKP_DEV_CREDS  = '\\wsl.localhost\<distro>\home\<user>\haskp-dev\dev-credentials.json'
  *   $env:HASKP_DEV_CONFIG = '\\wsl.localhost\<distro>\home\<user>\haskp-dev\config'
  *   npm run build; node scripts/verify-dev-ha.mjs
@@ -35,6 +46,7 @@
  * Synthetic dev instance only. Credentials are read from the onboarding file
  * and never printed; the master password below is a test value.
  */
+import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium } from '@playwright/test';
@@ -46,6 +58,8 @@ const insecurePort = new URL(base).port || '8123';
 const creds = JSON.parse(readFileSync(process.env.HASKP_DEV_CREDS ?? '', 'utf8'));
 const configDir = process.env.HASKP_DEV_CONFIG ?? '';
 const MASTER = 'violet tractor quietly sings 7 tunes';
+// The synthetic member's own master password (M9).
+const MEMBER_MASTER = 'cobalt walrus naps 9 long days';
 const title = `Dev check ${new Date().toISOString().slice(0, 19)}`;
 const login = {
   url: 'https://dev-check.example.com/login',
@@ -75,11 +89,11 @@ kdbxweb.CryptoEngine.setArgon2Impl(
   },
 );
 
-async function signIn(page, url) {
+async function signIn(page, url, user = creds) {
   await page.goto(`${url}/secure-keypass`);
   await page.waitForURL(/\/auth\/authorize/, { timeout: 60_000 });
-  await page.locator('input[name="username"]').fill(creds.username);
-  await page.locator('input[name="password"]').fill(creds.password);
+  await page.locator('input[name="username"]').fill(user.username);
+  await page.locator('input[name="password"]').fill(user.password);
   await page.locator('input[name="password"]').press('Enter');
   await page.waitForURL(`${url}/secure-keypass`, { timeout: 60_000 });
   // A fresh browser profile: Home Assistant reloads the page once when its
@@ -765,6 +779,309 @@ try {
     `/${dashboardPath}/0, revision ${revisionBeforeCard} unchanged`,
   );
   if (options.before.stats_sensors !== true) await setOptions({ stats_sensors: false });
+
+  // ---- M9: a shared vault between two Home Assistant users. This page is
+  // the dev user (the owner); the member is a synthetic user made here and
+  // deleted at the end, with a browser context of its own.
+  await page.goto(`${base}/secure-keypass`);
+  await unlockIfLocked();
+  const m9Stamp = new Date().toISOString().slice(0, 19);
+  const sharedLabel = `M9 check ${m9Stamp}`;
+  const ownerId = (await callWS({ type: 'auth/current_user' })).id;
+  const member = {
+    name: `M9 check member ${m9Stamp}`,
+    username: `haskp-m9-${randomBytes(4).toString('hex')}`,
+    password: randomBytes(24).toString('base64url'),
+  };
+  const STORED_ENVELOPE_FIELDS = 'created_at,ct,enc,epoch,key_id,sender_key_id,sender_public_key';
+  const PUBLIC_ENVELOPE_FIELDS = 'ct,enc,epoch,key_id,sender_key_id,sender_public_key';
+  const memberContext = await browser.newContext();
+  let memberPage;
+  let sharedId;
+  try {
+    member.id = (
+      await callWS({ type: 'config/auth/create', name: member.name, group_ids: ['system-users'] })
+    ).user.id;
+    await callWS({
+      type: 'config/auth_provider/homeassistant/create',
+      user_id: member.id,
+      username: member.username,
+      password: member.password,
+    });
+    memberPage = await memberContext.newPage();
+    memberPage.on('console', (message) => {
+      if (message.type() === 'error')
+        consoleErrors.push(`[member] ${message.text().slice(0, 160)}`);
+    });
+    await signIn(memberPage, base, member);
+    const memberFrame = memberPage.frameLocator('ha-secure-keypass-panel iframe');
+    await memberFrame
+      .getByRole('heading', { name: 'Create your vault' })
+      .waitFor({ timeout: 60_000 });
+    await memberFrame.locator('input[name="label"]').fill('M9 member vault');
+    await memberFrame.locator('#password').fill(MEMBER_MASTER);
+    await memberFrame.locator('#confirm').fill(MEMBER_MASTER);
+    await memberFrame.getByRole('checkbox').check();
+    await memberFrame.getByRole('button', { name: 'Create vault' }).click();
+    await memberFrame
+      .locator('#kit-dialog')
+      .getByRole('button', { name: 'Later' })
+      .click({ timeout: 60_000 });
+    await memberFrame.getByRole('button', { name: 'Add login' }).waitFor({ timeout: 60_000 });
+
+    const openSharing = async (f) => {
+      await f.locator('#menu-tools').click();
+      await f.locator('#open-vault-settings').click();
+      const settings = f.locator('#vault-settings');
+      await settings.getByRole('tab', { name: 'Sharing' }).click();
+      return settings;
+    };
+    const closeSharing = (settings) =>
+      settings.getByRole('button', { name: 'Close', exact: true }).click();
+    /** Five words once the key's fingerprint is shown (null after 20 s). */
+    const wordsIn = (locator) =>
+      poll(async () => {
+        const text = ((await locator.textContent().catch(() => '')) ?? '').trim();
+        return /^\S+( \S+){4}$/.test(text) ? text : null;
+      });
+    const entryRow = (f, entryTitle) => f.locator('tbody tr', { hasText: entryTitle });
+    const addEntry = async (f, entry) => {
+      await f.getByRole('button', { name: 'Add login' }).click();
+      const entryDialog = f.locator('#entry-dialog');
+      await entryDialog.locator('input[name="title"]').fill(entry.title);
+      await entryDialog.locator('input[name="username"]').fill(entry.userName);
+      await entryDialog.locator('input[name="password"]').fill(entry.password);
+      await entryDialog.getByRole('button', { name: 'Save' }).click();
+      await entryRow(f, entry.title).waitFor({ timeout: 30_000 });
+    };
+
+    // Each sets sharing up in a vault of their own (the owner's may be set up
+    // already by an earlier run).
+    let settings = await openSharing(memberFrame);
+    await settings.locator('#set-up-sharing').click();
+    const memberWords = await wordsIn(settings.locator('#own-fingerprint'));
+    await closeSharing(settings);
+    settings = await openSharing(frame);
+    const setUp = settings.locator('#set-up-sharing');
+    await setUp.or(settings.locator('#own-fingerprint')).first().waitFor({ timeout: 30_000 });
+    if (await setUp.isVisible()) await setUp.click();
+    const ownerWords = await wordsIn(settings.locator('#own-fingerprint'));
+    const keys = await poll(() => {
+      const identities = readIndex().identities ?? {};
+      return identities[ownerId] && identities[member.id] ? identities : null;
+    });
+    check(
+      'm9_sharing_keys_registered',
+      Boolean(memberWords && ownerWords && keys) &&
+        [ownerId, member.id].every(
+          (id) => /^[0-9a-f]{16}$/.test(keys[id].key_id) && keys[id].vault_id,
+        ),
+      keys ? `${Object.keys(keys).length} sharing keys on the server` : 'missing',
+    );
+
+    // The owner creates the shared vault (it opens as a second tab) and adds a login.
+    await settings.locator('#new-shared-label').fill(sharedLabel);
+    await settings.locator('#create-shared').click();
+    await settings.waitFor({ state: 'hidden', timeout: 60_000 });
+    const currentTab = frame.locator('.vault-tab[aria-current="page"]');
+    await currentTab.filter({ hasText: sharedLabel }).waitFor({ timeout: 60_000 });
+    sharedId = await currentTab.getAttribute('data-vault');
+    const sharedLogin = {
+      title: `M9 shared ${m9Stamp}`,
+      userName: 'shared@example.com',
+      password: `shared-${Date.now()}-공유`,
+    };
+    await addEntry(frame, sharedLogin);
+    await poll(() => (readIndex().vaults[sharedId]?.revision ?? 0) >= 2);
+
+    // The owner adds the member after comparing the words the member sees.
+    settings = await openSharing(frame);
+    await settings.locator('#add-person').selectOption(member.id);
+    const shownWords = await wordsIn(settings.locator('#sharing-vault > p.fingerprint'));
+    await settings.locator('#add-member').click();
+    await settings
+      .locator(`#people li[data-user="${member.id}"]`, { hasText: 'Can open the vault' })
+      .waitFor({ timeout: 30_000 });
+    await closeSharing(settings);
+    const sharedRecord = await poll(() => {
+      const record = readIndex().vaults[sharedId];
+      return record?.members?.includes(member.id) ? record : null;
+    });
+    check(
+      'm9_member_added_with_envelope',
+      shownWords === memberWords &&
+        sharedRecord?.owner_user_id === ownerId &&
+        Object.keys(sharedRecord.envelopes).sort().join() === [ownerId, member.id].sort().join() &&
+        Object.values(sharedRecord.envelopes).every(
+          (envelope) => Object.keys(envelope).sort().join() === STORED_ENVELOPE_FIELDS,
+        ),
+      sharedRecord
+        ? `epoch ${sharedRecord.credentials_epoch}, envelopes for ${Object.keys(sharedRecord.envelopes).length} people`
+        : 'member not stored',
+    );
+
+    // The member is told and opens it without another password.
+    await memberFrame
+      .getByText(`You were given the shared vault “${sharedLabel}”.`)
+      .waitFor({ timeout: 30_000 });
+    await memberFrame.locator('#open-another-vault').click();
+    await memberFrame.locator('#vault').selectOption(sharedId);
+    const ready = await memberFrame
+      .locator('#shared-notice', { hasText: 'opens with your sharing key' })
+      .waitFor({ timeout: 30_000 })
+      .then(
+        () => true,
+        () => false,
+      );
+    const passwordAsked = await memberFrame.locator('#password').count();
+    await memberFrame.locator('#unlock-submit').click();
+    await entryRow(memberFrame, sharedLogin.title).waitFor({ timeout: 60_000 });
+    const memberView = await memberPage.evaluate(async (id) => {
+      const { hass } = document.querySelector('home-assistant');
+      const { vaults } = await hass.callWS({ type: 'ha_secure_keypass/vaults/list' });
+      return vaults.find((vault) => vault.vault_id === id) ?? null;
+    }, sharedId);
+    check(
+      'm9_member_opens_without_another_password',
+      ready &&
+        passwordAsked === 0 &&
+        memberView?.share?.role === 'member' &&
+        !('envelopes' in memberView) &&
+        Object.keys(memberView.share.envelope ?? {})
+          .sort()
+          .join() === PUBLIC_ENVELOPE_FIELDS &&
+        memberView.share.envelope.key_id === keys[member.id].key_id,
+      `notice ${ready ? 'shown' : 'missing'}, password fields ${passwordAsked}`,
+    );
+
+    // The acceptance test: locked, the member opens it with their own
+    // master password only (the vault that keeps their sharing key).
+    await memberFrame.locator('#lock').click();
+    await memberFrame.locator('#vault').selectOption(sharedId);
+    await memberFrame
+      .locator('#shared-notice', { hasText: 'kept in “M9 member vault”' })
+      .waitFor({ timeout: 30_000 });
+    await memberFrame.locator('#password').fill(MEMBER_MASTER);
+    await memberFrame.locator('#unlock-submit').click();
+    await entryRow(memberFrame, sharedLogin.title).waitFor({ timeout: 60_000 });
+    check(
+      'm9_member_opens_with_own_password_only',
+      (await memberFrame.locator('.vault-tab').count()) === 2,
+      'the member vault and the shared vault are open',
+    );
+
+    // A login the member adds reaches the owner's open panel.
+    const memberLogin = {
+      title: `M9 member ${m9Stamp}`,
+      userName: 'member@example.com',
+      password: `member-${Date.now()}-구성원`,
+    };
+    await addEntry(memberFrame, memberLogin);
+    const seenByOwner = await entryRow(frame, memberLogin.title)
+      .waitFor({ timeout: 30_000 })
+      .then(
+        () => true,
+        () => false,
+      );
+    check('m9_member_change_reaches_owner', seenByOwner);
+
+    // The owner removes the member.
+    const before = readIndex().vaults[sharedId];
+    settings = await openSharing(frame);
+    page.once('dialog', (confirmation) => void confirmation.accept());
+    await settings
+      .locator(`#people li[data-user="${member.id}"]`)
+      .getByRole('button', { name: `Remove ${member.name}` })
+      .click();
+    await settings
+      .locator(`#people li[data-user="${member.id}"]`)
+      .waitFor({ state: 'detached', timeout: 30_000 });
+    await closeSharing(settings);
+    const rotated = await poll(() => {
+      const record = readIndex().vaults[sharedId];
+      return record.members.length === 0 &&
+        !record.rotation_needed &&
+        record.credentials_epoch === before.credentials_epoch + 1 &&
+        Object.keys(record.envelopes).join() === ownerId
+        ? record
+        : null;
+    });
+    const told = await memberFrame
+      .getByText('You no longer have access to this shared vault.')
+      .waitFor({ timeout: 30_000 })
+      .then(
+        () => true,
+        () => false,
+      );
+    const memberTabs = await memberFrame.locator(`.vault-tab[data-vault="${sharedId}"]`).count();
+    const blobStatus = (p) =>
+      p.evaluate(async (id) => {
+        const { hass } = document.querySelector('home-assistant');
+        const response = await hass.fetchWithAuth(`/api/ha_secure_keypass/vaults/${id}/blob`);
+        return response.status;
+      }, sharedId);
+    const memberStatus = await blobStatus(memberPage);
+    const ownerStatus = await blobStatus(page);
+    check(
+      'm9_removed_member_loses_access',
+      told && memberTabs === 0 && memberStatus === 403 && ownerStatus === 200,
+      `told: ${told}, member ${memberStatus}, owner ${ownerStatus}`,
+    );
+    check(
+      'm9_owner_seals_new_key_to_owner_alone',
+      rotated !== null && rotated.envelopes[ownerId].ct !== before.envelopes[ownerId].ct,
+      rotated
+        ? `epoch ${before.credentials_epoch} → ${rotated.credentials_epoch}, revision ${rotated.revision}`
+        : 'not rotated',
+    );
+    const stillThere = await entryRow(frame, memberLogin.title).isVisible();
+    const indexText = readFileSync(join(configDir, '.storage', 'ha_secure_keypass'), 'utf8');
+    const sharedFile = readFileSync(
+      join(configDir, 'ha_secure_keypass', 'vaults', sharedId, 'current.kdbx'),
+    );
+    const secrets = [
+      MASTER,
+      MEMBER_MASTER,
+      member.password,
+      sharedLogin.password,
+      sharedLogin.title,
+      memberLogin.password,
+    ];
+    check(
+      'm9_no_plaintext_on_server',
+      stillThere &&
+        secrets.every(
+          (secret) => !indexText.includes(secret) && !sharedFile.includes(Buffer.from(secret)),
+        ),
+      `owner keeps the member's login: ${stillThere}`,
+    );
+  } finally {
+    // The member's vault and sharing key, the shared vault, then the member.
+    await memberPage
+      ?.evaluate(async () => {
+        const { hass } = document.querySelector('home-assistant');
+        const { vaults } = await hass.callWS({ type: 'ha_secure_keypass/vaults/list' });
+        for (const vault of vaults) {
+          if (vault.owner_user_id === hass.user.id) {
+            await hass.callWS({
+              type: 'ha_secure_keypass/vaults/delete',
+              vault_id: vault.vault_id,
+            });
+          }
+        }
+        await hass.callWS({ type: 'ha_secure_keypass/sharing/identity/delete' });
+      })
+      .catch(() => undefined);
+    await memberContext.close();
+    if (sharedId) {
+      await callWS({ type: 'ha_secure_keypass/vaults/delete', vault_id: sharedId }).catch(
+        () => undefined,
+      );
+    }
+    if (member.id) {
+      await callWS({ type: 'config/auth/delete', user_id: member.id }).catch(() => undefined);
+    }
+  }
 
   check(
     'm3_no_csp_violations',

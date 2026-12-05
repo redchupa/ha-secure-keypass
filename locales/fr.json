@@ -23,7 +23,8 @@
     "seconds": {
       "one": "{count} seconde",
       "other": "{count} secondes"
-    }
+    },
+    "back": "Retour"
   },
   "shell": {
     "https_title": "HTTPS est requis",
@@ -79,7 +80,16 @@
     "discard_pending": "Abandonner les modifications conservées",
     "discard_pending_confirm": "Abandonner les modifications conservées pour ce coffre ? Elles ne pourront pas être récupérées.",
     "key_file": "Fichier clé…",
-    "key_file_clear": "Retirer le fichier clé"
+    "key_file_clear": "Retirer le fichier clé",
+    "already_open": "Ce coffre est ouvert.",
+    "open_shared": "Ouvrir",
+    "option_open": "{label} (ouvert)",
+    "option_shared": "{label} (partagé)",
+    "option_shared_open": "{label} (partagé, ouvert)",
+    "shared_needs_key": "Ce coffre est partagé avec vous et s'ouvre avec votre clé de partage : configurez d'abord le partage dans l'un de vos propres coffres (Paramètres du coffre › Partage).",
+    "shared_ready": "Ce coffre partagé s'ouvre avec votre clé de partage.",
+    "shared_through": "Ce coffre partagé s'ouvre avec votre clé de partage, gardée dans « {label} ». Saisissez le mot de passe principal de « {label} ».",
+    "title_another": "Ouvrir un autre coffre"
   },
   "vault": {
     "search_placeholder": "Rechercher (titre, nom d'utilisateur, adresse, étiquettes, notes…)",
@@ -274,7 +284,8 @@
     "credentials_changed": "Le coffre a été rechiffré sur un autre appareil. Déverrouillez-le à nouveau avec le mot de passe principal actuel.",
     "older_server": "Home Assistant a une version de ce coffre (révision {server}) plus ancienne que celle que ce navigateur a ouverte auparavant (révision {seen}). Cela arrive quand Home Assistant est restauré depuis une sauvegarde, ou quand quelqu'un remplace le fichier. Vérifiez que rien ne manque ; les révisions plus anciennes se trouvent dans Paramètres du coffre › Sauvegardes.",
     "accept_older": "Continuer avec cette version",
-    "paused": "Synchronisation en pause — choisissez une version ci-dessus"
+    "paused": "Synchronisation en pause — choisissez une version ci-dessus",
+    "unsaved_lost": "Ses modifications qui n'avaient pas encore été envoyées n'ont pas pu être gardées."
   },
   "clipboard": {
     "copied": "Copié. Le presse-papiers sera effacé dans {seconds} s.",
@@ -378,7 +389,9 @@
       "choose_fields": "Choisir les champs de connexion de cette page",
       "redetect": "Détecter à nouveau les champs de connexion",
       "group_label": "Groupe",
-      "default_group": "HA Secure KeyPass (par défaut)"
+      "default_group": "HA Secure KeyPass (par défaut)",
+      "open_vaults": "Coffres ouverts : {list}",
+      "vault_name": "Coffre {name}"
     },
     "options": {
       "title": "Paramètres de HA Secure KeyPass",
@@ -518,7 +531,9 @@
       "diagnostics": "Diagnostic",
       "diagnostics_hint": "Copiez ceci lorsque vous signalez un problème. Il ne contient que des versions et des états : aucune adresse, aucun nom, aucun jeton ni contenu de coffre.",
       "diagnostics_copy": "Copier",
-      "diagnostics_copied": "Copié."
+      "diagnostics_copied": "Copié.",
+      "search_all_vaults": "Proposer les identifiants de tous les coffres ouverts",
+      "search_all_vaults_hint": "Les coffres liés à celui que vous déverrouillez (AutoOpen) et les coffres partagés avec vous s'ouvrent avec lui. Les nouveaux identifiants sont enregistrés dans le coffre déverrouillé."
     },
     "guide": {
       "title": "Bien démarrer",
@@ -598,7 +613,8 @@
       "not_allowed": "La demande de clé d'accès a été annulée ou a expiré.",
       "cancelled": "La demande de clé d'accès a été annulée.",
       "unsupported": "Ce navigateur ne peut pas utiliser de clés d'accès ici.",
-      "failed": "La demande de clé d'accès a échoué."
+      "failed": "La demande de clé d'accès a échoué.",
+      "shared_vault": "Un coffre partagé s'ouvre avec votre clé de partage : déverrouillez le coffre qui la conserve."
     },
     "commands": {
       "fill-username-password": "Remplir le nom d'utilisateur et le mot de passe",
@@ -723,7 +739,10 @@
     "browser_skipAutoSubmit": "Ne jamais envoyer les formulaires après le remplissage",
     "browser_onlyHttpAuth": "Uniquement pour l'authentification HTTP",
     "browser_notHttpAuth": "Pas pour l'authentification HTTP",
-    "browser_omitWww": "Traiter www.example.com comme example.com"
+    "browser_omitWww": "Traiter www.example.com comme example.com",
+    "restrict_key": "Ce navigateur seulement",
+    "restrict_hint": "Si défini, seul le navigateur connecté choisi voit les identifiants de ce groupe et de ses sous-groupes.",
+    "restrict_unknown": "Un navigateur qui n'est plus connecté"
   },
   "tags": {
     "title": "Étiquettes",
@@ -882,6 +901,8 @@
     "name": "Nom du coffre (dans le fichier)",
     "description": "Description",
     "default_username": "Nom d'utilisateur par défaut des nouvelles entrées",
+    "link_title": "Lien vers ce coffre",
+    "link_hint": "Un autre coffre ouvre aussi celui-ci quand une entrée de son groupe AutoOpen a ce lien comme URL et le mot de passe principal de ce coffre comme mot de passe.",
     "recycle_bin": "Utiliser la corbeille",
     "history_items": "Versions conservées par entrée",
     "history_size": "Taille de l'historique par entrée",
@@ -911,7 +932,8 @@
     "tab_quick": "Déverrouillage rapide",
     "tab_maintenance": "Maintenance",
     "publish_stats": "Publier des statistiques dans Home Assistant",
-    "publish_stats_hint": "Crée des capteurs avec le nombre d'entrées de ce coffre et de mots de passe faibles, réutilisés et expirés, ainsi que la prochaine date d'expiration, pour les automatisations. Tous les utilisateurs de Home Assistant peuvent voir les capteurs et le nom du coffre. Les titres, adresses et mots de passe ne quittent jamais ce cadre. Un administrateur doit aussi activer les capteurs de statistiques dans les options de l'intégration. Les chiffres sont mis à jour quand ce coffre est ouvert dans le panneau."
+    "publish_stats_hint": "Crée des capteurs avec le nombre d'entrées de ce coffre et de mots de passe faibles, réutilisés et expirés, ainsi que la prochaine date d'expiration, pour les automatisations. Tous les utilisateurs de Home Assistant peuvent voir les capteurs et le nom du coffre. Les titres, adresses et mots de passe ne quittent jamais ce cadre. Un administrateur doit aussi activer les capteurs de statistiques dans les options de l'intégration. Les chiffres sont mis à jour quand ce coffre est ouvert dans le panneau.",
+    "tab_sharing": "Partage"
   },
   "master_key": {
     "hint": "Une nouvelle clé principale rechiffre le coffre. Les autres appareils la demanderont à la prochaine ouverture du coffre.",
@@ -1264,5 +1286,127 @@
     "purge": "Supprimer les icônes inutilisées",
     "deleted": "{count} icônes supprimées",
     "none_unused": "Aucune icône inutilisée."
+  },
+  "autoopen": {
+    "failed": {
+      "one": "{count} coffre lié n'a pas pu être ouvert.",
+      "other": "{count} coffres liés n'ont pas pu être ouverts."
+    },
+    "key_file": {
+      "one": "{count} coffre lié demande un fichier clé : ouvrez-le depuis la liste des coffres.",
+      "other": "{count} coffres liés demandent un fichier clé : ouvrez-les depuis la liste des coffres."
+    },
+    "not_found": "Le coffre lié n'est pas sur ce Home Assistant, ou n'est pas partagé avec vous."
+  },
+  "keeshare": {
+    "title": "Partager sous forme de fichier (KeeShare)",
+    "hint": "Un fichier .kdbx séparé avec son propre mot de passe : KeePassXC l'importe dans un groupe (KeeShare) ou l'ouvre.",
+    "export_title": "Exporter ce groupe",
+    "password": "Mot de passe du conteneur",
+    "export": "Exporter le groupe",
+    "exported": "Le groupe a été enregistré dans un fichier.",
+    "import_title": "Importer dans ce groupe",
+    "import_hint": "Les entrées et les groupes sont reconnus par leurs identifiants : les copies plus récentes remplacent les anciennes et les suppressions sont appliquées.",
+    "choose_file": "Choisir un fichier…",
+    "import": "Importer",
+    "imported": "Importé : {added} ajoutés, {updated} mis à jour, {deleted} supprimés.",
+    "not_container": "Ce fichier n'est ni un conteneur KeeShare ni un coffre KDBX."
+  },
+  "sharing": {
+    "accept_key": "Accepter la nouvelle clé",
+    "access_ended": "Vous n'avez plus accès à ce coffre partagé.",
+    "add": "Ajouter",
+    "add_label": "Ajouter une personne",
+    "already_shared": "Ce coffre est déjà partagé.",
+    "choose_person": "Choisir une personne…",
+    "compare": "Comparez ces mots avec {name}. Cette personne les voit dans Paramètres du coffre › Partage.",
+    "converted": "Le coffre est maintenant partagé. Il s'ouvre avec votre clé de partage.",
+    "create": "Créer",
+    "created": "Coffre partagé « {label} » créé.",
+    "directory_failed": "La liste des personnes n'a pas pu être chargée.",
+    "error_envelope": "La clé du coffre scellée pour vous n'a pas pu être ouverte.",
+    "error_identity_exists": "Vous avez déjà une clé de partage.",
+    "error_identity_mismatch": "La clé de partage de cette personne a changé entre-temps. Comparez les nouveaux mots et réessayez.",
+    "error_identity_vault": "Le coffre qui garde votre clé de partage ne peut pas être partagé.",
+    "error_members_changed": "Les personnes de ce coffre ont changé entre-temps. Réessayez.",
+    "error_no_envelope": "Le propriétaire n'a pas encore scellé la clé de ce coffre pour vous.",
+    "error_no_identity": "Cette personne n'a pas encore de clé de partage.",
+    "error_not_pinned": "Cette personne n'est pas encore vérifiée dans le coffre. Ajoutez-la de nouveau.",
+    "error_not_shared": "Ce coffre n'est pas partagé.",
+    "error_shared_vault": "Choisissez l'un de vos propres coffres qui n'est pas partagé.",
+    "error_wrong_recipient": "Cette clé de coffre a été scellée pour quelqu'un d'autre.",
+    "fingerprint_after": "Clé actuelle",
+    "fingerprint_before": "Clé acceptée auparavant",
+    "full": {
+      "one": "Un coffre partagé accueille jusqu'à {count} personne en plus de son propriétaire.",
+      "other": "Un coffre partagé accueille jusqu'à {count} personnes en plus de son propriétaire."
+    },
+    "holder_not_shared": "Ce coffre garde votre clé de partage : il ne peut donc pas être partagé.",
+    "kept_in": "Gardée dans le coffre « {label} ».",
+    "key_broken": "Le coffre qui devrait garder votre clé de partage ne la contient pas, ou en contient une autre. Configurez de nouveau le partage.",
+    "key_hint": "Votre clé de partage permet à d'autres utilisateurs de Home Assistant de partager des coffres avec vous, et ouvre les coffres partagés sans autre mot de passe.",
+    "key_title": "Votre clé de partage",
+    "leave": "Quitter ce coffre",
+    "leave_confirm": "Quitter « {label} » ? Vous ne le retrouverez que si le propriétaire vous ajoute de nouveau.",
+    "left": "Vous avez quitté le coffre partagé.",
+    "member_added": "{name} peut maintenant ouvrir ce coffre.",
+    "member_hint": "Le propriétaire ajoute et retire les personnes. Tout le monde ici peut lire et modifier chaque entrée.",
+    "member_removed": "Retiré. Le coffre a reçu une nouvelle clé.",
+    "needs_key": "Les coffres partagés demandent votre clé de partage : ouvrez le coffre qui la garde, ou configurez d'abord le partage.",
+    "new_hint": "Un nouveau coffre qui s'ouvre avec des clés de partage. Ajoutez-y des personnes ensuite.",
+    "new_title": "Nouveau coffre partagé",
+    "no_key": "Pas de clé de partage",
+    "no_master_key": "Un coffre partagé s'ouvre avec des clés de partage et n'a pas de mot de passe principal à lui.",
+    "no_quick_unlock": "Un coffre partagé n'a pas de clés d'accès à lui : une clé d'accès du coffre qui garde votre clé de partage l'ouvre.",
+    "nobody": "Personne d'autre n'a encore de clé de partage. Chacun en configure d'abord une dans son propre coffre.",
+    "not_now": "Plus tard",
+    "open_holder": "Ouvrez « {label} » pour utiliser les coffres partagés.",
+    "owner_changed_body": "Le coffre « {vault} » arrive maintenant avec une autre clé de partage de {owner}. C'est normal seulement si {owner} a configuré de nouveau le partage.",
+    "owner_changed_card": "La clé du propriétaire de « {vault} » a changé. Ouvrez le panneau pour la vérifier.",
+    "owner_changed_hint": "Demandez à {owner} de vous lire ses mots (Paramètres du coffre › Partage). N'acceptez que s'ils correspondent à la clé actuelle.",
+    "owner_changed_title": "La clé du propriétaire a changé",
+    "owner_hint": "Tout le monde ici peut lire et modifier chaque entrée. Retirer quelqu'un donne au coffre une nouvelle clé que cette personne n'a jamais eue.",
+    "people_title": "Personnes",
+    "person_missing": "Cette personne n'est plus dans la liste.",
+    "remove": "Retirer {name}",
+    "remove_confirm": "Retirer {name} de ce coffre ? Le coffre reçoit alors une nouvelle clé.",
+    "reseal": "Sceller pour la nouvelle clé",
+    "resealed": "La clé du coffre est scellée pour sa nouvelle clé de partage.",
+    "role_owner": "Propriétaire",
+    "rotate": "Donner une nouvelle clé au coffre",
+    "rotate_failed": "Le coffre partagé n'a pas encore pu recevoir de nouvelle clé. Ce sera retenté à sa prochaine ouverture.",
+    "rotate_hint": "Tous ceux qui restent reçoivent la nouvelle clé ; les copies de l'ancienne ne fonctionnent plus.",
+    "rotate_title": "Nouvelle clé du coffre",
+    "rotated": "Le coffre a une nouvelle clé.",
+    "save_first": "Enregistrez d'abord le coffre (il n'a pas pu être envoyé).",
+    "set_up": "Le partage est configuré.",
+    "set_up_again": "Configurer de nouveau",
+    "set_up_again_confirm": "Créer une nouvelle clé de partage ? Les propriétaires devront y sceller de nouveau leurs coffres partagés.",
+    "set_up_elsewhere": "Ouvrez l'un de vos propres coffres non partagés pour configurer le partage.",
+    "set_up_here": "Configurer le partage dans ce coffre",
+    "share_confirm": "Partager « {label} » ? Son mot de passe principal et ses clés d'accès ne fonctionneront plus ; il s'ouvrira avec votre clé de partage.",
+    "share_hint": "Le partage donne à ce coffre une clé aléatoire qui s'ouvre avec des clés de partage. Ajoutez ensuite des personnes.",
+    "share_this": "Partager ce coffre",
+    "share_warning": "Après le partage, le mot de passe principal et les clés d'accès du coffre ne l'ouvrent plus.",
+    "status_new_key": "A une nouvelle clé de partage : scellez de nouveau le coffre pour elle",
+    "status_no_key": "N'a plus de clé de partage",
+    "status_sealed": "Peut ouvrir le coffre",
+    "status_waiting": "En attente de la clé du coffre",
+    "stop": "Arrêter le partage",
+    "stop_confirm": "Supprimer votre clé de partage ? Personne ne pourra partager avec vous tant que vous ne l'aurez pas reconfigurée.",
+    "stop_has_shared": "Vous possédez encore un coffre partagé ou en faites partie : le partage ne peut pas être arrêté.",
+    "stopped": "Partage arrêté. Votre clé de partage est supprimée.",
+    "unknown_person": "le propriétaire",
+    "unsupported": "Le partage demande un navigateur qui gère les clés X25519 et un nom d'utilisateur Home Assistant.",
+    "vault_added": "Vous avez reçu le coffre partagé « {label} ».",
+    "vault_title": "Ce coffre",
+    "your_fingerprint": "Votre empreinte (lisez-la aux personnes qui partagent avec vous) :"
+  },
+  "vaults": {
+    "open_another": "Ouvrir un autre coffre",
+    "open_link": "Ouvrir le coffre « {label} »",
+    "open_list": "Coffres ouverts",
+    "shared": "(partagé)",
+    "unsaved": "(pas encore enregistré)"
   }
 }

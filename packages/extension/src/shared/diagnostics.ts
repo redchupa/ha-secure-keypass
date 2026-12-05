@@ -79,6 +79,8 @@ export function diagnosticsReport(input: DiagnosticsInput): string {
           ].join(', ')
         : 'not running',
     ],
+    // How many, never which (M9: linked and shared vaults open with the unlocked one).
+    ['open vaults', String(engine?.openVaultIds.length ?? 0)],
     ['page integration', input.integration ? yes(input.integration.pages) : 'unknown'],
     [
       'HTTP authentication',

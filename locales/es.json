@@ -23,7 +23,8 @@
     "seconds": {
       "one": "{count} segundo",
       "other": "{count} segundos"
-    }
+    },
+    "back": "Atrás"
   },
   "shell": {
     "https_title": "Se necesita HTTPS",
@@ -79,7 +80,16 @@
     "discard_pending": "Descartar cambios conservados",
     "discard_pending_confirm": "¿Descartar los cambios conservados de esta bóveda? No se podrán recuperar.",
     "key_file": "Archivo de clave…",
-    "key_file_clear": "Quitar archivo de clave"
+    "key_file_clear": "Quitar archivo de clave",
+    "already_open": "Esta bóveda está abierta.",
+    "open_shared": "Abrir",
+    "option_open": "{label} (abierta)",
+    "option_shared": "{label} (compartida)",
+    "option_shared_open": "{label} (compartida, abierta)",
+    "shared_needs_key": "Esta bóveda está compartida contigo y se abre con tu clave para compartir: configura primero el uso compartido en una de tus propias bóvedas (Configuración de la bóveda › Compartir).",
+    "shared_ready": "Esta bóveda compartida se abre con tu clave para compartir.",
+    "shared_through": "Esta bóveda compartida se abre con tu clave para compartir, guardada en «{label}». Escribe la contraseña maestra de «{label}».",
+    "title_another": "Abrir otra bóveda"
   },
   "vault": {
     "search_placeholder": "Buscar (título, usuario, dirección, etiquetas, notas…)",
@@ -274,7 +284,8 @@
     "credentials_changed": "La bóveda se volvió a cifrar en otro dispositivo. Desbloquéala de nuevo con la contraseña maestra actual.",
     "older_server": "Home Assistant tiene una versión de esta bóveda (revisión {server}) más antigua que la que este navegador abrió antes (revisión {seen}). Ocurre cuando Home Assistant se restaura desde una copia de seguridad o cuando alguien reemplaza el archivo. Comprueba que no falte nada; las revisiones anteriores están en Configuración de la bóveda › Copias de seguridad.",
     "accept_older": "Continuar con esta versión",
-    "paused": "Sincronización en pausa: elige una versión arriba"
+    "paused": "Sincronización en pausa: elige una versión arriba",
+    "unsaved_lost": "No se pudieron conservar sus cambios que aún no se habían subido."
   },
   "clipboard": {
     "copied": "Copiado. El portapapeles se borrará en {seconds} s.",
@@ -378,7 +389,9 @@
       "choose_fields": "Elegir los campos de inicio de sesión de esta página",
       "redetect": "Volver a detectar los campos de inicio de sesión",
       "group_label": "Grupo",
-      "default_group": "HA Secure KeyPass (predeterminado)"
+      "default_group": "HA Secure KeyPass (predeterminado)",
+      "open_vaults": "Bóvedas abiertas: {list}",
+      "vault_name": "Bóveda {name}"
     },
     "options": {
       "title": "Configuración de HA Secure KeyPass",
@@ -518,7 +531,9 @@
       "diagnostics": "Diagnóstico",
       "diagnostics_hint": "Copia esto cuando informes de un problema. Solo contiene versiones y estados: ni direcciones, ni nombres, ni tokens, ni contenido de la bóveda.",
       "diagnostics_copy": "Copiar",
-      "diagnostics_copied": "Copiado."
+      "diagnostics_copied": "Copiado.",
+      "search_all_vaults": "Ofrecer credenciales de todas las bóvedas abiertas",
+      "search_all_vaults_hint": "Las bóvedas vinculadas a la que desbloqueas (AutoOpen) y las bóvedas compartidas contigo se abren con ella. Las credenciales nuevas se guardan en la bóveda que desbloqueaste."
     },
     "guide": {
       "title": "Primeros pasos",
@@ -598,7 +613,8 @@
       "not_allowed": "La solicitud de llave de acceso se canceló o caducó.",
       "cancelled": "La solicitud de llave de acceso se canceló.",
       "unsupported": "Este navegador no puede usar llaves de acceso aquí.",
-      "failed": "La solicitud de llave de acceso falló."
+      "failed": "La solicitud de llave de acceso falló.",
+      "shared_vault": "Una bóveda compartida se abre con tu clave para compartir: desbloquea la bóveda que la guarda."
     },
     "commands": {
       "fill-username-password": "Rellenar usuario y contraseña",
@@ -723,7 +739,10 @@
     "browser_skipAutoSubmit": "No enviar nunca formularios después de rellenar",
     "browser_onlyHttpAuth": "Solo para autenticación HTTP",
     "browser_notHttpAuth": "No para autenticación HTTP",
-    "browser_omitWww": "Tratar www.example.com como example.com"
+    "browser_omitWww": "Tratar www.example.com como example.com",
+    "restrict_key": "Solo este navegador",
+    "restrict_hint": "Si se elige, solo el navegador conectado elegido ve los inicios de sesión de este grupo y de sus subgrupos.",
+    "restrict_unknown": "Un navegador que ya no está conectado"
   },
   "tags": {
     "title": "Etiquetas",
@@ -882,6 +901,8 @@
     "name": "Nombre de la bóveda (dentro del archivo)",
     "description": "Descripción",
     "default_username": "Usuario predeterminado para entradas nuevas",
+    "link_title": "Enlace a esta bóveda",
+    "link_hint": "Otra bóveda abre también esta cuando una entrada de su grupo AutoOpen tiene este enlace como URL y la contraseña maestra de esta bóveda como contraseña.",
     "recycle_bin": "Usar la papelera",
     "history_items": "Versiones guardadas por entrada",
     "history_size": "Tamaño del historial por entrada",
@@ -911,7 +932,8 @@
     "tab_quick": "Desbloqueo rápido",
     "tab_maintenance": "Mantenimiento",
     "publish_stats": "Publicar estadísticas en Home Assistant",
-    "publish_stats_hint": "Crea sensores con el número de entradas de esta bóveda y de contraseñas débiles, reutilizadas y caducadas, y la próxima fecha de caducidad, para automatizaciones. Cualquier usuario de Home Assistant puede ver los sensores y el nombre de la bóveda. Los títulos, las direcciones y las contraseñas nunca salen de este marco. Un administrador también tiene que activar los sensores de estadísticas en las opciones de la integración. Los números se actualizan cuando esta bóveda está abierta en el panel."
+    "publish_stats_hint": "Crea sensores con el número de entradas de esta bóveda y de contraseñas débiles, reutilizadas y caducadas, y la próxima fecha de caducidad, para automatizaciones. Cualquier usuario de Home Assistant puede ver los sensores y el nombre de la bóveda. Los títulos, las direcciones y las contraseñas nunca salen de este marco. Un administrador también tiene que activar los sensores de estadísticas en las opciones de la integración. Los números se actualizan cuando esta bóveda está abierta en el panel.",
+    "tab_sharing": "Compartir"
   },
   "master_key": {
     "hint": "Una nueva clave maestra vuelve a cifrar la bóveda. Otros dispositivos la pedirán la próxima vez que abran la bóveda.",
@@ -1264,5 +1286,127 @@
     "purge": "Eliminar iconos sin usar",
     "deleted": "{count} iconos eliminados",
     "none_unused": "No hay iconos sin usar."
+  },
+  "autoopen": {
+    "failed": {
+      "one": "No se pudo abrir {count} bóveda vinculada.",
+      "other": "No se pudieron abrir {count} bóvedas vinculadas."
+    },
+    "key_file": {
+      "one": "{count} bóveda vinculada necesita un archivo de clave: ábrela desde la lista de bóvedas.",
+      "other": "{count} bóvedas vinculadas necesitan un archivo de clave: ábrelas desde la lista de bóvedas."
+    },
+    "not_found": "La bóveda vinculada no está en este Home Assistant o no está compartida contigo."
+  },
+  "keeshare": {
+    "title": "Compartir como archivo (KeeShare)",
+    "hint": "Un archivo .kdbx aparte con su propia contraseña: KeePassXC lo importa en un grupo (KeeShare) o lo abre.",
+    "export_title": "Exportar este grupo",
+    "password": "Contraseña del contenedor",
+    "export": "Exportar grupo",
+    "exported": "El grupo se guardó como archivo.",
+    "import_title": "Importar en este grupo",
+    "import_hint": "Las entradas y los grupos se emparejan por sus ID: las copias más recientes sustituyen a las antiguas y se aplican las eliminaciones.",
+    "choose_file": "Elegir archivo…",
+    "import": "Importar",
+    "imported": "Importado: {added} añadidos, {updated} actualizados, {deleted} eliminados.",
+    "not_container": "Este archivo no es un contenedor KeeShare ni una bóveda KDBX."
+  },
+  "sharing": {
+    "accept_key": "Aceptar la nueva clave",
+    "access_ended": "Ya no tienes acceso a esta bóveda compartida.",
+    "add": "Añadir",
+    "add_label": "Añadir una persona",
+    "already_shared": "Esta bóveda ya está compartida.",
+    "choose_person": "Elige una persona…",
+    "compare": "Compara estas palabras con {name}. Esa persona las ve en Configuración de la bóveda › Compartir.",
+    "converted": "La bóveda ahora está compartida. Se abre con tu clave para compartir.",
+    "create": "Crear",
+    "created": "Bóveda compartida «{label}» creada.",
+    "directory_failed": "No se pudo cargar la lista de personas.",
+    "error_envelope": "No se pudo abrir la clave de la bóveda sellada para ti.",
+    "error_identity_exists": "Ya tienes una clave para compartir.",
+    "error_identity_mismatch": "La clave para compartir de esa persona cambió mientras tanto. Compara las nuevas palabras e inténtalo de nuevo.",
+    "error_identity_vault": "La bóveda que guarda tu clave para compartir no se puede compartir.",
+    "error_members_changed": "Las personas de esta bóveda cambiaron mientras tanto. Inténtalo de nuevo.",
+    "error_no_envelope": "El propietario aún no ha sellado para ti la clave de esta bóveda.",
+    "error_no_identity": "Esa persona aún no tiene clave para compartir.",
+    "error_not_pinned": "Esta persona aún no está verificada en la bóveda. Añádela de nuevo.",
+    "error_not_shared": "Esta bóveda no está compartida.",
+    "error_shared_vault": "Elige una de tus propias bóvedas que no esté compartida.",
+    "error_wrong_recipient": "Esta clave de bóveda se selló para otra persona.",
+    "fingerprint_after": "Clave actual",
+    "fingerprint_before": "Clave aceptada antes",
+    "full": {
+      "one": "Una bóveda compartida admite hasta {count} persona además de su propietario.",
+      "other": "Una bóveda compartida admite hasta {count} personas además de su propietario."
+    },
+    "holder_not_shared": "Esta bóveda guarda tu clave para compartir, así que no se puede compartir.",
+    "kept_in": "Guardada en la bóveda «{label}».",
+    "key_broken": "La bóveda que debería guardar tu clave para compartir no la contiene, o contiene otra. Vuelve a configurar el uso compartido.",
+    "key_hint": "Tu clave para compartir permite que otros usuarios de Home Assistant compartan bóvedas contigo, y abre las bóvedas compartidas sin otra contraseña.",
+    "key_title": "Tu clave para compartir",
+    "leave": "Salir de esta bóveda",
+    "leave_confirm": "¿Salir de «{label}»? Solo la recuperarás si el propietario vuelve a añadirte.",
+    "left": "Saliste de la bóveda compartida.",
+    "member_added": "{name} ya puede abrir esta bóveda.",
+    "member_hint": "El propietario añade y quita a las personas. Todos aquí pueden leer y cambiar cada entrada.",
+    "member_removed": "Quitado. La bóveda recibió una clave nueva.",
+    "needs_key": "Las bóvedas compartidas necesitan tu clave para compartir: abre la bóveda que la guarda o configura primero el uso compartido.",
+    "new_hint": "Una bóveda nueva que se abre con claves para compartir. Añade personas después.",
+    "new_title": "Nueva bóveda compartida",
+    "no_key": "Sin clave para compartir",
+    "no_master_key": "Una bóveda compartida se abre con claves para compartir y no tiene contraseña maestra propia.",
+    "no_quick_unlock": "Una bóveda compartida no tiene llaves de acceso propias: la abre una llave de acceso de la bóveda que guarda tu clave para compartir.",
+    "nobody": "Nadie más tiene aún una clave para compartir. Cada persona configura primero la suya en su propia bóveda.",
+    "not_now": "Ahora no",
+    "open_holder": "Abre «{label}» para usar las bóvedas compartidas.",
+    "owner_changed_body": "La bóveda «{vault}» llega ahora con otra clave para compartir de {owner}. Solo es normal si {owner} volvió a configurar el uso compartido.",
+    "owner_changed_card": "La clave del propietario de «{vault}» cambió. Abre el panel para comprobarla.",
+    "owner_changed_hint": "Pide a {owner} que te lea sus palabras (Configuración de la bóveda › Compartir). Acepta solo si coinciden con la clave actual.",
+    "owner_changed_title": "La clave del propietario cambió",
+    "owner_hint": "Todos aquí pueden leer y cambiar cada entrada. Quitar a alguien da a la bóveda una clave nueva que esa persona nunca tuvo.",
+    "people_title": "Personas",
+    "person_missing": "Esa persona ya no está en la lista.",
+    "remove": "Quitar a {name}",
+    "remove_confirm": "¿Quitar a {name} de esta bóveda? La bóveda recibirá entonces una clave nueva.",
+    "reseal": "Sellar para la nueva clave",
+    "resealed": "La clave de la bóveda está sellada para su nueva clave para compartir.",
+    "role_owner": "Propietario",
+    "rotate": "Dar una clave nueva a la bóveda",
+    "rotate_failed": "La bóveda compartida aún no pudo recibir una clave nueva. Se volverá a intentar la próxima vez que la abras.",
+    "rotate_hint": "Todos los que siguen reciben la clave nueva; las copias de la antigua dejan de funcionar.",
+    "rotate_title": "Nueva clave de la bóveda",
+    "rotated": "La bóveda tiene una clave nueva.",
+    "save_first": "Guarda primero la bóveda (no se pudo subir).",
+    "set_up": "El uso compartido está configurado.",
+    "set_up_again": "Configurar de nuevo",
+    "set_up_again_confirm": "¿Crear una nueva clave para compartir? Los propietarios tendrán que volver a sellar para ella sus bóvedas compartidas.",
+    "set_up_elsewhere": "Abre una de tus propias bóvedas no compartidas para configurar el uso compartido.",
+    "set_up_here": "Configurar el uso compartido en esta bóveda",
+    "share_confirm": "¿Compartir «{label}»? Su contraseña maestra y sus llaves de acceso dejarán de funcionar; se abrirá con tu clave para compartir.",
+    "share_hint": "Al compartir, esta bóveda recibe una clave aleatoria que se abre con claves para compartir. Después añade personas.",
+    "share_this": "Compartir esta bóveda",
+    "share_warning": "Después de compartirla, la contraseña maestra y las llaves de acceso de la bóveda ya no la abren.",
+    "status_new_key": "Tiene una clave para compartir nueva: vuelve a sellar la bóveda para ella",
+    "status_no_key": "Ya no tiene clave para compartir",
+    "status_sealed": "Puede abrir la bóveda",
+    "status_waiting": "Esperando la clave de la bóveda",
+    "stop": "Dejar de compartir",
+    "stop_confirm": "¿Eliminar tu clave para compartir? Nadie podrá compartir contigo hasta que la configures de nuevo.",
+    "stop_has_shared": "Todavía eres propietario o miembro de una bóveda compartida, así que no puedes dejar de compartir.",
+    "stopped": "Dejaste de compartir. Tu clave para compartir se eliminó.",
+    "unknown_person": "el propietario",
+    "unsupported": "Para compartir hace falta un navegador compatible con claves X25519 y un nombre de usuario de Home Assistant.",
+    "vault_added": "Recibiste la bóveda compartida «{label}».",
+    "vault_title": "Esta bóveda",
+    "your_fingerprint": "Tu huella (léela a las personas que comparten contigo):"
+  },
+  "vaults": {
+    "open_another": "Abrir otra bóveda",
+    "open_link": "Abrir la bóveda «{label}»",
+    "open_list": "Bóvedas abiertas",
+    "shared": "(compartida)",
+    "unsaved": "(aún sin guardar)"
   }
 }

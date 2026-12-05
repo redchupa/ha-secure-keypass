@@ -233,6 +233,7 @@ describe('diagnostics (I6)', () => {
     engine: {
       unlocked: true,
       vaultId: VAULT,
+      openVaultIds: [VAULT, 'b'.repeat(32)],
       offline: false,
       sync: 'saved',
       notices: [],
@@ -259,6 +260,7 @@ describe('diagnostics (I6)', () => {
     expect(report).toContain('status: ready');
     expect(report).toContain('servers: 2 (access allowed: 2)');
     expect(report).toContain('page integration: yes');
+    expect(report).toContain('open vaults: 2');
     expect(report).toContain('site rules: 1');
     expect(report).toContain('autoLockMinutes=30');
     expect(report).toContain('theme=dark');
@@ -278,6 +280,7 @@ describe('diagnostics (I6)', () => {
       'Alice',
       'Family passwords',
       VAULT,
+      'b'.repeat(32),
       GROUP,
       '1234',
     ]) {

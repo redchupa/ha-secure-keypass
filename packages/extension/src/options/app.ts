@@ -574,20 +574,28 @@ export class OptionsApp extends LitElement {
     </section>`;
   }
 
+  /** The user's own vaults: a shared vault opens with the sharing key, not here (M9). */
+  #ownVaults(): VaultSummary[] {
+    return this.vaults.filter((vault) => !vault.share);
+  }
+
   #vault(settings: ExtensionSettings): TemplateResult {
-    const vaults = this.vaults;
+    const vaults = this.#ownVaults();
+    const chosen = vaults.some((vault) => vault.vault_id === settings.vaultId);
     return html`<section aria-labelledby="vault-heading">
       <h2 id="vault-heading">${t('ext.options.vault')}</h2>
       ${
         vaults.length === 0
-          ? html`<p class="small muted">${t('ext.options.vault_none')}</p>`
+          ? html`<p class="small muted">
+              ${this.vaults.length === 0 ? t('ext.options.vault_none') : t('sharing.needs_key')}
+            </p>`
           : html`<label
               >${t('ext.options.vault_label')}
               <select
                 id="vault"
                 @change=${(event: Event) => void this.#save({ vaultId: (event.target as HTMLSelectElement).value })}
               >
-                ${settings.vaultId === null ? html`<option value="" selected disabled>—</option>` : nothing}
+                ${chosen ? nothing : html`<option value="" selected disabled>—</option>`}
                 ${vaults.map(
                   (vault) =>
                     html`<option
@@ -609,7 +617,7 @@ export class OptionsApp extends LitElement {
             </div>`
           : nothing
       }
-      ${this.auth && settings.vaultId && vaults.length > 0 ? this.#keyFile(settings.vaultId) : nothing}
+      ${this.auth && settings.vaultId && chosen ? this.#keyFile(settings.vaultId) : nothing}
     </section>`;
   }
 
@@ -649,6 +657,8 @@ export class OptionsApp extends LitElement {
     const state = this.state;
     if (!this.auth || !state || !settings.vaultId) return nothing;
     const vaultId = settings.vaultId;
+    // A shared vault has no quick unlock of its own: it opens with the vault keeping the sharing key.
+    if (this.vaults.some((vault) => vault.vault_id === vaultId && vault.share)) return nothing;
     return html`<haskp-quick-settings
       .vaultId=${vaultId}
       .vaultLabel=${this.vaults.find((vault) => vault.vault_id === vaultId)?.label ?? ''}
@@ -718,6 +728,17 @@ export class OptionsApp extends LitElement {
         />
         ${t('ext.options.match_scheme')}
       </label>
+      <label class="check">
+        <input
+          type="checkbox"
+          id="search-all-vaults"
+          .checked=${settings.searchAllVaults}
+          @change=${(event: Event) =>
+            void this.#save({ searchAllVaults: (event.target as HTMLInputElement).checked })}
+        />
+        ${t('ext.options.search_all_vaults')}
+      </label>
+      <p class="small muted">${t('ext.options.search_all_vaults_hint')}</p>
     </section>`;
   }
 

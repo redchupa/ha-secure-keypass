@@ -118,11 +118,11 @@ async function handle(request: EngineRequest): Promise<unknown> {
     case 'sync':
       return engine.sync();
     case 'rollback':
-      return engine.rollback(request.choice);
+      return engine.rollback(request.choice, request.vaultId);
     case 'export_pending':
-      return engine.exportPending();
+      return engine.exportPending(request.vaultId);
     case 'discard_pending':
-      return engine.discardPending();
+      return engine.discardPending(request.vaultId);
     case 'logins':
       return engine.logins(request.url, pageOptions(request));
     case 'fill_values':
@@ -160,10 +160,15 @@ async function handle(request: EngineRequest): Promise<unknown> {
     case 'same':
       return engine.same(request.url, request.userName);
     case 'dismiss':
-      engine.dismiss(request.key);
+      engine.dismiss(request.key, request.vaultId);
       return engine.status();
     case 'configure':
-      engine.configure(request.matchScheme, request.bestMatchOnly, request.allowExpired);
+      engine.configure(
+        request.matchScheme,
+        request.bestMatchOnly,
+        request.allowExpired,
+        request.searchAll,
+      );
       return engine.status();
     case 'forget':
       lastGrant = undefined;

@@ -29,6 +29,7 @@ import {
   loginCandidates,
   loginDetail,
   loginsForPage,
+  loginsForPages,
   openVault,
   saveVault,
   searchLogins,
@@ -297,5 +298,106 @@ describe('browser integration options (M4, KeePassXC names)', () => {
     expect(login?.hasTotp).toBe(true);
     expect(entryTotp(entry)?.secret).toBe('JBSWY3DPEHPK3PXP');
     expect(fillValues(db, entry.uuid.id)?.stringFields).toEqual(['mail@example.com', 'second']);
+  });
+});
+
+describe('groups restricted to one browser (M9, BrowserRestrictKey)', () => {
+  it('shows a restricted group to that browser only, inherited by subgroups', async () => {
+    const { browserEntry, groupRestrictKey, setGroupRestrictKey, OPTION_RESTRICT_KEY } =
+      await import('../src/vault/index');
+    const db = createVault({ name: 'r', password: TEST_PASSWORD, kdf: FAST_KDF });
+    const laptop = db.createGroup(db.getDefaultGroup(), 'Laptop only');
+    const nested = db.createGroup(laptop, 'Nested');
+    const open = addEntry(db, {
+      title: 'Open',
+      userName: 'a',
+      password: 'p',
+      url: 'https://example.com',
+    });
+    const only = db.createEntry(nested);
+    only.fields.set('Title', 'Only');
+    only.fields.set('URL', 'https://example.com');
+    only.fields.set('UserName', 'b');
+    const LAPTOP = 'c'.repeat(32);
+    const PHONE = 'd'.repeat(32);
+    expect(setGroupRestrictKey(laptop, LAPTOP)).toBe(true);
+    expect(laptop.customData?.get(OPTION_RESTRICT_KEY)?.value).toBe(LAPTOP);
+    expect(groupRestrictKey(nested)).toBe(LAPTOP);
+
+    const names = (key?: string) =>
+      loginsForPage(db, 'https://example.com/login', undefined, key ? { browserKey: key } : {})
+        .map((login) => login.title)
+        .sort();
+    expect(names(LAPTOP)).toEqual(['Only', 'Open']);
+    expect(names(PHONE)).toEqual(['Open']);
+    expect(names()).toEqual(['Open']);
+    expect(searchLogins(db, 'only', 50, PHONE)).toEqual([]);
+    expect(searchLogins(db, 'only', 50, LAPTOP).map((l) => l.title)).toEqual(['Only']);
+    expect(browserEntry(db, only.uuid.id, PHONE)).toBeUndefined();
+    expect(browserEntry(db, only.uuid.id, LAPTOP)).toBe(only);
+    expect(browserEntry(db, open.uuid.id, PHONE)).toBe(open);
+    // "Update instead of a duplicate" does not see the restricted entry either.
+    expect(findSameLogin(db, 'https://example.com', 'b', PHONE)).toBeNull();
+    expect(findSameLogin(db, 'https://example.com', 'b', LAPTOP)).toBe(only.uuid.id);
+
+    // The setting survives a save and goes back to inherit.
+    const reopened = await openVault(await saveVault(db), makeCredentials(TEST_PASSWORD));
+    const again = reopened.getDefaultGroup().groups.find((g) => g.name === 'Laptop only')!;
+    expect(groupRestrictKey(again)).toBe(LAPTOP);
+    expect(setGroupRestrictKey(again, '')).toBe(true);
+    expect(groupRestrictKey(again)).toBe('');
+  });
+});
+
+describe('logins from several open vaults (M9, Browser_SearchInAllDatabases)', () => {
+  const A = 'a'.repeat(32);
+  const B = 'b'.repeat(32);
+
+  it('sorts the matches of all vaults together and names each one’s vault', () => {
+    const first = vault();
+    addEntry(first, { title: 'Site', url: 'https://example.com', userName: 'first' });
+    const second = vault();
+    addEntry(second, { title: 'Exact page', url: 'https://example.com/login', userName: 'second' });
+    addEntry(second, { title: 'Other', url: 'https://other.example.org', userName: 'nobody' });
+
+    const all = loginsForPages(
+      [
+        { vaultId: A, db: first },
+        { vaultId: B, db: second },
+      ],
+      'https://example.com/login',
+    );
+    expect(all.map(({ vaultId, login }) => [vaultId, login.userName])).toEqual([
+      [B, 'second'],
+      [A, 'first'],
+    ]);
+    expect(all[0]!.login.priority).toBeGreaterThan(all[1]!.login.priority);
+
+    // "Best match only" keeps the best matches across all vaults, as KeePassXC does.
+    const best = loginsForPages(
+      [
+        { vaultId: A, db: first },
+        { vaultId: B, db: second },
+      ],
+      'https://example.com/login',
+      { matchScheme: true, bestMatchOnly: true, allowExpired: false },
+    );
+    expect(best.map(({ vaultId }) => vaultId)).toEqual([B]);
+  });
+
+  it('keeps entries with the same uuid in two vaults apart', async () => {
+    const first = vault();
+    addEntry(first, { title: 'Copy', url: 'https://example.com', userName: 'one' });
+    const second = await openVault(await saveVault(first), makeCredentials(TEST_PASSWORD));
+    const all = loginsForPages(
+      [
+        { vaultId: A, db: first },
+        { vaultId: B, db: second },
+      ],
+      'https://example.com',
+    );
+    expect(all).toHaveLength(2);
+    expect(new Set(all.map(({ vaultId }) => vaultId))).toEqual(new Set([A, B]));
+    expect(all[0]!.login.id).toBe(all[1]!.login.id);
   });
 });

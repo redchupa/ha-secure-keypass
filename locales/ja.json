@@ -21,7 +21,8 @@
     },
     "seconds": {
       "other": "{count}秒"
-    }
+    },
+    "back": "戻る"
   },
   "shell": {
     "https_title": "HTTPS が必要です",
@@ -77,7 +78,16 @@
     "discard_pending": "保管された変更を破棄",
     "discard_pending_confirm": "この保管庫の保管された変更を破棄しますか？元に戻すことはできません。",
     "key_file": "キーファイル…",
-    "key_file_clear": "キーファイルを外す"
+    "key_file_clear": "キーファイルを外す",
+    "already_open": "この保管庫は開いています。",
+    "open_shared": "開く",
+    "option_open": "{label}（開いています）",
+    "option_shared": "{label}（共有）",
+    "option_shared_open": "{label}（共有・開いています）",
+    "shared_needs_key": "この保管庫はあなたと共有されており、共有キーで開きます。先に自分の保管庫のいずれかで共有を設定してください（保管庫の設定 › 共有）。",
+    "shared_ready": "この共有保管庫は共有キーで開きます。",
+    "shared_through": "この共有保管庫は「{label}」に保管された共有キーで開きます。「{label}」のマスターパスワードを入力してください。",
+    "title_another": "別の保管庫を開く"
   },
   "vault": {
     "search_placeholder": "検索（タイトル、ユーザー名、アドレス、タグ、メモ…）",
@@ -266,7 +276,8 @@
     "credentials_changed": "保管庫が別の機器で暗号化し直されました。現在のマスターパスワードでもう一度ロックを解除してください。",
     "older_server": "Home Assistant にあるこの保管庫（リビジョン {server}）は、このブラウザーが以前に開いたもの（リビジョン {seen}）より古いバージョンです。Home Assistant をバックアップから復元したときや、誰かがファイルを置き換えたときに起こります。何も欠けていないか確認してください。古いリビジョンは「保管庫の設定 › バックアップ」にあります。",
     "accept_older": "このバージョンで続ける",
-    "paused": "同期を一時停止中です。上でバージョンを選んでください"
+    "paused": "同期を一時停止中です。上でバージョンを選んでください",
+    "unsaved_lost": "まだアップロードされていない変更は残せませんでした。"
   },
   "clipboard": {
     "copied": "コピーしました。クリップボードは {seconds} 秒後に消去されます。",
@@ -370,7 +381,9 @@
       "choose_fields": "このページのログイン欄を選ぶ",
       "redetect": "ログイン欄をもう一度検出",
       "group_label": "グループ",
-      "default_group": "HA Secure KeyPass（既定）"
+      "default_group": "HA Secure KeyPass（既定）",
+      "open_vaults": "開いている保管庫: {list}",
+      "vault_name": "保管庫 {name}"
     },
     "options": {
       "title": "HA Secure KeyPass の設定",
@@ -509,7 +522,9 @@
       "diagnostics": "診断",
       "diagnostics_hint": "問題を報告するときにこれをコピーしてください。含まれるのはバージョンと状態だけで、アドレス、名前、トークン、保管庫の内容は含まれません。",
       "diagnostics_copy": "コピー",
-      "diagnostics_copied": "コピーしました。"
+      "diagnostics_copied": "コピーしました。",
+      "search_all_vaults": "開いているすべての保管庫のログイン情報を候補に出す",
+      "search_all_vaults_hint": "ロックを解除した保管庫にリンクされた保管庫（AutoOpen）と、あなたに共有された保管庫も一緒に開きます。新しいログイン情報はロックを解除した保管庫に保存されます。"
     },
     "guide": {
       "title": "はじめに",
@@ -589,7 +604,8 @@
       "not_allowed": "パスキーの要求がキャンセルされたか、タイムアウトしました。",
       "cancelled": "パスキーの要求がキャンセルされました。",
       "unsupported": "このブラウザーはここではパスキーを使えません。",
-      "failed": "パスキーの要求に失敗しました。"
+      "failed": "パスキーの要求に失敗しました。",
+      "shared_vault": "共有保管庫は共有キーで開きます。共有キーを保管している保管庫のロックを解除してください。"
     },
     "commands": {
       "fill-username-password": "ユーザー名とパスワードを入力",
@@ -714,7 +730,10 @@
     "browser_skipAutoSubmit": "入力後にフォームを送信しない",
     "browser_onlyHttpAuth": "HTTP 認証にのみ使う",
     "browser_notHttpAuth": "HTTP 認証には使わない",
-    "browser_omitWww": "www.example.com を example.com として扱う"
+    "browser_omitWww": "www.example.com を example.com として扱う",
+    "restrict_key": "このブラウザーのみ",
+    "restrict_hint": "設定すると、選んだ接続済みブラウザーだけがこのグループとサブグループのログインを表示します。",
+    "restrict_unknown": "接続されなくなったブラウザー"
   },
   "tags": {
     "title": "タグ",
@@ -873,6 +892,8 @@
     "name": "保管庫の名前（ファイル内）",
     "description": "説明",
     "default_username": "新しいエントリーの既定のユーザー名",
+    "link_title": "この保管庫のリンク",
+    "link_hint": "別の保管庫の AutoOpen グループに、このリンクを URL、この保管庫のマスターパスワードをパスワードにしたエントリーがあると、その保管庫を開いたときにこの保管庫も開きます。",
     "recycle_bin": "ごみ箱を使う",
     "history_items": "エントリーごとに残すバージョン数",
     "history_size": "エントリーごとの履歴のサイズ",
@@ -902,7 +923,8 @@
     "tab_quick": "クイックロック解除",
     "tab_maintenance": "メンテナンス",
     "publish_stats": "Home Assistant に統計を公開",
-    "publish_stats_hint": "この保管庫のエントリー数、弱い・使い回し・期限切れのパスワードの数、次の有効期限を示すセンサーを、オートメーション用に作成します。Home Assistant のすべてのユーザーがセンサーと保管庫の名前を見られます。タイトル、アドレス、パスワードがこのフレームの外に出ることはありません。統合のオプションで管理者が統計センサーをオンにする必要もあります。数値は、この保管庫をパネルで開いているときに更新されます。"
+    "publish_stats_hint": "この保管庫のエントリー数、弱い・使い回し・期限切れのパスワードの数、次の有効期限を示すセンサーを、オートメーション用に作成します。Home Assistant のすべてのユーザーがセンサーと保管庫の名前を見られます。タイトル、アドレス、パスワードがこのフレームの外に出ることはありません。統合のオプションで管理者が統計センサーをオンにする必要もあります。数値は、この保管庫をパネルで開いているときに更新されます。",
+    "tab_sharing": "共有"
   },
   "master_key": {
     "hint": "新しいマスターキーで保管庫が暗号化し直されます。ほかの機器では、次に保管庫を開くときに新しいキーを求められます。",
@@ -1251,5 +1273,124 @@
     "purge": "使われていないアイコンを削除",
     "deleted": "{count} 個のアイコンを削除しました",
     "none_unused": "使われていないアイコンはありません。"
+  },
+  "autoopen": {
+    "failed": {
+      "other": "リンクされた保管庫 {count} 件を開けませんでした。"
+    },
+    "key_file": {
+      "other": "リンクされた保管庫 {count} 件にはキーファイルが必要です。保管庫の一覧から開いてください。"
+    },
+    "not_found": "リンクされた保管庫はこの Home Assistant にないか、あなたと共有されていません。"
+  },
+  "keeshare": {
+    "title": "ファイルとして共有（KeeShare）",
+    "hint": "独自のパスワードを持つ別の .kdbx ファイルです。KeePassXC はグループに取り込む（KeeShare）か、そのまま開きます。",
+    "export_title": "このグループをエクスポート",
+    "password": "コンテナーのパスワード",
+    "export": "グループをエクスポート",
+    "exported": "グループをファイルに保存しました。",
+    "import_title": "このグループにインポート",
+    "import_hint": "エントリーとグループは ID で照合します。新しいコピーが古いものを置き換え、削除も反映されます。",
+    "choose_file": "ファイルを選択…",
+    "import": "インポート",
+    "imported": "インポートしました：追加 {added}、更新 {updated}、削除 {deleted}。",
+    "not_container": "このファイルは KeeShare コンテナーでも KDBX 保管庫でもありません。"
+  },
+  "sharing": {
+    "accept_key": "新しいキーを受け入れる",
+    "access_ended": "この共有保管庫にはもうアクセスできません。",
+    "add": "追加",
+    "add_label": "ユーザーを追加",
+    "already_shared": "この保管庫はすでに共有されています。",
+    "choose_person": "ユーザーを選択…",
+    "compare": "これらの単語を {name} さんと照合してください。相手は「保管庫の設定 › 共有」で確認できます。",
+    "converted": "この保管庫は共有されました。共有キーで開きます。",
+    "create": "作成",
+    "created": "共有保管庫「{label}」を作成しました。",
+    "directory_failed": "ユーザーの一覧を読み込めませんでした。",
+    "error_envelope": "あなた宛てに封印された保管庫のキーを開けませんでした。",
+    "error_identity_exists": "共有キーはすでにあります。",
+    "error_identity_mismatch": "その間に相手の共有キーが変わりました。新しい単語を照合してから、もう一度お試しください。",
+    "error_identity_vault": "共有キーを保管している保管庫は共有できません。",
+    "error_members_changed": "その間にこの保管庫のユーザーが変わりました。もう一度お試しください。",
+    "error_no_envelope": "所有者はまだこの保管庫のキーをあなた宛てに封印していません。",
+    "error_no_identity": "その人にはまだ共有キーがありません。",
+    "error_not_pinned": "この人はまだ保管庫で確認されていません。もう一度追加してください。",
+    "error_not_shared": "この保管庫は共有されていません。",
+    "error_shared_vault": "共有されていない自分の保管庫を選んでください。",
+    "error_wrong_recipient": "この保管庫のキーは別の人宛てに封印されています。",
+    "fingerprint_after": "現在のキー",
+    "fingerprint_before": "以前に受け入れたキー",
+    "full": {
+      "other": "共有保管庫には所有者のほかに最大 {count} 人まで追加できます。"
+    },
+    "holder_not_shared": "この保管庫は共有キーを保管しているため、共有できません。",
+    "kept_in": "保管庫「{label}」に保管されています。",
+    "key_broken": "共有キーを保管するはずの保管庫にキーがないか、別のキーがあります。共有をもう一度設定してください。",
+    "key_hint": "共有キーがあると、ほかの Home Assistant ユーザーがあなたと保管庫を共有でき、共有保管庫を別のパスワードなしで開けます。",
+    "key_title": "あなたの共有キー",
+    "leave": "この保管庫から抜ける",
+    "leave_confirm": "「{label}」から抜けますか？ 所有者がもう一度追加しない限り戻れません。",
+    "left": "共有保管庫から抜けました。",
+    "member_added": "{name} さんがこの保管庫を開けるようになりました。",
+    "member_hint": "ユーザーの追加と削除は所有者が行います。ここにいる全員がすべてのエントリーを読み、変更できます。",
+    "member_removed": "削除しました。保管庫のキーを新しくしました。",
+    "needs_key": "共有保管庫には共有キーが必要です。共有キーを保管している保管庫を開くか、先に共有を設定してください。",
+    "new_hint": "共有キーで開く新しい保管庫です。作成後にユーザーを追加してください。",
+    "new_title": "新しい共有保管庫",
+    "no_key": "共有キーなし",
+    "no_master_key": "共有保管庫は共有キーで開き、独自のマスターパスワードはありません。",
+    "no_quick_unlock": "共有保管庫には独自のパスキーがありません。共有キーを保管している保管庫のパスキーで開きます。",
+    "nobody": "まだほかに共有キーを持つ人がいません。各自が自分の保管庫で先に設定します。",
+    "not_now": "後で",
+    "open_holder": "共有保管庫を使うには「{label}」を開いてください。",
+    "owner_changed_body": "保管庫「{vault}」が {owner} さんの別の共有キーで届きました。{owner} さんが共有を設定し直した場合にのみ想定されることです。",
+    "owner_changed_card": "「{vault}」の所有者キーが変わりました。パネルで確認してください。",
+    "owner_changed_hint": "{owner} さんに単語を読み上げてもらってください（保管庫の設定 › 共有）。現在のキーと一致する場合にのみ受け入れてください。",
+    "owner_changed_title": "所有者のキーが変わりました",
+    "owner_hint": "ここにいる全員がすべてのエントリーを読み、変更できます。誰かを削除すると、その人が持ったことのない新しいキーに変わります。",
+    "people_title": "ユーザー",
+    "person_missing": "その人はもう一覧にいません。",
+    "remove": "{name} さんを削除",
+    "remove_confirm": "{name} さんをこの保管庫から削除しますか？ 保管庫のキーは新しくなります。",
+    "reseal": "新しいキーで封印",
+    "resealed": "保管庫のキーを相手の新しい共有キーで封印しました。",
+    "role_owner": "所有者",
+    "rotate": "保管庫のキーを新しくする",
+    "rotate_failed": "共有保管庫のキーをまだ新しくできませんでした。次に開いたときに再試行します。",
+    "rotate_hint": "残っている全員が新しいキーを受け取り、古いキーのコピーは使えなくなります。",
+    "rotate_title": "新しい保管庫キー",
+    "rotated": "保管庫のキーを新しくしました。",
+    "save_first": "先に保管庫を保存してください（アップロードできませんでした）。",
+    "set_up": "共有を設定しました。",
+    "set_up_again": "設定し直す",
+    "set_up_again_confirm": "新しい共有キーを作成しますか？ 所有者は共有保管庫を新しいキーで封印し直す必要があります。",
+    "set_up_elsewhere": "共有を設定するには、共有されていない自分の保管庫を開いてください。",
+    "set_up_here": "この保管庫で共有を設定",
+    "share_confirm": "「{label}」を共有しますか？ マスターパスワードとパスキーでは開けなくなり、共有キーで開くようになります。",
+    "share_hint": "共有すると、この保管庫には共有キーで開くランダムなキーが付きます。その後でユーザーを追加してください。",
+    "share_this": "この保管庫を共有",
+    "share_warning": "共有後は、保管庫のマスターパスワードとパスキーでは開けなくなります。",
+    "status_new_key": "共有キーが新しくなりました：保管庫を封印し直してください",
+    "status_no_key": "共有キーがもうありません",
+    "status_sealed": "保管庫を開けます",
+    "status_waiting": "保管庫のキーを待っています",
+    "stop": "共有をやめる",
+    "stop_confirm": "共有キーを削除しますか？ 設定し直すまで、誰もあなたと共有できません。",
+    "stop_has_shared": "所有または参加している共有保管庫があるため、共有をやめられません。",
+    "stopped": "共有をやめました。共有キーを削除しました。",
+    "unknown_person": "所有者",
+    "unsupported": "共有には、X25519 キーに対応したブラウザーと Home Assistant のユーザー名が必要です。",
+    "vault_added": "共有保管庫「{label}」を受け取りました。",
+    "vault_title": "この保管庫",
+    "your_fingerprint": "あなたのフィンガープリント（共有相手に読み上げてください）："
+  },
+  "vaults": {
+    "open_another": "別の保管庫を開く",
+    "open_link": "保管庫「{label}」を開く",
+    "open_list": "開いている保管庫",
+    "shared": "（共有）",
+    "unsaved": "（未保存）"
   }
 }

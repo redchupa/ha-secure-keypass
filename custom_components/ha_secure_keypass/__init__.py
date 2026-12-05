@@ -41,6 +41,7 @@ from .models import (
     SubscriptionHub,
 )
 from .services import async_setup_services
+from .sharing import SharingManager
 from .vault_manager import Limits, VaultManager
 from .websocket_api import async_register_commands
 
@@ -87,6 +88,7 @@ async def async_setup_entry(
     hub = hass.data[DATA_HUB]
     manager = VaultManager(hass, index, blobs, limits, hub.publish)
     devices = DeviceRegistry(hass, index, hub.publish)
+    sharing = SharingManager(hass, manager, hub.publish)
 
     frontend_dir = panel.FRONTEND_DIR
     files = await panel.async_load_frontend(hass, frontend_dir)
@@ -95,6 +97,7 @@ async def async_setup_entry(
     entry.runtime_data = HaSecureKeyPassData(
         manager=manager,
         devices=devices,
+        sharing=sharing,
         frontend_dir=frontend_dir,
         hub=hub,
         integration_version=str(integration.version or "0.0.0"),

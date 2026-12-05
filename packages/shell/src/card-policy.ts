@@ -3,8 +3,10 @@
  * read-only view of one vault: it downloads ciphertext, reads preferences
  * and passkeys, opens a URL on a click and runs a passkey quick unlock; it
  * may also ask whether the window is active (`hide_when_inactive`, M7).
- * Uploads, new vaults, backups, settings, stashes and HIBP are panel-only,
- * enforced here as well as in the frame.
+ * It reads the user's sharing key record too (M9): a shared vault opens
+ * through the vault keeping that key. Uploads, new vaults, backups,
+ * settings, stashes, members and HIBP are panel-only, enforced here as well
+ * as in the frame.
  */
 import type { FrameMode, FrameToShell, FrameWsCommand } from '@haskp/core/frame-protocol';
 
@@ -21,6 +23,7 @@ export const CARD_WS_COMMANDS: ReadonlySet<FrameWsCommand> = new Set([
   'vaults/list',
   'prefs/get',
   'quick_unlock/list',
+  'sharing/identity/get',
 ]);
 
 export function allowedInMode(mode: FrameMode, message: FrameToShell): boolean {

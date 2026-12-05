@@ -16,6 +16,7 @@ export * from './csv';
 export * from './csv-import';
 export * from './errors';
 export * from './export';
+export * from './keeshare';
 export * from './onepux';
 export * from './protonpass';
 

@@ -24,8 +24,12 @@ import {
   SHELL_TO_FRAME,
   toBackupInfo,
   toDeviceInfo,
+  toDirectoryUser,
+  toIdentityInfo,
+  toMembersView,
   toPrefs,
   toQuickUnlockInfo,
+  toShareInfo,
   toVaultMeta,
 } from '../src/frame-protocol';
 import {
@@ -44,6 +48,17 @@ const DEVICE = 'b'.repeat(32);
 const CREDENTIAL = 'Q'.repeat(22);
 const B64_32 = 'A'.repeat(43) + '=';
 const TIME = '2026-12-03T00:00:00+00:00';
+const USER = '1'.repeat(32);
+const KEY_ID = '0123456789abcdef';
+const PUBLIC_KEY = 'P'.repeat(43);
+const ENVELOPE = {
+  key_id: KEY_ID,
+  sender_key_id: 'fedcba9876543210',
+  sender_public_key: 'S'.repeat(43),
+  epoch: 1,
+  enc: 'E'.repeat(43),
+  ct: 'C'.repeat(64),
+};
 
 const KDBX = {
   version: '4.0',
@@ -122,6 +137,14 @@ const WS_SAMPLES: Record<string, Record<string, unknown>> = {
     expired: 0,
     next_expiry: null,
   },
+  // M9: sharing keys (public halves only), the directory and members.
+  'sharing/identity/get': {},
+  'sharing/identity/set': { key_id: KEY_ID, public_key: PUBLIC_KEY, vault_id: VAULT },
+  'sharing/identity/delete': {},
+  'sharing/directory': {},
+  'vaults/members/list': { vault_id: VAULT },
+  'vaults/members/add': { vault_id: VAULT, user_id: USER, envelope: ENVELOPE },
+  'vaults/members/remove': { vault_id: VAULT, user_id: USER },
 };
 
 /** One sample per shell → frame type (and per ok/error branch). */
@@ -240,13 +263,46 @@ const PARSERS: Parser[] = [
     ],
     rebuilds: true,
   },
+  // M9 records, required fields only (the converters fill in the rest).
+  { name: 'toShareInfo', parse: toShareInfo, samples: [{ role: 'member' }], rebuilds: true },
+  {
+    name: 'toIdentityInfo',
+    parse: toIdentityInfo,
+    samples: [{ key_id: KEY_ID, public_key: PUBLIC_KEY, vault_id: VAULT, created_at: TIME }],
+    rebuilds: true,
+  },
+  {
+    name: 'toDirectoryUser',
+    parse: toDirectoryUser,
+    samples: [{ user_id: USER, key_id: KEY_ID, public_key: PUBLIC_KEY }],
+    rebuilds: true,
+  },
+  {
+    name: 'toMembersView',
+    parse: toMembersView,
+    samples: [{ vault_id: VAULT, owner: { user_id: USER }, members: [] }],
+    rebuilds: true,
+  },
 ];
 
 /** Keys a rebuilt record may have: the samples' own, plus defaults the converter fills in. */
 function allowedKeys(parser: Parser): Set<string> {
   const keys = new Set(parser.samples.flatMap((sample) => Object.keys(sample)));
-  if (parser.name === 'toVaultMeta')
-    ['color', 'icon', 'credentials_epoch', 'publish_stats'].forEach((k) => keys.add(k));
+  const defaults: Record<string, string[]> = {
+    toVaultMeta: [
+      'color',
+      'icon',
+      'credentials_epoch',
+      'publish_stats',
+      'owner_user_id',
+      'members',
+      'share',
+    ],
+    toShareInfo: ['envelope', 'rotation_needed'],
+    toDirectoryUser: ['name'],
+    toMembersView: ['credentials_epoch', 'rotation_needed', 'max_members'],
+  };
+  (defaults[parser.name] ?? []).forEach((k) => keys.add(k));
   if (parser.name === 'toPrefs') Object.keys(DEFAULT_PREFS).forEach((k) => keys.add(k));
   return keys;
 }

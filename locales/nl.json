@@ -23,7 +23,8 @@
     "seconds": {
       "one": "{count} seconde",
       "other": "{count} seconden"
-    }
+    },
+    "back": "Terug"
   },
   "shell": {
     "https_title": "HTTPS is vereist",
@@ -79,7 +80,16 @@
     "discard_pending": "Bewaarde wijzigingen weggooien",
     "discard_pending_confirm": "De bewaarde wijzigingen voor deze kluis weggooien? Ze kunnen niet worden hersteld.",
     "key_file": "Sleutelbestand…",
-    "key_file_clear": "Sleutelbestand verwijderen"
+    "key_file_clear": "Sleutelbestand verwijderen",
+    "already_open": "Deze kluis is geopend.",
+    "open_shared": "Openen",
+    "option_open": "{label} (geopend)",
+    "option_shared": "{label} (gedeeld)",
+    "option_shared_open": "{label} (gedeeld, geopend)",
+    "shared_needs_key": "Deze kluis is met je gedeeld en opent met je deelsleutel: stel eerst delen in in een van je eigen kluizen (Kluisinstellingen › Delen).",
+    "shared_ready": "Deze gedeelde kluis opent met je deelsleutel.",
+    "shared_through": "Deze gedeelde kluis opent met je deelsleutel uit ‘{label}’. Voer het hoofdwachtwoord van ‘{label}’ in.",
+    "title_another": "Nog een kluis openen"
   },
   "vault": {
     "search_placeholder": "Zoeken (titel, gebruikersnaam, adres, labels, notities…)",
@@ -274,7 +284,8 @@
     "credentials_changed": "De kluis is op een ander apparaat opnieuw versleuteld. Ontgrendel hem opnieuw met het huidige hoofdwachtwoord.",
     "older_server": "Home Assistant heeft een oudere versie van deze kluis (revisie {server}) dan deze browser eerder heeft geopend (revisie {seen}). Dat gebeurt als Home Assistant uit een back-up wordt teruggezet of als iemand het bestand vervangt. Controleer of er niets ontbreekt; oudere revisies staan onder Kluisinstellingen › Back-ups.",
     "accept_older": "Doorgaan met deze versie",
-    "paused": "Synchronisatie gepauzeerd; kies hierboven een versie"
+    "paused": "Synchronisatie gepauzeerd; kies hierboven een versie",
+    "unsaved_lost": "De wijzigingen die nog niet waren geüpload, konden niet worden bewaard."
   },
   "clipboard": {
     "copied": "Gekopieerd. Het klembord wordt over {seconds} s gewist.",
@@ -378,7 +389,9 @@
       "choose_fields": "Loginvelden op deze pagina kiezen",
       "redetect": "Loginvelden opnieuw zoeken",
       "group_label": "Groep",
-      "default_group": "HA Secure KeyPass (standaard)"
+      "default_group": "HA Secure KeyPass (standaard)",
+      "open_vaults": "Geopende kluizen: {list}",
+      "vault_name": "Kluis {name}"
     },
     "options": {
       "title": "Instellingen van HA Secure KeyPass",
@@ -518,7 +531,9 @@
       "diagnostics": "Diagnose",
       "diagnostics_hint": "Kopieer dit als je een probleem meldt. Het bevat alleen versies en statussen: geen adressen, namen, tokens of kluisinhoud.",
       "diagnostics_copy": "Kopiëren",
-      "diagnostics_copied": "Gekopieerd."
+      "diagnostics_copied": "Gekopieerd.",
+      "search_all_vaults": "Logins uit alle geopende kluizen aanbieden",
+      "search_all_vaults_hint": "Kluizen die gekoppeld zijn aan de kluis die je ontgrendelt (AutoOpen) en kluizen die met je gedeeld zijn, openen mee. Nieuwe logins worden opgeslagen in de ontgrendelde kluis."
     },
     "guide": {
       "title": "Aan de slag",
@@ -598,7 +613,8 @@
       "not_allowed": "Het verzoek om de toegangssleutel is geannuleerd of verlopen.",
       "cancelled": "Het verzoek om de toegangssleutel is geannuleerd.",
       "unsupported": "Deze browser kan hier geen toegangssleutels gebruiken.",
-      "failed": "Het verzoek om de toegangssleutel is mislukt."
+      "failed": "Het verzoek om de toegangssleutel is mislukt.",
+      "shared_vault": "Een gedeelde kluis opent met je deelsleutel: ontgrendel de kluis die hem bewaart."
     },
     "commands": {
       "fill-username-password": "Gebruikersnaam en wachtwoord invullen",
@@ -723,7 +739,10 @@
     "browser_skipAutoSubmit": "Formulieren nooit verzenden na het invullen",
     "browser_onlyHttpAuth": "Alleen voor HTTP-authenticatie",
     "browser_notHttpAuth": "Niet voor HTTP-authenticatie",
-    "browser_omitWww": "www.example.com behandelen als example.com"
+    "browser_omitWww": "www.example.com behandelen als example.com",
+    "restrict_key": "Alleen deze browser",
+    "restrict_hint": "Indien ingesteld ziet alleen de gekozen verbonden browser de aanmeldingen in deze groep en haar subgroepen.",
+    "restrict_unknown": "Een browser die niet meer verbonden is"
   },
   "tags": {
     "title": "Labels",
@@ -882,6 +901,8 @@
     "name": "Naam van de kluis (in het bestand)",
     "description": "Beschrijving",
     "default_username": "Standaardgebruikersnaam voor nieuwe items",
+    "link_title": "Link naar deze kluis",
+    "link_hint": "Een andere kluis opent deze ook als een item in de AutoOpen-groep daarvan deze link als URL heeft en het hoofdwachtwoord van deze kluis als wachtwoord.",
     "recycle_bin": "De prullenbak gebruiken",
     "history_items": "Bewaarde versies per item",
     "history_size": "Geschiedenisgrootte per item",
@@ -911,7 +932,8 @@
     "tab_quick": "Snel ontgrendelen",
     "tab_maintenance": "Onderhoud",
     "publish_stats": "Statistieken publiceren in Home Assistant",
-    "publish_stats_hint": "Maakt sensoren met het aantal items in deze kluis en het aantal zwakke, hergebruikte en verlopen wachtwoorden, en de volgende vervaldatum, voor automatiseringen. Elke Home Assistant-gebruiker kan de sensoren en de naam van de kluis zien. Titels, adressen en wachtwoorden verlaten dit frame nooit. Een beheerder moet ook de statistieksensoren inschakelen in de opties van de integratie. De getallen worden bijgewerkt wanneer deze kluis in het paneel open is."
+    "publish_stats_hint": "Maakt sensoren met het aantal items in deze kluis en het aantal zwakke, hergebruikte en verlopen wachtwoorden, en de volgende vervaldatum, voor automatiseringen. Elke Home Assistant-gebruiker kan de sensoren en de naam van de kluis zien. Titels, adressen en wachtwoorden verlaten dit frame nooit. Een beheerder moet ook de statistieksensoren inschakelen in de opties van de integratie. De getallen worden bijgewerkt wanneer deze kluis in het paneel open is.",
+    "tab_sharing": "Delen"
   },
   "master_key": {
     "hint": "Een nieuwe hoofdsleutel versleutelt de kluis opnieuw. Andere apparaten vragen erom de volgende keer dat ze de kluis openen.",
@@ -1264,5 +1286,127 @@
     "purge": "Ongebruikte pictogrammen verwijderen",
     "deleted": "{count} pictogrammen verwijderd",
     "none_unused": "Geen ongebruikte pictogrammen."
+  },
+  "autoopen": {
+    "failed": {
+      "one": "{count} gekoppelde kluis kon niet worden geopend.",
+      "other": "{count} gekoppelde kluizen konden niet worden geopend."
+    },
+    "key_file": {
+      "one": "{count} gekoppelde kluis heeft een sleutelbestand nodig: open hem vanuit de kluizenlijst.",
+      "other": "{count} gekoppelde kluizen hebben een sleutelbestand nodig: open ze vanuit de kluizenlijst."
+    },
+    "not_found": "De gekoppelde kluis staat niet op deze Home Assistant of is niet met je gedeeld."
+  },
+  "keeshare": {
+    "title": "Delen als bestand (KeeShare)",
+    "hint": "Een apart .kdbx-bestand met een eigen wachtwoord: KeePassXC importeert het in een groep (KeeShare) of opent het.",
+    "export_title": "Deze groep exporteren",
+    "password": "Wachtwoord van de container",
+    "export": "Groep exporteren",
+    "exported": "De groep is als bestand opgeslagen.",
+    "import_title": "Importeren in deze groep",
+    "import_hint": "Items en groepen worden op hun ID gekoppeld: nieuwere kopieën vervangen oudere en verwijderingen worden toegepast.",
+    "choose_file": "Bestand kiezen…",
+    "import": "Importeren",
+    "imported": "Geïmporteerd: {added} toegevoegd, {updated} bijgewerkt, {deleted} verwijderd.",
+    "not_container": "Dit bestand is geen KeeShare-container en geen KDBX-kluis."
+  },
+  "sharing": {
+    "accept_key": "Nieuwe sleutel accepteren",
+    "access_ended": "Je hebt geen toegang meer tot deze gedeelde kluis.",
+    "add": "Toevoegen",
+    "add_label": "Persoon toevoegen",
+    "already_shared": "Deze kluis is al gedeeld.",
+    "choose_person": "Kies een persoon…",
+    "compare": "Vergelijk deze woorden met {name}. Die ziet ze onder Kluisinstellingen › Delen.",
+    "converted": "De kluis is nu gedeeld. Hij opent met je deelsleutel.",
+    "create": "Maken",
+    "created": "Gedeelde kluis ‘{label}’ gemaakt.",
+    "directory_failed": "De lijst met personen kon niet worden geladen.",
+    "error_envelope": "De voor jou verzegelde kluissleutel kon niet worden geopend.",
+    "error_identity_exists": "Je hebt al een deelsleutel.",
+    "error_identity_mismatch": "De deelsleutel van die persoon is intussen veranderd. Vergelijk de nieuwe woorden en probeer het opnieuw.",
+    "error_identity_vault": "De kluis die je deelsleutel bewaart, kan niet worden gedeeld.",
+    "error_members_changed": "De personen in deze kluis zijn intussen veranderd. Probeer het opnieuw.",
+    "error_no_envelope": "De eigenaar heeft de sleutel van deze kluis nog niet voor jou verzegeld.",
+    "error_no_identity": "Die persoon heeft nog geen deelsleutel.",
+    "error_not_pinned": "Deze persoon is nog niet gecontroleerd in de kluis. Voeg hem of haar opnieuw toe.",
+    "error_not_shared": "Deze kluis is niet gedeeld.",
+    "error_shared_vault": "Kies een van je eigen kluizen die niet gedeeld is.",
+    "error_wrong_recipient": "Deze kluissleutel is voor iemand anders verzegeld.",
+    "fingerprint_after": "Sleutel nu",
+    "fingerprint_before": "Eerder geaccepteerde sleutel",
+    "full": {
+      "one": "Een gedeelde kluis biedt naast de eigenaar plaats aan maximaal {count} persoon.",
+      "other": "Een gedeelde kluis biedt naast de eigenaar plaats aan maximaal {count} personen."
+    },
+    "holder_not_shared": "Deze kluis bewaart je deelsleutel en kan daarom niet worden gedeeld.",
+    "kept_in": "Bewaard in de kluis ‘{label}’.",
+    "key_broken": "De kluis die je deelsleutel zou moeten bewaren, bevat hem niet of bevat een andere. Stel delen opnieuw in.",
+    "key_hint": "Met je deelsleutel kunnen andere Home Assistant-gebruikers kluizen met je delen, en opent je gedeelde kluizen zonder ander wachtwoord.",
+    "key_title": "Je deelsleutel",
+    "leave": "Deze kluis verlaten",
+    "leave_confirm": "‘{label}’ verlaten? Je krijgt hem alleen terug als de eigenaar je opnieuw toevoegt.",
+    "left": "Je hebt de gedeelde kluis verlaten.",
+    "member_added": "{name} kan deze kluis nu openen.",
+    "member_hint": "De eigenaar voegt personen toe en verwijdert ze. Iedereen hier kan elk item lezen en wijzigen.",
+    "member_removed": "Verwijderd. De kluis heeft een nieuwe sleutel gekregen.",
+    "needs_key": "Gedeelde kluizen hebben je deelsleutel nodig: open de kluis die hem bewaart, of stel eerst delen in.",
+    "new_hint": "Een nieuwe kluis die met deelsleutels opent. Voeg daarna personen toe.",
+    "new_title": "Nieuwe gedeelde kluis",
+    "no_key": "Geen deelsleutel",
+    "no_master_key": "Een gedeelde kluis opent met deelsleutels en heeft geen eigen hoofdwachtwoord.",
+    "no_quick_unlock": "Een gedeelde kluis heeft geen eigen toegangssleutels: een toegangssleutel van de kluis met je deelsleutel opent hem.",
+    "nobody": "Nog niemand anders heeft een deelsleutel. Iedereen stelt er eerst een in in een eigen kluis.",
+    "not_now": "Niet nu",
+    "open_holder": "Open ‘{label}’ om gedeelde kluizen te gebruiken.",
+    "owner_changed_body": "De kluis ‘{vault}’ komt nu met een andere deelsleutel van {owner}. Dat is alleen te verwachten als {owner} delen opnieuw heeft ingesteld.",
+    "owner_changed_card": "De eigenaarssleutel van ‘{vault}’ is veranderd. Open het paneel om hem te controleren.",
+    "owner_changed_hint": "Vraag {owner} je de woorden voor te lezen (Kluisinstellingen › Delen). Accepteer alleen als ze overeenkomen met de sleutel nu.",
+    "owner_changed_title": "De sleutel van de eigenaar is veranderd",
+    "owner_hint": "Iedereen hier kan elk item lezen en wijzigen. Wie je verwijdert, verliest de toegang: de kluis krijgt een nieuwe sleutel die die persoon nooit had.",
+    "people_title": "Personen",
+    "person_missing": "Die persoon staat niet meer in de lijst.",
+    "remove": "{name} verwijderen",
+    "remove_confirm": "{name} uit deze kluis verwijderen? De kluis krijgt dan een nieuwe sleutel.",
+    "reseal": "Verzegelen voor de nieuwe sleutel",
+    "resealed": "De kluissleutel is verzegeld voor de nieuwe deelsleutel van die persoon.",
+    "role_owner": "Eigenaar",
+    "rotate": "De kluis een nieuwe sleutel geven",
+    "rotate_failed": "De gedeelde kluis kon nog geen nieuwe sleutel krijgen. Dat wordt opnieuw geprobeerd wanneer je hem weer opent.",
+    "rotate_hint": "Iedereen die blijft, krijgt de nieuwe sleutel; kopieën van de oude werken niet meer.",
+    "rotate_title": "Nieuwe kluissleutel",
+    "rotated": "De kluis heeft een nieuwe sleutel.",
+    "save_first": "Sla eerst de kluis op (hij kon niet worden geüpload).",
+    "set_up": "Delen is ingesteld.",
+    "set_up_again": "Opnieuw instellen",
+    "set_up_again_confirm": "Een nieuwe deelsleutel maken? Eigenaren moeten hun gedeelde kluizen er opnieuw voor verzegelen.",
+    "set_up_elsewhere": "Open een van je eigen, niet-gedeelde kluizen om delen in te stellen.",
+    "set_up_here": "Delen instellen in deze kluis",
+    "share_confirm": "‘{label}’ delen? Het hoofdwachtwoord en de toegangssleutels werken dan niet meer; hij opent met je deelsleutel.",
+    "share_hint": "Bij delen krijgt deze kluis een willekeurige sleutel die met deelsleutels opent. Voeg daarna personen toe.",
+    "share_this": "Deze kluis delen",
+    "share_warning": "Na het delen openen het hoofdwachtwoord en de toegangssleutels de kluis niet meer.",
+    "status_new_key": "Heeft een nieuwe deelsleutel: verzegel de kluis er opnieuw voor",
+    "status_no_key": "Heeft geen deelsleutel meer",
+    "status_sealed": "Kan de kluis openen",
+    "status_waiting": "Wacht op de kluissleutel",
+    "stop": "Stoppen met delen",
+    "stop_confirm": "Je deelsleutel verwijderen? Niemand kan met je delen totdat je hem opnieuw instelt.",
+    "stop_has_shared": "Je bent nog eigenaar of lid van een gedeelde kluis, dus delen kan niet stoppen.",
+    "stopped": "Gestopt met delen. Je deelsleutel is verwijderd.",
+    "unknown_person": "de eigenaar",
+    "unsupported": "Voor delen zijn een browser met X25519-sleutels en een Home Assistant-gebruikersnaam nodig.",
+    "vault_added": "Je hebt de gedeelde kluis ‘{label}’ gekregen.",
+    "vault_title": "Deze kluis",
+    "your_fingerprint": "Je vingerafdruk (lees hem voor aan de personen die met je delen):"
+  },
+  "vaults": {
+    "open_another": "Nog een kluis openen",
+    "open_link": "Kluis ‘{label}’ openen",
+    "open_list": "Geopende kluizen",
+    "shared": "(gedeeld)",
+    "unsaved": "(nog niet opgeslagen)"
   }
 }

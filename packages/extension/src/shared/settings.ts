@@ -55,6 +55,8 @@ export interface ExtensionSettings {
   bestMatchOnly: boolean;
   /** Offer expired logins too (Browser_AllowExpiredCredentials). */
   allowExpired: boolean;
+  /** Logins of every open vault, not just the one unlocked (Browser_SearchInAllDatabases, M9). */
+  searchAllVaults: boolean;
   /** Ask before a login is used on a site for the first time; remembered in the entry (KeePassXC Allow/Deny). */
   accessConfirmation: boolean;
   credentialSorting: CredentialSorting;
@@ -132,6 +134,7 @@ export const DEFAULT_SETTINGS: Readonly<ExtensionSettings> = Object.freeze({
   matchScheme: true,
   bestMatchOnly: false,
   allowExpired: false,
+  searchAllVaults: true,
   accessConfirmation: false,
   credentialSorting: 'priority',
   showGroupNameInAutocomplete: true,
@@ -168,6 +171,7 @@ const BOOLEAN_SETTINGS = [
   'matchScheme',
   'bestMatchOnly',
   'allowExpired',
+  'searchAllVaults',
   'accessConfirmation',
   'showGroupNameInAutocomplete',
   'showLoginFormIcon',

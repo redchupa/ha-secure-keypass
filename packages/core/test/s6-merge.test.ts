@@ -410,3 +410,32 @@ describe('same-second ties follow the side that changed', () => {
     expect(JSON.stringify(snapshot)).not.toContain('wifi-new');
   });
 });
+
+describe('shared vault key rotation (M9)', () => {
+  it('a member follows the owner to a new key and keeps its own pending edit', async () => {
+    const server = await seededServer();
+    const owner = await open(server);
+    const member = await open(server);
+
+    // The member edits while offline; the owner rotates the vault key.
+    at(10);
+    editEntry(entry(member.db, 'Wifi'), { password: 'wifi-pass-member' });
+    member.markDirty([entry(member.db, 'Wifi').uuid.id]);
+    at(20);
+    const rotated = makeCredentials('new-random-vault-key');
+    owner.changeCredentials(rotated);
+    expect(owner.credentialsPending).toBe(true);
+    await owner.push();
+    expect(owner.credentialsPending).toBe(false);
+
+    // The member's old key no longer opens the server copy…
+    await expect(member.push()).rejects.toThrow();
+    // …until it takes the new key from its envelope; then its edit lands.
+    at(30);
+    member.useServerCredentials(makeCredentials('new-random-vault-key'));
+    await member.push();
+    const latest = await openVault(server.revisions.at(-1)!.slice(0), rotated);
+    expect(fieldText(entry(latest, 'Wifi'), 'Password')).toBe('wifi-pass-member');
+    await expect(serverDb(server)).rejects.toThrow();
+  });
+});

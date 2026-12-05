@@ -74,6 +74,11 @@ describe('source scan', () => {
     ['packages/core/src/reports/hibp.ts', 'HIBP k-anonymity: SHA-1'],
     ['packages/core/src/passkeys/bytes.ts', 'passkeys: SHA-256 of the RP ID and client data'],
     ['packages/core/src/passkeys/keys.ts', 'passkeys: ECDSA P-256, RSASSA-PKCS1-v1_5, Ed25519'],
+    [
+      'packages/core/src/sharing/hpke.ts',
+      'shared vaults: HPKE (RFC 9180) from X25519, HMAC, AES-GCM',
+    ],
+    ['packages/core/src/sharing/index.ts', 'shared vaults: SHA-256 key ids and fingerprints'],
     ['packages/extension/src/shared/oauth.ts', 'OAuth PKCE: SHA-256'],
     ['packages/shell/src/frame-host.ts', 'upload checksum: SHA-256'],
   ]);
@@ -81,6 +86,7 @@ describe('source scan', () => {
     'AES-GCM',
     'ECDSA',
     'Ed25519',
+    'X25519',
     'RSASSA-PKCS1-v1_5',
     'AES-CBC',
     'HKDF',

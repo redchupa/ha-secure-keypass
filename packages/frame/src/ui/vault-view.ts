@@ -8,6 +8,7 @@
 import { css, html, LitElement, nothing, type PropertyValues } from 'lit';
 import {
   mdiAccountKeyOutline,
+  mdiAccountMultipleOutline,
   mdiBookmarkPlusOutline,
   mdiClockOutline,
   mdiCloudCheckOutline,
@@ -33,6 +34,8 @@ import {
   mdiMagnify,
   mdiMenu,
   mdiOpenInNew,
+  mdiPackageDown,
+  mdiPackageUp,
   mdiPaperclip,
   mdiPencil,
   mdiPlus,
@@ -48,6 +51,7 @@ import { qrMatrix, qrPath } from '@haskp/core/totp/qr';
 import {
   flattenGroups,
   isHttpUrl,
+  parseVaultUrl,
   type EntryData,
   type EntrySummary,
   type GroupFields,
@@ -64,7 +68,16 @@ import './import-export';
 import './passkey-import';
 import { cssProps } from './css-props';
 import './reports';
-import { baseStyles, formatDate, formatDateTime, icon, onEnter, svgPath, type T } from './shared';
+import {
+  baseStyles,
+  formatDate,
+  formatDateTime,
+  icon,
+  onEnter,
+  readFile,
+  svgPath,
+  type T,
+} from './shared';
 import type { SidebarSelection } from './sidebar';
 import './sidebar';
 import './vault-settings';
@@ -111,6 +124,10 @@ interface GroupEditing {
   parentId: string | null;
   fields: GroupFields;
   error: string | null;
+  /** A KeeShare container picked to merge into the group (M9). */
+  containerFile?: { name: string; data: ArrayBuffer } | null;
+  /** What the last container export or import did (i18n key). */
+  containerMessage?: { key: string; params?: Record<string, number>; error: boolean } | null;
 }
 
 const SORTABLE = new Set<TableColumn>([
@@ -292,6 +309,38 @@ export class VaultView extends LitElement {
         gap: 8px;
         align-items: center;
         margin-bottom: 12px;
+      }
+      .vault-tabs {
+        display: flex;
+        gap: 4px;
+        overflow-x: auto;
+        border-bottom: 1px solid var(--divider);
+        margin-bottom: 12px;
+      }
+      .vault-tab {
+        flex: none;
+        max-width: 240px;
+        border-radius: 8px 8px 0 0;
+        color: var(--text);
+      }
+      .vault-tab[aria-current='page'] {
+        border-bottom: 2px solid var(--primary);
+        font-weight: 500;
+      }
+      .vault-tab.add {
+        color: var(--primary);
+      }
+      .vault-tab-label {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .unsaved-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--warning);
+        flex: none;
       }
       .search {
         flex: 1 1 240px;
@@ -884,6 +933,8 @@ export class VaultView extends LitElement {
 
   #editGroup(id: string | null, parentId: string | null): void {
     const node = id ? this.#nodes().get(id) : undefined;
+    // The browsers a group can be limited to (KeePassXC BrowserRestrictKey, M9).
+    if (this.state.devices === null) void this.controller.loadDevices();
     this.groupEditing = {
       id,
       parentId,
@@ -898,6 +949,7 @@ export class VaultView extends LitElement {
             expiryTime: node.expiryTime,
             searching: node.searching,
             ...(node.browser ? { browser: node.browser } : {}),
+            restrictKey: node.restrictKey ?? '',
           }
         : {
             name: '',
@@ -925,6 +977,67 @@ export class VaultView extends LitElement {
     }
     this.renderRoot.querySelector<HTMLDialogElement>('#group-dialog')?.close();
     this.groupEditing = null;
+  }
+
+  /** Saves the group as a KeeShare container with its own password (M9). */
+  async #exportContainer(): Promise<void> {
+    const editing = this.groupEditing;
+    const form = this.renderRoot.querySelector<HTMLElement>('#group-container');
+    if (!editing?.id || !form) return;
+    const value = (name: string) =>
+      form.querySelector<HTMLInputElement>(`[name="${name}"]`)?.value ?? '';
+    const error = await this.controller.exportGroupContainer(
+      editing.id,
+      value('container-password'),
+      value('container-confirm'),
+    );
+    if (!this.groupEditing) return;
+    if (!error) {
+      form
+        .querySelectorAll<HTMLInputElement>(
+          '[name="container-password"], [name="container-confirm"]',
+        )
+        .forEach((input) => (input.value = ''));
+    }
+    this.groupEditing = {
+      ...this.groupEditing,
+      containerMessage: error
+        ? { key: error, error: true }
+        : { key: 'keeshare.exported', error: false },
+    };
+  }
+
+  /** Merges a KeeShare container into the group (entries matched by UUID, M9). */
+  async #importContainer(): Promise<void> {
+    const editing = this.groupEditing;
+    const form = this.renderRoot.querySelector<HTMLElement>('#group-container');
+    const file = editing?.containerFile;
+    if (!editing?.id || !form || !file) return;
+    const input = form.querySelector<HTMLInputElement>('[name="container-import-password"]');
+    const result = await this.controller.importGroupContainer(
+      file.data,
+      input?.value ?? '',
+      editing.id,
+    );
+    if (!this.groupEditing) return;
+    if (typeof result === 'string') {
+      this.groupEditing = { ...this.groupEditing, containerMessage: { key: result, error: true } };
+      return;
+    }
+    if (input) input.value = '';
+    this.groupEditing = {
+      ...this.groupEditing,
+      containerFile: null,
+      containerMessage: {
+        key: 'keeshare.imported',
+        params: {
+          added: result.added + result.groupsAdded,
+          updated: result.updated + result.moved,
+          deleted: result.deleted,
+        },
+        error: false,
+      },
+    };
   }
 
   #deleteGroup(): void {
@@ -1418,6 +1531,60 @@ export class VaultView extends LitElement {
     </div>`;
   }
 
+  /**
+   * The open vaults (KeePassXC's database tabs, M9) in the server's order:
+   * the shown one is current, unsaved ones are marked, "Open another vault"
+   * goes to the unlock screen. Only when there is more than one vault.
+   */
+  #vaultTabs() {
+    const { t, state } = this;
+    if (state.vaults.length < 2) return nothing;
+    const open = new Set(state.openVaultIds);
+    const unsaved = new Set(state.unsavedVaultIds);
+    const vaults = state.vaults.filter((vault) => open.has(vault.vault_id));
+    const closed = state.vaults.some((vault) => !open.has(vault.vault_id));
+    return html`<nav class="vault-tabs" aria-label=${t('vaults.open_list')}>
+      ${vaults.map((vault) => {
+        const current = vault.vault_id === state.selectedVaultId;
+        return html`<button
+          type="button"
+          class="vault-tab"
+          data-vault=${vault.vault_id}
+          aria-current=${current ? 'page' : nothing}
+          @click=${() => void this.controller.switchVault(vault.vault_id)}
+        >
+          ${vault.share ? icon(mdiAccountMultipleOutline) : nothing}
+          <span class="vault-tab-label">${vault.label}</span>
+          ${vault.share ? html`<span class="visually-hidden">${t('vaults.shared')}</span>` : nothing}
+          ${
+            unsaved.has(vault.vault_id)
+              ? html`<span class="unsaved-dot" aria-hidden="true"></span>
+                  <span class="visually-hidden">${t('vaults.unsaved')}</span>`
+              : nothing
+          }
+        </button>`;
+      })}
+      ${
+        closed
+          ? html`<button
+              type="button"
+              class="vault-tab add"
+              id="open-another-vault"
+              @click=${() => this.controller.showUnlock()}
+            >
+              ${icon(mdiPlus)} ${t('vaults.open_another')}
+            </button>`
+          : nothing
+      }
+    </nav>`;
+  }
+
+  /** `haskp://vault/<id>` (M9): the vault it names, if this user has it. */
+  #linkedVault(url: string) {
+    const vaultId = parseVaultUrl(url);
+    return vaultId ? this.state.vaults.find((vault) => vault.vault_id === vaultId) : undefined;
+  }
+
   #banners() {
     const { t } = this;
     const version = this.state.vaultVersion;
@@ -1507,21 +1674,32 @@ export class VaultView extends LitElement {
           }
         </td>`;
       }
-      case 'url':
+      case 'url': {
+        const linked = entry.url ? this.#linkedVault(entry.url) : undefined;
         return html`<td>
           ${
-            entry.url && isHttpUrl(entry.url)
+            linked
               ? html`<button
                   type="button"
-                  class="link"
-                  title=${t('table.open_url', { url: entry.url })}
+                  class="link vault-link"
+                  title=${t('vaults.open_link', { label: linked.label })}
                   @click=${() => this.controller.openUrl(entry.id)}
                 >
-                  ${hostOf(entry.url)} ${icon(mdiOpenInNew)}
+                  ${icon(mdiAccountMultipleOutline)} ${linked.label}
                 </button>`
-              : html`<span class="plain-url">${entry.url}</span>`
+              : entry.url && isHttpUrl(entry.url)
+                ? html`<button
+                    type="button"
+                    class="link"
+                    title=${t('table.open_url', { url: entry.url })}
+                    @click=${() => this.controller.openUrl(entry.id)}
+                  >
+                    ${hostOf(entry.url)} ${icon(mdiOpenInNew)}
+                  </button>`
+                : html`<span class="plain-url">${entry.url}</span>`
           }
         </td>`;
+      }
       case 'userName':
         return html`<td data-column="userName">
           <span class="cell">
@@ -1923,15 +2101,24 @@ export class VaultView extends LitElement {
             ? html`<dt>${t('entry.url_label')}</dt>
                 <dd>
                   ${
-                    isHttpUrl(data.url)
+                    this.#linkedVault(data.url)
                       ? html`<button
                           type="button"
-                          class="link"
+                          class="link vault-link"
                           @click=${() => this.controller.openUrl(data.id)}
                         >
-                          ${data.url} ${icon(mdiOpenInNew)}
+                          ${icon(mdiAccountMultipleOutline)}
+                          ${t('vaults.open_link', { label: this.#linkedVault(data.url)!.label })}
                         </button>`
-                      : data.url
+                      : isHttpUrl(data.url)
+                        ? html`<button
+                            type="button"
+                            class="link"
+                            @click=${() => this.controller.openUrl(data.id)}
+                          >
+                            ${data.url} ${icon(mdiOpenInNew)}
+                          </button>`
+                        : data.url
                   }
                 </dd>`
             : nothing
@@ -2253,6 +2440,7 @@ export class VaultView extends LitElement {
               </label>`;
             },
           )}
+          ${this.#restrictKeyField(fields, patch)}
         </details>
         <label class="inline">
           <input
@@ -2290,6 +2478,7 @@ export class VaultView extends LitElement {
           (id) => t('entry.icon_number', { number: id }),
           (id) => patch({ icon: id, customIconId: null }),
         )}
+        ${editing.id ? this.#containerSection(editing) : nothing}
         ${editing.error ? html`<p class="error" role="alert">${t(editing.error)}</p>` : nothing}
         <div class="actions">
           ${
@@ -2322,6 +2511,114 @@ export class VaultView extends LitElement {
         </div>
       </form>
     </dialog>`;
+  }
+
+  /** The one connected browser that sees the group's logins (KeePassXC BrowserRestrictKey, M9). */
+  #restrictKeyField(fields: GroupFields, patch: (next: Partial<GroupFields>) => void) {
+    const { t } = this;
+    const devices = this.state.devices ?? [];
+    const current = fields.restrictKey ?? '';
+    const known = current === '' || devices.some((device) => device.device_id === current);
+    return html`<label class="field">
+      ${t('groups.restrict_key')}
+      <select
+        name="group-restrict-key"
+        @change=${(e: Event) => patch({ restrictKey: (e.target as HTMLSelectElement).value })}
+      >
+        <option value="" ?selected=${current === ''}>${t('groups.inherit')}</option>
+        ${devices.map(
+          (device) =>
+            html`<option value=${device.device_id} ?selected=${device.device_id === current}>
+              ${device.name}
+            </option>`,
+        )}
+        ${known ? nothing : html`<option value=${current} selected>${t('groups.restrict_unknown')}</option>`}
+      </select>
+      <span class="hint">${t('groups.restrict_hint')}</span>
+    </label>`;
+  }
+
+  /**
+   * Group sharing as a file (KeePassXC KeeShare, M9): export the group as a
+   * separate `.kdbx` with its own password, or merge such a file into it.
+   * Enter here does not save the group dialog.
+   */
+  #containerSection(editing: GroupEditing) {
+    const { t } = this;
+    const message = editing.containerMessage;
+    const file = editing.containerFile;
+    return html`<details
+      id="group-container"
+      @keydown=${(e: KeyboardEvent) => {
+        if (e.key === 'Enter') e.stopPropagation();
+      }}
+    >
+      <summary>${t('keeshare.title')}</summary>
+      <p class="hint">${t('keeshare.hint')}</p>
+      <h3>${t('keeshare.export_title')}</h3>
+      <label class="field">
+        ${t('keeshare.password')}
+        <input type="password" name="container-password" autocomplete="new-password" />
+      </label>
+      <label class="field">
+        ${t('create.confirm_label')}
+        <input type="password" name="container-confirm" autocomplete="new-password" />
+      </label>
+      <div class="actions">
+        <button
+          type="button"
+          class="outlined"
+          id="export-container"
+          @click=${() => void this.#exportContainer()}
+        >
+          ${icon(mdiPackageUp)} ${t('keeshare.export')}
+        </button>
+      </div>
+      <h3>${t('keeshare.import_title')}</h3>
+      <p class="hint">${t('keeshare.import_hint')}</p>
+      <div class="row">
+        <label class="file-button">
+          ${t('keeshare.choose_file')}
+          <input
+            type="file"
+            id="container-file"
+            @change=${async (event: Event) => {
+              const picked = (event.target as HTMLInputElement).files?.[0];
+              const data = picked ? await readFile(picked) : null;
+              if (!this.groupEditing) return;
+              this.groupEditing = {
+                ...this.groupEditing,
+                containerFile: picked && data ? { name: picked.name, data } : null,
+                containerMessage: null,
+              };
+            }}
+          />
+        </label>
+        ${file ? html`<span class="hint">${file.name}</span>` : nothing}
+      </div>
+      <label class="field">
+        ${t('keeshare.password')}
+        <input type="password" name="container-import-password" autocomplete="off" />
+      </label>
+      <div class="actions">
+        <button
+          type="button"
+          class="outlined"
+          id="import-container"
+          ?disabled=${!file}
+          @click=${() => void this.#importContainer()}
+        >
+          ${icon(mdiPackageDown)} ${t('keeshare.import')}
+        </button>
+      </div>
+      ${
+        message
+          ? html`<p class=${message.error ? 'error' : 'hint'} role="status" id="container-message">
+              ${t(message.key, message.params)}
+            </p>`
+          : nothing
+      }
+    </details>`;
   }
 
   #generatorDialog() {
@@ -2519,7 +2816,7 @@ export class VaultView extends LitElement {
           ></haskp-sidebar>
         </aside>
         <main>
-          ${this.#toolbar()} ${this.#banners()}
+          ${this.#vaultTabs()} ${this.#toolbar()} ${this.#banners()}
           ${
             binSelected && rows.length > 0
               ? html`<div class="actions bin-actions">

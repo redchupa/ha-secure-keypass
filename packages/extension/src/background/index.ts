@@ -78,6 +78,11 @@ const engine: EngineApi = {
   totp: (entryId, url) => toEngine<{ code: string }>({ op: 'totp', entryId, url }),
 };
 
+/** The vault a request names, if it names one (M9: one of several open vaults). */
+function vaultOf(request: { vaultId?: string }): { vaultId?: string } {
+  return request.vaultId === undefined ? {} : { vaultId: request.vaultId };
+}
+
 /** Matching settings the engine applies (KeePassXC Browser_* options). */
 function configureEngine(settings: ExtensionSettings): Promise<unknown> {
   return toEngine({
@@ -85,6 +90,7 @@ function configureEngine(settings: ExtensionSettings): Promise<unknown> {
     matchScheme: settings.matchScheme,
     bestMatchOnly: settings.bestMatchOnly,
     allowExpired: settings.allowExpired,
+    searchAll: settings.searchAllVaults,
   });
 }
 
@@ -238,7 +244,8 @@ async function saveSettingsPatch(patch: Partial<ExtensionSettings>): Promise<Ext
   if (
     next.matchScheme !== current.matchScheme ||
     next.bestMatchOnly !== current.bestMatchOnly ||
-    next.allowExpired !== current.allowExpired
+    next.allowExpired !== current.allowExpired ||
+    next.searchAllVaults !== current.searchAllVaults
   ) {
     if (await engineStatusIfRunning().catch(() => null)) {
       await configureEngine(next).catch(() => undefined);
@@ -353,11 +360,11 @@ async function handleUi(request: UiRequest): Promise<unknown> {
     case 'vault.sync':
       return toEngine({ op: 'sync' });
     case 'vault.rollback':
-      return toEngine({ op: 'rollback', choice: request.choice });
+      return toEngine({ op: 'rollback', choice: request.choice, ...vaultOf(request) });
     case 'vault.export_pending':
-      return toEngine({ op: 'export_pending' });
+      return toEngine({ op: 'export_pending', ...vaultOf(request) });
     case 'vault.discard_pending':
-      return toEngine({ op: 'discard_pending' });
+      return toEngine({ op: 'discard_pending', ...vaultOf(request) });
     case 'entry.search':
       await touch();
       return toEngine<LoginSummary[]>({ op: 'search', query: request.query });
@@ -407,7 +414,7 @@ async function handleUi(request: UiRequest): Promise<unknown> {
     case 'entry.same':
       return toEngine({ op: 'same', url: request.url, userName: request.userName });
     case 'notice.dismiss':
-      return toEngine({ op: 'dismiss', key: request.key });
+      return toEngine({ op: 'dismiss', key: request.key, ...vaultOf(request) });
     case 'auth.login': {
       const auth = await login(request.server);
       await refreshBadge();

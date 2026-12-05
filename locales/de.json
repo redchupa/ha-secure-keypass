@@ -23,7 +23,8 @@
     "seconds": {
       "one": "{count} Sekunde",
       "other": "{count} Sekunden"
-    }
+    },
+    "back": "Zurück"
   },
   "shell": {
     "https_title": "HTTPS erforderlich",
@@ -79,7 +80,16 @@
     "discard_pending": "Aufbewahrte Änderungen verwerfen",
     "discard_pending_confirm": "Die aufbewahrten Änderungen für diesen Tresor verwerfen? Sie können nicht wiederhergestellt werden.",
     "key_file": "Schlüsseldatei…",
-    "key_file_clear": "Schlüsseldatei entfernen"
+    "key_file_clear": "Schlüsseldatei entfernen",
+    "already_open": "Dieser Tresor ist geöffnet.",
+    "open_shared": "Öffnen",
+    "option_open": "{label} (geöffnet)",
+    "option_shared": "{label} (geteilt)",
+    "option_shared_open": "{label} (geteilt, geöffnet)",
+    "shared_needs_key": "Dieser Tresor ist mit dir geteilt und öffnet sich mit deinem Freigabeschlüssel: Richte zuerst das Teilen in einem deiner eigenen Tresore ein (Tresoreinstellungen › Teilen).",
+    "shared_ready": "Dieser geteilte Tresor öffnet sich mit deinem Freigabeschlüssel.",
+    "shared_through": "Dieser geteilte Tresor öffnet sich mit deinem Freigabeschlüssel aus „{label}“. Gib das Master-Passwort von „{label}“ ein.",
+    "title_another": "Weiteren Tresor öffnen"
   },
   "vault": {
     "search_placeholder": "Suchen (Titel, Benutzername, Adresse, Tags, Notizen…)",
@@ -274,7 +284,8 @@
     "credentials_changed": "Der Tresor wurde auf einem anderen Gerät neu verschlüsselt. Entsperre ihn erneut mit dem aktuellen Master-Passwort.",
     "older_server": "Home Assistant hat eine ältere Version dieses Tresors (Revision {server}), als dieser Browser zuvor geöffnet hat (Revision {seen}). Das passiert, wenn Home Assistant aus einer Sicherung wiederhergestellt wird oder jemand die Datei ersetzt. Prüfe, ob nichts fehlt; ältere Revisionen findest du unter Tresoreinstellungen › Sicherungen.",
     "accept_older": "Mit dieser Version fortfahren",
-    "paused": "Synchronisierung pausiert – wähle oben eine Version"
+    "paused": "Synchronisierung pausiert – wähle oben eine Version",
+    "unsaved_lost": "Seine noch nicht hochgeladenen Änderungen konnten nicht behalten werden."
   },
   "clipboard": {
     "copied": "Kopiert. Die Zwischenablage wird in {seconds} s geleert.",
@@ -378,7 +389,9 @@
       "choose_fields": "Anmeldefelder auf dieser Seite auswählen",
       "redetect": "Anmeldefelder erneut erkennen",
       "group_label": "Gruppe",
-      "default_group": "HA Secure KeyPass (Standard)"
+      "default_group": "HA Secure KeyPass (Standard)",
+      "open_vaults": "Geöffnete Tresore: {list}",
+      "vault_name": "Tresor {name}"
     },
     "options": {
       "title": "Einstellungen von HA Secure KeyPass",
@@ -518,7 +531,9 @@
       "diagnostics": "Diagnose",
       "diagnostics_hint": "Kopiere das, wenn du ein Problem meldest. Es enthält nur Versionen und Zustände: keine Adressen, Namen, Tokens oder Tresorinhalte.",
       "diagnostics_copy": "Kopieren",
-      "diagnostics_copied": "Kopiert."
+      "diagnostics_copied": "Kopiert.",
+      "search_all_vaults": "Logins aus allen geöffneten Tresoren anbieten",
+      "search_all_vaults_hint": "Mit dem entsperrten Tresor verknüpfte Tresore (AutoOpen) und mit Ihnen geteilte Tresore öffnen sich mit ihm. Neue Logins werden im entsperrten Tresor gespeichert."
     },
     "guide": {
       "title": "Erste Schritte",
@@ -598,7 +613,8 @@
       "not_allowed": "Die Passkey-Anfrage wurde abgebrochen oder ist abgelaufen.",
       "cancelled": "Die Passkey-Anfrage wurde abgebrochen.",
       "unsupported": "Dieser Browser kann hier keine Passkeys verwenden.",
-      "failed": "Die Passkey-Anfrage ist fehlgeschlagen."
+      "failed": "Die Passkey-Anfrage ist fehlgeschlagen.",
+      "shared_vault": "Ein geteilter Tresor öffnet sich mit Ihrem Freigabeschlüssel: Entsperren Sie den Tresor, der ihn aufbewahrt."
     },
     "commands": {
       "fill-username-password": "Benutzername und Passwort ausfüllen",
@@ -723,7 +739,10 @@
     "browser_skipAutoSubmit": "Formulare nach dem Ausfüllen nie absenden",
     "browser_onlyHttpAuth": "Nur für HTTP-Authentifizierung",
     "browser_notHttpAuth": "Nicht für HTTP-Authentifizierung",
-    "browser_omitWww": "www.example.com wie example.com behandeln"
+    "browser_omitWww": "www.example.com wie example.com behandeln",
+    "restrict_key": "Nur dieser Browser",
+    "restrict_hint": "Wenn gesetzt, sieht nur der gewählte verbundene Browser die Zugangsdaten dieser Gruppe und ihrer Untergruppen.",
+    "restrict_unknown": "Ein nicht mehr verbundener Browser"
   },
   "tags": {
     "title": "Tags",
@@ -882,6 +901,8 @@
     "name": "Name des Tresors (in der Datei)",
     "description": "Beschreibung",
     "default_username": "Standard-Benutzername für neue Einträge",
+    "link_title": "Link zu diesem Tresor",
+    "link_hint": "Ein anderer Tresor öffnet diesen mit, wenn ein Eintrag in seiner AutoOpen-Gruppe diesen Link als URL und das Master-Passwort dieses Tresors als Passwort hat.",
     "recycle_bin": "Papierkorb verwenden",
     "history_items": "Aufbewahrte Versionen pro Eintrag",
     "history_size": "Verlaufsgröße pro Eintrag",
@@ -911,7 +932,8 @@
     "tab_quick": "Schnellentsperrung",
     "tab_maintenance": "Wartung",
     "publish_stats": "Statistik an Home Assistant veröffentlichen",
-    "publish_stats_hint": "Erstellt Sensoren mit der Anzahl der Einträge dieses Tresors sowie der schwachen, wiederverwendeten und abgelaufenen Passwörter und dem nächsten Ablaufdatum, für Automationen. Jeder Home-Assistant-Benutzer kann die Sensoren und den Namen des Tresors sehen. Titel, Adressen und Passwörter verlassen diesen Rahmen nie. Ein Administrator muss außerdem die Statistiksensoren in den Optionen der Integration einschalten. Die Zahlen werden aktualisiert, wenn dieser Tresor im Panel geöffnet ist."
+    "publish_stats_hint": "Erstellt Sensoren mit der Anzahl der Einträge dieses Tresors sowie der schwachen, wiederverwendeten und abgelaufenen Passwörter und dem nächsten Ablaufdatum, für Automationen. Jeder Home-Assistant-Benutzer kann die Sensoren und den Namen des Tresors sehen. Titel, Adressen und Passwörter verlassen diesen Rahmen nie. Ein Administrator muss außerdem die Statistiksensoren in den Optionen der Integration einschalten. Die Zahlen werden aktualisiert, wenn dieser Tresor im Panel geöffnet ist.",
+    "tab_sharing": "Teilen"
   },
   "master_key": {
     "hint": "Ein neuer Hauptschlüssel verschlüsselt den Tresor neu. Andere Geräte fragen beim nächsten Öffnen des Tresors danach.",
@@ -1264,5 +1286,127 @@
     "purge": "Unbenutzte Symbole löschen",
     "deleted": "{count} Symbole gelöscht",
     "none_unused": "Keine unbenutzten Symbole."
+  },
+  "autoopen": {
+    "failed": {
+      "one": "{count} verknüpfter Tresor konnte nicht geöffnet werden.",
+      "other": "{count} verknüpfte Tresore konnten nicht geöffnet werden."
+    },
+    "key_file": {
+      "one": "{count} verknüpfter Tresor braucht eine Schlüsseldatei: Öffne ihn über die Tresorliste.",
+      "other": "{count} verknüpfte Tresore brauchen eine Schlüsseldatei: Öffne sie über die Tresorliste."
+    },
+    "not_found": "Der verknüpfte Tresor ist nicht auf diesem Home Assistant oder nicht mit dir geteilt."
+  },
+  "keeshare": {
+    "title": "Als Datei teilen (KeeShare)",
+    "hint": "Eine eigene .kdbx-Datei mit eigenem Passwort: KeePassXC importiert sie in eine Gruppe (KeeShare) oder öffnet sie.",
+    "export_title": "Diese Gruppe exportieren",
+    "password": "Container-Passwort",
+    "export": "Gruppe exportieren",
+    "exported": "Die Gruppe wurde als Datei gespeichert.",
+    "import_title": "In diese Gruppe importieren",
+    "import_hint": "Einträge und Gruppen werden über ihre IDs zugeordnet: Neuere Kopien ersetzen ältere, Löschungen werden übernommen.",
+    "choose_file": "Datei wählen…",
+    "import": "Importieren",
+    "imported": "Importiert: {added} hinzugefügt, {updated} aktualisiert, {deleted} gelöscht.",
+    "not_container": "Diese Datei ist kein KeeShare-Container und kein KDBX-Tresor."
+  },
+  "sharing": {
+    "accept_key": "Neuen Schlüssel annehmen",
+    "access_ended": "Du hast keinen Zugriff mehr auf diesen geteilten Tresor.",
+    "add": "Hinzufügen",
+    "add_label": "Person hinzufügen",
+    "already_shared": "Dieser Tresor ist bereits geteilt.",
+    "choose_person": "Person wählen…",
+    "compare": "Vergleiche diese Wörter mit {name}. Die Person sieht sie unter Tresoreinstellungen › Teilen.",
+    "converted": "Der Tresor ist jetzt geteilt. Er öffnet sich mit deinem Freigabeschlüssel.",
+    "create": "Erstellen",
+    "created": "Geteilter Tresor „{label}“ erstellt.",
+    "directory_failed": "Die Personenliste konnte nicht geladen werden.",
+    "error_envelope": "Der für dich versiegelte Tresorschlüssel ließ sich nicht öffnen.",
+    "error_identity_exists": "Du hast bereits einen Freigabeschlüssel.",
+    "error_identity_mismatch": "Der Freigabeschlüssel dieser Person hat sich inzwischen geändert. Vergleiche die neuen Wörter und versuche es erneut.",
+    "error_identity_vault": "Der Tresor, der deinen Freigabeschlüssel aufbewahrt, kann nicht geteilt werden.",
+    "error_members_changed": "Die Personen in diesem Tresor haben sich inzwischen geändert. Versuche es erneut.",
+    "error_no_envelope": "Die Eigentümerin oder der Eigentümer hat den Schlüssel dieses Tresors noch nicht für dich versiegelt.",
+    "error_no_identity": "Diese Person hat noch keinen Freigabeschlüssel.",
+    "error_not_pinned": "Diese Person ist im Tresor noch nicht geprüft. Füge sie erneut hinzu.",
+    "error_not_shared": "Dieser Tresor ist nicht geteilt.",
+    "error_shared_vault": "Wähle einen deiner eigenen Tresore, der nicht geteilt ist.",
+    "error_wrong_recipient": "Dieser Tresorschlüssel wurde für jemand anderen versiegelt.",
+    "fingerprint_after": "Schlüssel jetzt",
+    "fingerprint_before": "Früher angenommener Schlüssel",
+    "full": {
+      "one": "Ein geteilter Tresor fasst neben der Eigentümerin oder dem Eigentümer bis zu {count} Person.",
+      "other": "Ein geteilter Tresor fasst neben der Eigentümerin oder dem Eigentümer bis zu {count} Personen."
+    },
+    "holder_not_shared": "Dieser Tresor bewahrt deinen Freigabeschlüssel auf und kann daher nicht geteilt werden.",
+    "kept_in": "Aufbewahrt im Tresor „{label}“.",
+    "key_broken": "Der Tresor, der deinen Freigabeschlüssel aufbewahren sollte, enthält ihn nicht oder enthält einen anderen. Richte das Teilen erneut ein.",
+    "key_hint": "Mit deinem Freigabeschlüssel können andere Home-Assistant-Benutzer Tresore mit dir teilen, und geteilte Tresore öffnen sich ohne weiteres Passwort.",
+    "key_title": "Dein Freigabeschlüssel",
+    "leave": "Diesen Tresor verlassen",
+    "leave_confirm": "„{label}“ verlassen? Du bekommst ihn nur zurück, wenn dich die Eigentümerin oder der Eigentümer erneut hinzufügt.",
+    "left": "Du hast den geteilten Tresor verlassen.",
+    "member_added": "{name} kann diesen Tresor jetzt öffnen.",
+    "member_hint": "Personen fügt die Eigentümerin oder der Eigentümer hinzu und entfernt sie. Alle hier können jeden Eintrag lesen und ändern.",
+    "member_removed": "Entfernt. Der Tresor hat einen neuen Schlüssel bekommen.",
+    "needs_key": "Geteilte Tresore brauchen deinen Freigabeschlüssel: Öffne den Tresor, der ihn aufbewahrt, oder richte zuerst das Teilen ein.",
+    "new_hint": "Ein neuer Tresor, der sich mit Freigabeschlüsseln öffnet. Füge danach Personen hinzu.",
+    "new_title": "Neuer geteilter Tresor",
+    "no_key": "Kein Freigabeschlüssel",
+    "no_master_key": "Ein geteilter Tresor öffnet sich mit Freigabeschlüsseln und hat kein eigenes Master-Passwort.",
+    "no_quick_unlock": "Ein geteilter Tresor hat keine eigenen Passkeys: Ein Passkey des Tresors mit deinem Freigabeschlüssel öffnet ihn.",
+    "nobody": "Noch niemand sonst hat einen Freigabeschlüssel. Jede Person richtet ihn zuerst in einem eigenen Tresor ein.",
+    "not_now": "Nicht jetzt",
+    "open_holder": "Öffne „{label}“, um geteilte Tresore zu nutzen.",
+    "owner_changed_body": "Der Tresor „{vault}“ kommt jetzt mit einem anderen Freigabeschlüssel von {owner}. Das ist nur zu erwarten, wenn {owner} das Teilen neu eingerichtet hat.",
+    "owner_changed_card": "Der Eigentümerschlüssel von „{vault}“ hat sich geändert. Öffne das Panel, um ihn zu prüfen.",
+    "owner_changed_hint": "Bitte {owner}, dir die Wörter vorzulesen (Tresoreinstellungen › Teilen). Nimm nur an, wenn sie mit dem jetzigen Schlüssel übereinstimmen.",
+    "owner_changed_title": "Der Eigentümerschlüssel hat sich geändert",
+    "owner_hint": "Alle hier können jeden Eintrag lesen und ändern. Wer entfernt wird, verliert den Zugang: Der Tresor bekommt einen neuen Schlüssel, den die Person nie hatte.",
+    "people_title": "Personen",
+    "person_missing": "Diese Person ist nicht mehr in der Liste.",
+    "remove": "{name} entfernen",
+    "remove_confirm": "{name} aus diesem Tresor entfernen? Der Tresor bekommt dann einen neuen Schlüssel.",
+    "reseal": "Für neuen Schlüssel versiegeln",
+    "resealed": "Der Tresorschlüssel ist für den neuen Freigabeschlüssel der Person versiegelt.",
+    "role_owner": "Eigentümer",
+    "rotate": "Tresor neu verschlüsseln",
+    "rotate_failed": "Der geteilte Tresor konnte noch keinen neuen Schlüssel bekommen. Beim nächsten Öffnen wird es erneut versucht.",
+    "rotate_hint": "Alle Verbliebenen bekommen den neuen Schlüssel; Kopien des alten funktionieren nicht mehr.",
+    "rotate_title": "Neuer Tresorschlüssel",
+    "rotated": "Der Tresor hat einen neuen Schlüssel.",
+    "save_first": "Speichere zuerst den Tresor (er konnte nicht hochgeladen werden).",
+    "set_up": "Das Teilen ist eingerichtet.",
+    "set_up_again": "Neu einrichten",
+    "set_up_again_confirm": "Einen neuen Freigabeschlüssel erstellen? Eigentümer müssen ihre geteilten Tresore erneut dafür versiegeln.",
+    "set_up_elsewhere": "Öffne einen deiner eigenen, nicht geteilten Tresore, um das Teilen einzurichten.",
+    "set_up_here": "Teilen in diesem Tresor einrichten",
+    "share_confirm": "„{label}“ teilen? Sein Master-Passwort und seine Passkeys funktionieren dann nicht mehr; er öffnet sich mit deinem Freigabeschlüssel.",
+    "share_hint": "Beim Teilen bekommt dieser Tresor einen zufälligen Schlüssel, der sich mit Freigabeschlüsseln öffnet. Füge danach Personen hinzu.",
+    "share_this": "Diesen Tresor teilen",
+    "share_warning": "Nach dem Teilen öffnen das Master-Passwort und die Passkeys den Tresor nicht mehr.",
+    "status_new_key": "Hat einen neuen Freigabeschlüssel: Versiegle den Tresor erneut dafür",
+    "status_no_key": "Hat keinen Freigabeschlüssel mehr",
+    "status_sealed": "Kann den Tresor öffnen",
+    "status_waiting": "Wartet auf den Tresorschlüssel",
+    "stop": "Teilen beenden",
+    "stop_confirm": "Deinen Freigabeschlüssel löschen? Niemand kann mit dir teilen, bis du ihn neu einrichtest.",
+    "stop_has_shared": "Du besitzt noch einen geteilten Tresor oder gehörst zu einem, daher kann das Teilen nicht enden.",
+    "stopped": "Teilen beendet. Dein Freigabeschlüssel ist gelöscht.",
+    "unknown_person": "die Eigentümerin oder der Eigentümer",
+    "unsupported": "Zum Teilen braucht es einen Browser mit X25519-Schlüsseln und einen Home-Assistant-Benutzernamen.",
+    "vault_added": "Du hast den geteilten Tresor „{label}“ bekommen.",
+    "vault_title": "Dieser Tresor",
+    "your_fingerprint": "Dein Fingerabdruck (lies ihn den Personen vor, die mit dir teilen):"
+  },
+  "vaults": {
+    "open_another": "Weiteren Tresor öffnen",
+    "open_link": "Tresor „{label}“ öffnen",
+    "open_list": "Geöffnete Tresore",
+    "shared": "(geteilt)",
+    "unsaved": "(noch nicht gespeichert)"
   }
 }

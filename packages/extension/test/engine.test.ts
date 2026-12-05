@@ -3,14 +3,28 @@
  * encrypted cache, edits saved as pending and uploaded, offline edits kept
  * and merged later, concurrent edits from another client, events, and the
  * page checks behind filling (I3, I4), quick unlock with a passkey or a
- * session PIN and its end when the master key changes (M5), and a server
- * that went back to an older copy (rollback, M5).
+ * session PIN and its end when the master key changes (M5), a server
+ * that went back to an older copy (rollback, M5), and several open vaults:
+ * linked (AutoOpen), shared with the user, kept for one browser (M9).
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { UploadResult } from '@haskp/core/sync';
 import {
+  createIdentity,
+  newVaultKey,
+  publicInfo,
+  readTrust,
+  sealVaultKey,
+  vaultKeyPassword,
+  writeIdentity,
+  writeTrust,
+  type Identity,
+} from '@haskp/core/sharing';
+import {
   addEntry,
   allEntries,
+  AUTO_OPEN_GROUP,
+  autoOpenGroup,
   createVault,
   editEntry,
   fieldText,
@@ -19,12 +33,27 @@ import {
   makeCredentials,
   openVault,
   saveVault,
+  setGroupRestrictKey,
+  vaultUrl,
+  type Kdbx,
 } from '@haskp/core/vault';
 import { MemoryCache } from '../src/offscreen/cache';
 import { VaultEngine, type EventControl } from '../src/offscreen/engine';
 import type { ServerEvent } from '../src/offscreen/events';
-import { ApiError, type VaultApi, type VaultList } from '../src/offscreen/ha-api';
-import { ExtensionError, type EngineStatus, type VaultSummary } from '../src/shared/messages';
+import {
+  ApiError,
+  type SharingKeyInfo,
+  type VaultApi,
+  type VaultList,
+} from '../src/offscreen/ha-api';
+import {
+  entryRef,
+  ExtensionError,
+  parseEntryRef,
+  type EngineStatus,
+  type VaultShare,
+  type VaultSummary,
+} from '../src/shared/messages';
 
 const PASSWORD = 'correct horse battery staple 테스트';
 const FAST_KDF = { memoryKiB: 1024, iterations: 1, parallelism: 1 } as const;
@@ -143,8 +172,8 @@ class FakeEvents implements EventControl {
   }
 }
 
-interface Harness {
-  server: FakeServer;
+interface Harness<S extends VaultApi = FakeServer> {
+  server: S;
   cache: MemoryCache;
   engine: VaultEngine;
   statuses: EngineStatus[];
@@ -156,15 +185,19 @@ interface Harness {
 }
 
 async function harness(server?: FakeServer, cache = new MemoryCache()): Promise<Harness> {
-  const h: Partial<Harness> = {
+  return engineHarness(server ?? (await seededServer()), cache);
+}
+
+function engineHarness<S extends VaultApi>(server: S, cache: MemoryCache): Harness<S> {
+  const h: Partial<Harness<S>> = {
+    server,
+    cache,
     statuses: [],
     events: [],
     revoked: [],
     copied: [],
     pinVoids: [],
   };
-  h.server = server ?? (await seededServer());
-  h.cache = cache;
   h.engine = new VaultEngine({
     api: h.server,
     cache,
@@ -185,7 +218,7 @@ async function harness(server?: FakeServer, cache = new MemoryCache()): Promise<
     deviceId: () => 'd'.repeat(32),
     retryDelaysMs: [20, 20, 20],
   });
-  return h as Harness;
+  return h as Harness<S>;
 }
 
 const until = async (check: () => boolean | Promise<boolean>, timeoutMs = 5000) => {
@@ -297,7 +330,8 @@ describe('editing and sync', () => {
     expect(h.engine.status()).toMatchObject({ sync: 'saved', pending: false });
     const saved = findEntryByTitle(await h.server.latest(), 'New site')!;
     expect(saved.parentGroup?.name).toBe('HA Secure KeyPass');
-    expect(entryId).toBe(saved.uuid.id);
+    // Entries are named with their vault (M9): two open vaults may share uuids.
+    expect(entryId).toBe(entryRef(VAULT_ID, saved.uuid.id));
     expect((await h.cache.getVault(VAULT_ID))?.revision).toBe(2);
   });
 
@@ -1030,5 +1064,682 @@ describe('rollback: the server has an older copy (M5)', () => {
     await h.engine.rollback('keep_mine');
     await until(() => h.server.revision === 2 && !h.cache.pending.has(VAULT_ID));
     expect(await titles(h.server)).toEqual(expect.arrayContaining(['First', 'Second']));
+  });
+});
+
+describe('several vaults (M9)', () => {
+  const USER_ID = '1'.repeat(32);
+  const OWNER_ID = '2'.repeat(32);
+  const WORK_ID = 'b'.repeat(32);
+  const SHARED_ID = 'c'.repeat(32);
+  const KEYED_ID = 'e'.repeat(32);
+  const MISSING_ID = 'f'.repeat(32);
+  const WORK_PASSWORD = 'work password 2';
+  const KEYED_PASSWORD = 'keyed password 3';
+  /** The harness's device id: this browser. */
+  const THIS_BROWSER = 'd'.repeat(32);
+  const OTHER_BROWSER = '9'.repeat(32);
+
+  interface ServerVault {
+    label: string;
+    revisions: ArrayBuffer[];
+    epoch: number;
+    owner: string;
+    share?: VaultShare;
+  }
+
+  /** Home Assistant with several vaults of one user, some shared with them. */
+  class MultiServer implements VaultApi {
+    online = true;
+    lockSeq: number | null = 0;
+    identity: SharingKeyInfo | null = null;
+    readonly vaults = new Map<string, ServerVault>();
+    /** Shared vaults the user was taken out of: no longer listed, 403. */
+    readonly removed = new Set<string>();
+    readonly uploads: string[] = [];
+
+    #check(): void {
+      if (!this.online) throw new ApiError('offline', 0);
+    }
+
+    #vault(vaultId: string): ServerVault {
+      if (this.removed.has(vaultId)) throw new ApiError('forbidden', 403);
+      const vault = this.vaults.get(vaultId);
+      if (!vault) throw new ApiError('not_found', 404);
+      return vault;
+    }
+
+    async listVaults(): Promise<VaultList> {
+      this.#check();
+      const vaults: VaultSummary[] = [];
+      for (const [vaultId, vault] of this.vaults) {
+        if (this.removed.has(vaultId)) continue;
+        vaults.push({
+          vault_id: vaultId,
+          label: vault.label,
+          revision: vault.revisions.length,
+          credentials_epoch: vault.epoch,
+          owner_user_id: vault.owner,
+          ...(vault.share ? { share: structuredClone(vault.share) } : {}),
+        });
+      }
+      return { vaults, lockSeq: this.lockSeq, userId: USER_ID, identity: this.identity };
+    }
+
+    async download(vaultId: string, known?: number) {
+      this.#check();
+      const vault = this.#vault(vaultId);
+      if (known === vault.revisions.length) return null;
+      return { revision: vault.revisions.length, data: vault.revisions.at(-1)!.slice(0) };
+    }
+
+    async upload(vaultId: string, data: ArrayBuffer, ifMatch: number): Promise<UploadResult> {
+      this.#check();
+      const vault = this.#vault(vaultId);
+      this.uploads.push(vaultId);
+      if (ifMatch !== vault.revisions.length) {
+        return { ok: false, reason: 'revision_conflict', currentRevision: vault.revisions.length };
+      }
+      vault.revisions.push(data.slice(0));
+      return { ok: true, revision: vault.revisions.length };
+    }
+
+    async put(vaultId: string, label: string, db: Kdbx, extra: Partial<ServerVault> = {}) {
+      this.vaults.set(vaultId, {
+        label,
+        revisions: [await saveVault(db)],
+        epoch: 0,
+        owner: USER_ID,
+        ...extra,
+      });
+    }
+
+    async latest(vaultId: string, password = PASSWORD) {
+      const data = this.vaults.get(vaultId)!.revisions.at(-1)!.slice(0);
+      return openVault(data, makeCredentials(password));
+    }
+
+    /** Another client (the panel, the owner) changes a vault and uploads it. */
+    async edit(vaultId: string, password: string, change: (db: Kdbx) => void) {
+      const db = await this.latest(vaultId, password);
+      change(db);
+      this.vaults.get(vaultId)!.revisions.push(await saveVault(db));
+    }
+  }
+
+  const newVault = (password: string, keyFile?: ArrayBuffer): Kdbx =>
+    createVault({ name: 'Vault', password, kdf: FAST_KDF, ...(keyFile ? { keyFile } : {}) });
+
+  /** An AutoOpen entry: the vault opens with `password` (and the key file the user name names). */
+  function linkTo(db: Kdbx, vaultId: string, password: string, keyFilePath = ''): void {
+    const group = autoOpenGroup(db) ?? db.createGroup(db.getDefaultGroup(), AUTO_OPEN_GROUP);
+    addEntry(
+      db,
+      {
+        title: `Open ${vaultId.slice(0, 4)}`,
+        url: vaultUrl(vaultId),
+        password,
+        userName: keyFilePath,
+      },
+      group,
+    );
+  }
+
+  const keyFileBytes = async (): Promise<ArrayBuffer> => {
+    const bytes = await generateKeyFile();
+    return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+  };
+
+  interface Family {
+    server: MultiServer;
+    /** The user's sharing key, kept in their own vault. */
+    identity: Identity;
+    owner: Identity;
+    vaultKey: Uint8Array;
+    /** The owner shares their "Family" vault with the user. */
+    share(): Promise<void>;
+  }
+
+  /**
+   * The user's own vault (unlocked with the master password, keeps their
+   * sharing key), a work vault it links to, and the owner's family vault.
+   */
+  async function family(options: { linked?: boolean; shared?: boolean } = {}): Promise<Family> {
+    const server = new MultiServer();
+    const identity = await createIdentity();
+    const owner = await createIdentity();
+    const vaultKey = newVaultKey();
+
+    const own = newVault(PASSWORD);
+    addEntry(own, {
+      title: 'Example Shop',
+      url: 'https://shop.example.com',
+      userName: 'user@example.com',
+      password: 'shop-pass-0',
+    });
+    writeIdentity(own, identity);
+    if (options.linked !== false) linkTo(own, WORK_ID, WORK_PASSWORD);
+    await server.put(VAULT_ID, 'Personal', own);
+    server.identity = { ...publicInfo(identity), vault_id: VAULT_ID };
+
+    const work = newVault(WORK_PASSWORD);
+    addEntry(work, {
+      title: 'Work Mail',
+      url: 'https://mail.example.org',
+      userName: 'me@example.org',
+      password: 'mail-pass',
+    });
+    addEntry(work, {
+      title: 'Example Shop (work)',
+      url: 'https://shop.example.com',
+      userName: 'work@example.com',
+      password: 'work-shop-pass',
+    });
+    await server.put(WORK_ID, 'Work', work);
+
+    const share = async () => {
+      const shared = newVault(vaultKeyPassword(vaultKey));
+      addEntry(shared, {
+        title: 'Streaming',
+        url: 'https://tv.example.net',
+        userName: 'family@example.net',
+        password: 'tv-pass',
+      });
+      const envelope = await sealVaultKey({
+        vaultKey,
+        vaultId: SHARED_ID,
+        epoch: 0,
+        recipient: { user_id: USER_ID, ...publicInfo(identity) },
+        sender: owner,
+      });
+      await server.put(SHARED_ID, 'Family', shared, {
+        owner: OWNER_ID,
+        share: { role: 'member', envelope },
+      });
+    };
+    if (options.shared) await share();
+    return { server, identity, owner, vaultKey, share };
+  }
+
+  async function opened(server: MultiServer, cache = new MemoryCache()) {
+    const h = engineHarness(server, cache);
+    engines.push(h.engine);
+    const status = await h.engine.unlock(VAULT_ID, PASSWORD);
+    await h.engine.whenIdle();
+    return { h, status };
+  }
+
+  const vaultOf = (ref: string) => parseEntryRef(ref).vaultId;
+
+  it('opens linked vaults after the unlocked one and finds logins in all of them', async () => {
+    const { server } = await family();
+    const { h, status } = await opened(server);
+    // The unlock answers first; linked vaults open in the background.
+    expect(status).toMatchObject({ unlocked: true, vaultId: VAULT_ID, openVaultIds: [VAULT_ID] });
+    const entries =
+      allEntries(await server.latest(VAULT_ID)).length +
+      allEntries(await server.latest(WORK_ID, WORK_PASSWORD)).length;
+    expect(h.engine.status()).toMatchObject({
+      unlocked: true,
+      vaultId: VAULT_ID,
+      openVaultIds: [VAULT_ID, WORK_ID],
+      sync: 'saved',
+      entries,
+    });
+    expect(h.engine.status().notices).toEqual([]);
+
+    const logins = h.engine.logins('https://shop.example.com/login');
+    expect(logins.map((login) => [vaultOf(login.id), login.userName]).sort()).toEqual([
+      [VAULT_ID, 'user@example.com'],
+      [WORK_ID, 'work@example.com'],
+    ]);
+    const work = logins.find((login) => vaultOf(login.id) === WORK_ID)!;
+    expect(h.engine.fillValues(work.id, 'https://shop.example.com/login').password).toBe(
+      'work-shop-pass',
+    );
+    expect(h.engine.detail(work.id)).toMatchObject({ id: work.id, title: 'Example Shop (work)' });
+    expect(h.engine.search('mail').map((login) => [login.title, vaultOf(login.id)])).toEqual([
+      ['Work Mail', WORK_ID],
+    ]);
+    // Values are still checked against the page (I3, I4).
+    expect(() => h.engine.fillValues(work.id, 'https://evil.example.org/')).toThrow(/not_matching/);
+  });
+
+  it('saves new logins to the unlocked vault and changes to the vault holding the entry', async () => {
+    const { server } = await family();
+    const { h } = await opened(server);
+    const { entryId } = await h.engine.add({
+      title: 'New site',
+      url: 'https://new.example.com',
+      userName: 'n',
+      password: 'p',
+      notes: '',
+    });
+    expect(vaultOf(entryId)).toBe(VAULT_ID);
+    const [mail] = h.engine.search('work mail');
+    expect((await h.engine.update(mail!.id, { password: 'mail-pass-2' })).entryId).toBe(mail!.id);
+    await until(() => !h.cache.pending.has(VAULT_ID) && !h.cache.pending.has(WORK_ID));
+
+    const work = await server.latest(WORK_ID, WORK_PASSWORD);
+    expect(fieldText(findEntryByTitle(work, 'Work Mail')!, 'Password')).toBe('mail-pass-2');
+    expect(findEntryByTitle(work, 'New site')).toBeUndefined();
+    const own = await server.latest(VAULT_ID);
+    expect(findEntryByTitle(own, 'New site')).toBeDefined();
+    expect(findEntryByTitle(own, 'Work Mail')).toBeUndefined();
+    expect(h.engine.status()).toMatchObject({ sync: 'saved', pending: false });
+
+    // Deleting moves the entry to its own vault's recycle bin.
+    await h.engine.delete(mail!.id);
+    await until(async () => {
+      const db = await server.latest(WORK_ID, WORK_PASSWORD);
+      return (
+        findEntryByTitle(db, 'Work Mail')?.parentGroup?.uuid.equals(db.meta.recycleBinUuid) ?? false
+      );
+    });
+    expect(h.engine.search('work mail')).toEqual([]);
+  });
+
+  it('keeps entries apart when two vaults hold the same entry uuid', async () => {
+    const server = new MultiServer();
+    const own = newVault(PASSWORD);
+    addEntry(own, {
+      title: 'Example Shop',
+      url: 'https://shop.example.com',
+      userName: 'user@example.com',
+      password: 'own-pass',
+    });
+    linkTo(own, WORK_ID, WORK_PASSWORD);
+    await server.put(VAULT_ID, 'Personal', own);
+    // The work vault began as a copy: the same uuids, its own key. Its
+    // AutoOpen entry names itself, which must not loop.
+    const copy = await openVault(await saveVault(own), makeCredentials(PASSWORD));
+    copy.credentials = makeCredentials(WORK_PASSWORD);
+    editEntry(findEntryByTitle(copy, 'Example Shop')!, { password: 'work-pass' });
+    await server.put(WORK_ID, 'Work', copy);
+
+    const { h } = await opened(server);
+    expect(h.engine.status().openVaultIds).toEqual([VAULT_ID, WORK_ID]);
+    const logins = h.engine.logins('https://shop.example.com');
+    expect(logins).toHaveLength(2);
+    const [first, second] = logins.map((login) => parseEntryRef(login.id));
+    expect(first!.entryId).toBe(second!.entryId);
+    expect(new Set(logins.map((login) => vaultOf(login.id)))).toEqual(new Set([VAULT_ID, WORK_ID]));
+    const uuid = first!.entryId;
+    expect(h.engine.fillValues(entryRef(VAULT_ID, uuid), 'https://shop.example.com').password).toBe(
+      'own-pass',
+    );
+    expect(h.engine.fillValues(entryRef(WORK_ID, uuid), 'https://shop.example.com').password).toBe(
+      'work-pass',
+    );
+    // A bare uuid (an older caller) names the unlocked vault.
+    expect(h.engine.fillValues(uuid, 'https://shop.example.com').password).toBe('own-pass');
+
+    await h.engine.update(entryRef(WORK_ID, uuid), { userName: 'work@example.com' });
+    await until(() => !h.cache.pending.has(WORK_ID));
+    const work = await server.latest(WORK_ID, WORK_PASSWORD);
+    expect(fieldText(findEntryByTitle(work, 'Example Shop')!, 'UserName')).toBe('work@example.com');
+    const mine = await server.latest(VAULT_ID);
+    expect(fieldText(findEntryByTitle(mine, 'Example Shop')!, 'UserName')).toBe('user@example.com');
+    expect(server.uploads).toEqual([WORK_ID]);
+  });
+
+  it('looks in the unlocked vault only when "search all open vaults" is off', async () => {
+    const { server } = await family();
+    const { h } = await opened(server);
+    const [mail] = h.engine.search('work mail');
+    h.engine.configure(true, undefined, undefined, false);
+    expect(h.engine.logins('https://shop.example.com').map((login) => vaultOf(login.id))).toEqual([
+      VAULT_ID,
+    ]);
+    expect(h.engine.search('mail')).toEqual([]);
+    expect(() => h.engine.fillValues(mail!.id, 'https://mail.example.org')).toThrow(/not_found/);
+    expect(h.engine.same('https://mail.example.org', 'me@example.org')).toEqual({ entryId: null });
+    // The vault stays open: switched back on, its logins are there again.
+    expect(h.engine.status().openVaultIds).toEqual([VAULT_ID, WORK_ID]);
+    h.engine.configure(true, undefined, undefined, true);
+    expect(h.engine.same('https://mail.example.org', 'me@example.org')).toEqual({
+      entryId: mail!.id,
+    });
+  });
+
+  it('says which linked vaults did not open and opens one with a remembered key file', async () => {
+    const keyFile = await keyFileBytes();
+    const server = new MultiServer();
+    const own = newVault(PASSWORD);
+    linkTo(own, MISSING_ID, 'not on this Home Assistant');
+    linkTo(own, WORK_ID, 'a wrong password');
+    linkTo(own, KEYED_ID, KEYED_PASSWORD, 'keys/keyed.keyx');
+    await server.put(VAULT_ID, 'Personal', own);
+    await server.put(WORK_ID, 'Work', newVault(WORK_PASSWORD));
+    await server.put(KEYED_ID, 'Keyed', newVault(KEYED_PASSWORD, keyFile));
+
+    const { h } = await opened(server);
+    expect(h.engine.status().openVaultIds).toEqual([VAULT_ID]);
+    expect(h.engine.status().notices).toEqual(
+      expect.arrayContaining([
+        { key: 'autoopen.failed', params: { count: 2 }, tone: 'warning' },
+        { key: 'autoopen.key_file', params: { count: 1 }, tone: 'warning' },
+      ]),
+    );
+
+    await h.engine.lock('manual');
+    await h.engine.setKeyFile(KEYED_ID, keyFile);
+    await h.engine.unlock(VAULT_ID, PASSWORD);
+    await h.engine.whenIdle();
+    expect(h.engine.status().openVaultIds).toEqual([VAULT_ID, KEYED_ID]);
+    expect(h.engine.status().notices.map((notice) => notice.key)).toEqual(['autoopen.failed']);
+  });
+
+  it('hides groups kept for another browser (KeePassXC BrowserRestrictKey)', async () => {
+    const server = new MultiServer();
+    const own = newVault(PASSWORD);
+    const mine = own.createGroup(own.getDefaultGroup(), 'This browser');
+    setGroupRestrictKey(mine, THIS_BROWSER);
+    const theirs = own.createGroup(own.getDefaultGroup(), 'Other browser');
+    setGroupRestrictKey(theirs, OTHER_BROWSER);
+    const nested = own.createGroup(theirs, 'Nested');
+    addEntry(own, { title: 'Mine', url: 'https://shop.example.com', userName: 'mine' }, mine);
+    const hidden = addEntry(
+      own,
+      { title: 'Theirs', url: 'https://shop.example.com', userName: 'theirs', password: 'secret' },
+      nested,
+    );
+    await server.put(VAULT_ID, 'Personal', own);
+
+    const { h } = await opened(server);
+    expect(h.engine.logins('https://shop.example.com').map((login) => login.userName)).toEqual([
+      'mine',
+    ]);
+    expect(h.engine.search('theirs')).toEqual([]);
+    expect(h.engine.same('https://shop.example.com', 'theirs')).toEqual({ entryId: null });
+    const ref = entryRef(VAULT_ID, hidden.uuid.id);
+    expect(() => h.engine.fillValues(ref, 'https://shop.example.com')).toThrow(/not_found/);
+    expect(() => h.engine.reveal(ref)).toThrow(/not_found/);
+    await expect(h.engine.update(ref, { password: 'x' })).rejects.toMatchObject({
+      code: 'not_found',
+    });
+  });
+
+  it('opens a vault shared with the user with their sharing key and pins the owner key', async () => {
+    const { server, owner } = await family({ linked: false, shared: true });
+    const { h } = await opened(server);
+    expect(h.engine.status().openVaultIds).toEqual([VAULT_ID, SHARED_ID]);
+    const [tv] = h.engine.logins('https://tv.example.net');
+    expect(vaultOf(tv!.id)).toBe(SHARED_ID);
+    expect(h.engine.fillValues(tv!.id, 'https://tv.example.net').password).toBe('tv-pass');
+    expect(h.engine.status().notices).toEqual([]);
+
+    // Trust on first use: the owner key is kept in the vault holding the sharing key.
+    await until(
+      async () => readTrust(await server.latest(VAULT_ID))[OWNER_ID]?.key_id === owner.keyId,
+    );
+    expect(server.uploads).not.toContain(SHARED_ID);
+
+    // A shared vault never opens with a password.
+    await h.engine.lock('manual');
+    await expect(h.engine.unlock(SHARED_ID, 'anything')).rejects.toMatchObject({
+      code: 'shared_vault',
+    });
+  });
+
+  it('refuses a shared vault sealed by another key than the owner key accepted before', async () => {
+    const { server } = await family({ linked: false, shared: true });
+    const impostor = await createIdentity();
+    await server.edit(VAULT_ID, PASSWORD, (db) =>
+      writeTrust(db, { [OWNER_ID]: publicInfo(impostor) }),
+    );
+
+    const { h } = await opened(server);
+    expect(h.engine.status().openVaultIds).toEqual([VAULT_ID]);
+    expect(h.engine.status().notices).toContainEqual({
+      key: 'sharing.owner_changed_card',
+      vaultId: SHARED_ID,
+      params: { vault: 'Family' },
+      tone: 'warning',
+    });
+    expect(h.engine.logins('https://tv.example.net')).toEqual([]);
+    // The extension never accepts the new key itself (the panel asks the user).
+    expect(readTrust(await server.latest(VAULT_ID))[OWNER_ID]?.key_id).toBe(impostor.keyId);
+  });
+
+  it('says why shared vaults stay closed: no sharing key, its vault not open, or not its key', async () => {
+    const { server, identity } = await family({ linked: false, shared: true });
+    server.identity = null;
+    const { h } = await opened(server);
+    expect(h.engine.status().notices).toEqual([{ key: 'sharing.needs_key', tone: 'info' }]);
+    await h.engine.lock('manual');
+
+    // Kept in the work vault, which this unlock does not open.
+    server.identity = { ...publicInfo(identity), vault_id: WORK_ID };
+    await h.engine.unlock(VAULT_ID, PASSWORD);
+    await h.engine.whenIdle();
+    expect(h.engine.status().notices).toEqual([
+      { key: 'sharing.open_holder', params: { label: 'Work' }, tone: 'info' },
+    ]);
+    await h.engine.lock('manual');
+
+    // Home Assistant lists another key than the one the vault keeps.
+    server.identity = { ...publicInfo(await createIdentity()), vault_id: VAULT_ID };
+    await h.engine.unlock(VAULT_ID, PASSWORD);
+    await h.engine.whenIdle();
+    expect(h.engine.status().notices).toEqual([{ key: 'sharing.key_broken', tone: 'warning' }]);
+    expect(h.engine.status().openVaultIds).toEqual([VAULT_ID]);
+  });
+
+  it('opens a vault shared while the vaults are open (vault_added)', async () => {
+    const { server, share } = await family({ linked: false });
+    const { h } = await opened(server);
+    expect(h.engine.status().openVaultIds).toEqual([VAULT_ID]);
+    await share();
+    h.events[0]!.handlers.onEvent({ event: 'vault_added', vault_id: SHARED_ID });
+    await until(() => h.engine.status().openVaultIds.includes(SHARED_ID));
+    expect(h.engine.status().notices).toContainEqual({
+      key: 'sharing.vault_added',
+      params: { label: 'Family' },
+      tone: 'info',
+    });
+    expect(h.engine.logins('https://tv.example.net')).toHaveLength(1);
+  });
+
+  it('closes a shared vault the user was taken out of and says unsynced changes are lost', async () => {
+    const { server } = await family({ linked: false, shared: true });
+    const { h } = await opened(server);
+    await until(() => !h.cache.pending.has(VAULT_ID));
+    server.online = false;
+    const [tv] = h.engine.logins('https://tv.example.net');
+    await h.engine.update(tv!.id, { password: 'changed offline' });
+    expect(h.cache.pending.has(SHARED_ID)).toBe(true);
+
+    server.removed.add(SHARED_ID);
+    server.online = true;
+    h.events[0]!.handlers.onEvent({ event: 'vault_deleted', vault_id: SHARED_ID });
+    await until(() => !h.engine.status().openVaultIds.includes(SHARED_ID));
+    expect(h.engine.status()).toMatchObject({ unlocked: true, openVaultIds: [VAULT_ID] });
+    expect(h.engine.status().notices).toEqual(
+      expect.arrayContaining([
+        {
+          key: 'sharing.access_ended',
+          tone: 'warning',
+          vaultId: SHARED_ID,
+          params: { vault: 'Family' },
+        },
+        {
+          key: 'sync.unsaved_lost',
+          tone: 'warning',
+          vaultId: SHARED_ID,
+          params: { vault: 'Family' },
+        },
+      ]),
+    );
+    // Nothing of it stays in this browser.
+    expect(h.cache.pending.has(SHARED_ID)).toBe(false);
+    expect(await h.cache.getVault(SHARED_ID)).toBeUndefined();
+    expect(h.engine.logins('https://tv.example.net')).toEqual([]);
+    expect(() => h.engine.fillValues(tv!.id, 'https://tv.example.net')).toThrow(/not_found/);
+  });
+
+  it('notices a removal while syncing, without the event', async () => {
+    const { server } = await family({ linked: false, shared: true });
+    const { h } = await opened(server);
+    server.removed.add(SHARED_ID);
+    await h.engine.sync();
+    await until(() => !h.engine.status().openVaultIds.includes(SHARED_ID));
+    expect(h.engine.status().notices.map((notice) => notice.key)).toEqual(['sharing.access_ended']);
+    expect(await h.cache.getVault(SHARED_ID)).toBeUndefined();
+  });
+
+  it('follows the owner to a new vault key: the envelope gives it again', async () => {
+    const { server, identity, owner, vaultKey } = await family({ linked: false, shared: true });
+    const { h } = await opened(server);
+    await until(() => !h.cache.pending.has(VAULT_ID));
+
+    // The owner took someone out: a new key, the vault encrypted with it, envelopes again.
+    const newKey = newVaultKey();
+    await server.edit(SHARED_ID, vaultKeyPassword(vaultKey), (db) => {
+      db.credentials = makeCredentials(vaultKeyPassword(newKey));
+      addEntry(db, { title: 'After rotation', url: 'https://new.example.net', userName: 'owner' });
+    });
+    const vault = server.vaults.get(SHARED_ID)!;
+    vault.epoch = 1;
+    vault.share = {
+      role: 'member',
+      envelope: await sealVaultKey({
+        vaultKey: newKey,
+        vaultId: SHARED_ID,
+        epoch: 1,
+        recipient: { user_id: USER_ID, ...publicInfo(identity) },
+        sender: owner,
+      }),
+    };
+    h.events[0]!.handlers.onEvent({ event: 'vault_updated', vault_id: SHARED_ID, revision: 2 });
+    await until(() => h.engine.search('after rotation').length === 1);
+    expect(h.engine.status().openVaultIds).toEqual([VAULT_ID, SHARED_ID]);
+    expect(h.engine.status().notices.map((notice) => notice.key)).not.toContain(
+      'sync.credentials_changed',
+    );
+
+    // The next change goes up under the new key.
+    const [entry] = h.engine.search('after rotation');
+    await h.engine.update(entry!.id, { userName: 'member' });
+    await until(() => !h.cache.pending.has(SHARED_ID));
+    const db = await server.latest(SHARED_ID, vaultKeyPassword(newKey));
+    expect(fieldText(findEntryByTitle(db, 'After rotation')!, 'UserName')).toBe('member');
+  });
+
+  it('closes a shared vault whose new key comes from an owner key never accepted', async () => {
+    const { server, identity, vaultKey } = await family({ linked: false, shared: true });
+    const { h } = await opened(server);
+    await until(() => !h.cache.pending.has(VAULT_ID));
+    const impostor = await createIdentity();
+    const newKey = newVaultKey();
+    await server.edit(SHARED_ID, vaultKeyPassword(vaultKey), (db) => {
+      db.credentials = makeCredentials(vaultKeyPassword(newKey));
+    });
+    server.vaults.get(SHARED_ID)!.share = {
+      role: 'member',
+      envelope: await sealVaultKey({
+        vaultKey: newKey,
+        vaultId: SHARED_ID,
+        epoch: 0,
+        recipient: { user_id: USER_ID, ...publicInfo(identity) },
+        sender: impostor,
+      }),
+    };
+    h.events[0]!.handlers.onEvent({ event: 'vault_updated', vault_id: SHARED_ID, revision: 2 });
+    await until(() => !h.engine.status().openVaultIds.includes(SHARED_ID));
+    expect(h.engine.status()).toMatchObject({ unlocked: true, openVaultIds: [VAULT_ID] });
+    expect(h.engine.status().notices).toContainEqual({
+      key: 'sharing.owner_changed_card',
+      tone: 'warning',
+      vaultId: SHARED_ID,
+      params: { vault: 'Family' },
+    });
+  });
+
+  it('opens linked and shared vaults from this browser’s copies while Home Assistant is off', async () => {
+    const { server } = await family({ shared: true });
+    const cache = new MemoryCache();
+    const first = await opened(server, cache);
+    expect(first.h.engine.status().openVaultIds).toEqual([VAULT_ID, WORK_ID, SHARED_ID]);
+    // The owner key pinned on the first open is uploaded.
+    await until(() => !cache.pending.has(VAULT_ID));
+    await first.h.engine.lock('manual');
+
+    // A restart: the vault list and the user's sharing key record come from the cache.
+    server.online = false;
+    const { h, status } = await opened(server, cache);
+    expect(status).toMatchObject({ unlocked: true, offline: true });
+    expect(h.engine.status().openVaultIds).toEqual([VAULT_ID, WORK_ID, SHARED_ID]);
+    expect(h.engine.logins('https://tv.example.net')).toHaveLength(1);
+    expect(h.engine.search('work mail')).toHaveLength(1);
+  });
+
+  it('names the vault in notices about a vault other than the unlocked one', async () => {
+    const { server } = await family();
+    const { h } = await opened(server);
+    await server.edit(WORK_ID, WORK_PASSWORD, (db) => {
+      addEntry(db, { title: 'Added elsewhere', url: 'https://changed.example.org' });
+    });
+    h.events[0]!.handlers.onEvent({ event: 'vault_updated', vault_id: WORK_ID, revision: 2 });
+    await until(() => h.engine.search('changed').length === 1);
+    expect(h.engine.status().notices).toContainEqual({
+      key: 'sync.merged',
+      tone: 'info',
+      vaultId: WORK_ID,
+      params: { count: 1, vault: 'Work' },
+    });
+    h.engine.dismiss('sync.merged');
+    expect(h.engine.status().notices).toHaveLength(1);
+    h.engine.dismiss('sync.merged', WORK_ID);
+    expect(h.engine.status().notices).toEqual([]);
+  });
+
+  it('closes a linked vault deleted elsewhere and keeps the others open', async () => {
+    const { server } = await family({ shared: true });
+    const { h } = await opened(server);
+    server.vaults.delete(WORK_ID);
+    h.events[0]!.handlers.onEvent({ event: 'vault_deleted', vault_id: WORK_ID });
+    await until(() => !h.engine.status().openVaultIds.includes(WORK_ID));
+    expect(h.engine.status()).toMatchObject({
+      unlocked: true,
+      openVaultIds: [VAULT_ID, SHARED_ID],
+    });
+    expect(h.engine.status().notices).toContainEqual({
+      key: 'errors.vault_deleted',
+      tone: 'warning',
+      vaultId: WORK_ID,
+      params: { vault: 'Work' },
+    });
+    expect(await h.cache.getVault(WORK_ID)).toBeUndefined();
+  });
+
+  it('locks every open vault on "lock all", live or seen later in the count', async () => {
+    const { server } = await family({ shared: true });
+    const { h } = await opened(server);
+    expect(h.engine.status().openVaultIds).toHaveLength(3);
+    h.events[0]!.handlers.onEvent({ event: 'lock_state', lock_seq: 0 });
+    expect(h.engine.status().openVaultIds).toHaveLength(3);
+    h.events[0]!.handlers.onEvent({ event: 'lock_state', lock_seq: 1 });
+    await until(() => !h.engine.status().unlocked);
+    expect(h.engine.status()).toMatchObject({ unlocked: false, openVaultIds: [], entries: 0 });
+    expect(() => h.engine.logins('https://tv.example.net')).toThrow(/locked/);
+
+    await h.engine.unlock(VAULT_ID, PASSWORD);
+    await h.engine.whenIdle();
+    expect(h.engine.status().openVaultIds).toHaveLength(3);
+    h.events.at(-1)!.handlers.onEvent({ event: 'lock_requested', lock_seq: 2 });
+    await until(() => !h.engine.status().unlocked);
+    expect(h.engine.status().openVaultIds).toEqual([]);
+    expect(h.pinVoids).toContain(null);
+  });
+
+  it('a lock while linked vaults are still opening leaves none of them open', async () => {
+    const { server } = await family({ shared: true });
+    const h = engineHarness(server, new MemoryCache());
+    engines.push(h.engine);
+    await h.engine.unlock(VAULT_ID, PASSWORD);
+    await h.engine.lock('manual');
+    await h.engine.whenIdle();
+    expect(h.engine.status()).toMatchObject({ unlocked: false, openVaultIds: [] });
   });
 });

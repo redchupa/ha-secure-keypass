@@ -13,6 +13,7 @@
  */
 import { isSealedBundle, type SealedBundle } from '@haskp/core/quickunlock/format';
 import { isBase64Of32, isCredentialId } from '@haskp/core/quickunlock/webauthn';
+import type { Envelope } from '@haskp/core/sharing/envelope';
 import type { LoginDetail, LoginSummary } from '@haskp/core/vault';
 import type { ExtensionSettings } from './settings';
 import { isServerOrigin, sanitizeSettings } from './settings';
@@ -36,6 +37,15 @@ export interface Notice {
   key: string;
   params?: Record<string, string | number>;
   tone: 'info' | 'warning' | 'error';
+  /** The open vault the notice is about, when it is not the one unlocked first (M9). */
+  vaultId?: string;
+}
+
+/** This user's side of a shared vault (M9), as Home Assistant lists it. */
+export interface VaultShare {
+  role: 'owner' | 'member';
+  /** The vault key sealed to this user's sharing key; null while it waits for the owner. */
+  envelope: Envelope | null;
 }
 
 export interface VaultSummary {
@@ -44,6 +54,25 @@ export interface VaultSummary {
   revision: number;
   /** Bumped by the server whenever an upload carries a new master key (voids quick unlock). */
   credentials_epoch: number;
+  /** The Home Assistant user who owns the vault (M9). */
+  owner_user_id?: string;
+  /** Set for a shared vault: it opens with the sharing key, never with a password. */
+  share?: VaultShare;
+}
+
+/**
+ * Entries of every open vault reach the popup and pages (M9), and two vaults
+ * may hold entries with the same uuid (a group imported from one into the
+ * other). Every entry the engine names is therefore `<vault id>:<uuid>`.
+ */
+export function entryRef(vaultId: string, entryId: string): string {
+  return `${vaultId}:${entryId}`;
+}
+
+/** The vault and entry an `entryRef` names; a bare uuid names no vault (`vaultId` null). */
+export function parseEntryRef(ref: string): { vaultId: string | null; entryId: string } {
+  const match = /^([0-9a-f]{32}):(.+)$/.exec(ref);
+  return match ? { vaultId: match[1]!, entryId: match[2]! } : { vaultId: null, entryId: ref };
 }
 
 /** A passkey registered for quick unlock in this browser (no secrets). */
@@ -74,7 +103,10 @@ export interface SealedPin {
 
 export interface EngineStatus {
   unlocked: boolean;
+  /** The vault unlocked with a password, passkey or PIN: new logins are saved there. */
   vaultId: string | null;
+  /** Every open vault, that one first, then linked and shared vaults it opened (M9). */
+  openVaultIds: string[];
   /** Opened from the encrypted cache because Home Assistant was unreachable. */
   offline: boolean;
   sync: SyncState;
@@ -168,9 +200,9 @@ export type UiRequest =
   | { kind: 'vault.key_file_forget'; vaultId: string }
   | { kind: 'vault.lock' }
   | { kind: 'vault.sync' }
-  | { kind: 'vault.rollback'; choice: 'keep_mine' | 'use_server' }
-  | { kind: 'vault.export_pending' }
-  | { kind: 'vault.discard_pending' }
+  | { kind: 'vault.rollback'; choice: 'keep_mine' | 'use_server'; vaultId?: string }
+  | { kind: 'vault.export_pending'; vaultId?: string }
+  | { kind: 'vault.discard_pending'; vaultId?: string }
   | { kind: 'entry.search'; query: string }
   | { kind: 'entry.detail'; entryId: string }
   | { kind: 'entry.reveal'; entryId: string }
@@ -181,7 +213,7 @@ export type UiRequest =
   | { kind: 'entry.add'; fields: EntryInput; groupId?: string | null }
   | { kind: 'entry.update'; entryId: string; fields: Partial<EntryInput> }
   | { kind: 'entry.same'; url: string; userName: string }
-  | { kind: 'notice.dismiss'; key: string }
+  | { kind: 'notice.dismiss'; key: string; vaultId?: string }
   | { kind: 'auth.login'; server: string }
   | { kind: 'auth.paste'; server: string; token: string }
   | { kind: 'auth.logout' }
@@ -214,9 +246,9 @@ export type EngineRequest =
   | { op: 'key_file_forget'; vaultId: string }
   | { op: 'lock'; reason: LockReason }
   | { op: 'sync' }
-  | { op: 'rollback'; choice: 'keep_mine' | 'use_server' }
-  | { op: 'export_pending' }
-  | { op: 'discard_pending' }
+  | { op: 'rollback'; choice: 'keep_mine' | 'use_server'; vaultId?: string }
+  | { op: 'export_pending'; vaultId?: string }
+  | { op: 'discard_pending'; vaultId?: string }
   | { op: 'logins'; url: string; formUrl?: string; httpAuth?: boolean }
   | { op: 'fill_values'; entryId: string; url: string; formUrl?: string; httpAuth?: boolean }
   | { op: 'totp'; entryId: string; url?: string; formUrl?: string }
@@ -235,8 +267,15 @@ export type EngineRequest =
   | { op: 'add'; fields: EntryInput; groupId?: string | null; icon?: string }
   | { op: 'update'; entryId: string; fields: Partial<EntryInput> }
   | { op: 'same'; url: string; userName: string }
-  | { op: 'dismiss'; key: string }
-  | { op: 'configure'; matchScheme: boolean; bestMatchOnly?: boolean; allowExpired?: boolean }
+  | { op: 'dismiss'; key: string; vaultId?: string }
+  | {
+      op: 'configure';
+      matchScheme: boolean;
+      bestMatchOnly?: boolean;
+      allowExpired?: boolean;
+      /** Logins of every open vault, not just the one unlocked first (M9). */
+      searchAll?: boolean;
+    }
   | { op: 'forget' }
   | { op: 'quick_list' }
   | {
@@ -425,9 +464,9 @@ const UI_SHAPES: Record<UiRequest['kind'], [Record<string, Check>, Record<string
   'vault.key_file_forget': [{ vaultId: isVaultId }],
   'vault.lock': [{}],
   'vault.sync': [{}],
-  'vault.rollback': [{ choice: isChoice }],
-  'vault.export_pending': [{}],
-  'vault.discard_pending': [{}],
+  'vault.rollback': [{ choice: isChoice }, { vaultId: isVaultId }],
+  'vault.export_pending': [{}, { vaultId: isVaultId }],
+  'vault.discard_pending': [{}, { vaultId: isVaultId }],
   'entry.search': [{ query: text(200) }],
   'entry.detail': [{ entryId: isEntryId }],
   'entry.reveal': [{ entryId: isEntryId }],
@@ -438,7 +477,7 @@ const UI_SHAPES: Record<UiRequest['kind'], [Record<string, Check>, Record<string
   'entry.add': [{ fields: isEntryInput }, { groupId: isGroupIdOrNull }],
   'entry.update': [{ entryId: isEntryId, fields: isEntryPatch }],
   'entry.same': [{ url: text(ENTRY_LIMITS.url), userName: text(ENTRY_LIMITS.userName) }],
-  'notice.dismiss': [{ key: nonEmpty(80) }],
+  'notice.dismiss': [{ key: nonEmpty(80) }, { vaultId: isVaultId }],
   'auth.login': [{ server: isServerOrigin }],
   'auth.paste': [{ server: isServerOrigin, token: nonEmpty(2048) }],
   'auth.logout': [{}],
@@ -493,9 +532,9 @@ const ENGINE_SHAPES: Record<EngineRequest['op'], [Record<string, Check>, Record<
     key_file_forget: [{ vaultId: isVaultId }],
     lock: [{ reason: text(20) }],
     sync: [{}],
-    rollback: [{ choice: isChoice }],
-    export_pending: [{}],
-    discard_pending: [{}],
+    rollback: [{ choice: isChoice }, { vaultId: isVaultId }],
+    export_pending: [{}, { vaultId: isVaultId }],
+    discard_pending: [{}, { vaultId: isVaultId }],
     logins: [{ url: text(8192) }, { formUrl: text(8192), httpAuth: isBoolean }],
     fill_values: [
       { entryId: isEntryId, url: text(8192) },
@@ -519,8 +558,11 @@ const ENGINE_SHAPES: Record<EngineRequest['op'], [Record<string, Check>, Record<
     add: [{ fields: isEntryInput }, { groupId: isGroupIdOrNull, icon: isIcon }],
     update: [{ entryId: isEntryId, fields: isEntryPatch }],
     same: [{ url: text(ENTRY_LIMITS.url), userName: text(ENTRY_LIMITS.userName) }],
-    dismiss: [{ key: nonEmpty(80) }],
-    configure: [{ matchScheme: isBoolean }, { bestMatchOnly: isBoolean, allowExpired: isBoolean }],
+    dismiss: [{ key: nonEmpty(80) }, { vaultId: isVaultId }],
+    configure: [
+      { matchScheme: isBoolean },
+      { bestMatchOnly: isBoolean, allowExpired: isBoolean, searchAll: isBoolean },
+    ],
     forget: [{}],
     quick_list: [{}],
     quick_register: [

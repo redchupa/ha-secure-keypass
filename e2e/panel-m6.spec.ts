@@ -24,6 +24,8 @@ const CARD_COMMANDS = [
   'ha_secure_keypass/vaults/list',
   'ha_secure_keypass/prefs/get',
   'ha_secure_keypass/quick_unlock/list',
+  // M9: the card reads (never changes) the user's sharing key record.
+  'ha_secure_keypass/sharing/identity/get',
 ];
 
 let server: Server;

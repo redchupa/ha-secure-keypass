@@ -16,9 +16,22 @@
  * - Panel quick unlock (M5, PLAN.md §4.10) is the documented exception the
  *   user opts into: WebAuthn runs in the shell (the sandboxed frame has no
  *   origin to run it), so the PRF output reaches the frame through the shell.
+ * - Shared vaults (M9) add public keys and envelopes: vault keys sealed in
+ *   the frame to each member's public key. They are ciphertext to the shell
+ *   and to the server.
  */
 import { isBase64Of32, isCredentialId } from './quickunlock/webauthn';
 import { isHibpPrefix, MAX_RANGE_BYTES } from './reports/hibp-range';
+import {
+  isEnvelope,
+  isEnvelopeMap,
+  KEY_B64_RE,
+  KEY_ID_RE,
+  USER_ID_RE,
+  type Envelope,
+} from './sharing/envelope';
+
+export type { Envelope } from './sharing/envelope';
 
 export const PROTOCOL_VERSION = 1;
 
@@ -30,6 +43,8 @@ const MAX_URL = 2048;
 const MAX_LANGUAGE = 35;
 const MAX_PASSKEY_LABEL = 64;
 const MAX_PASSKEYS = 10;
+/** Home Assistant user names as shown next to shared vaults (M9). */
+const MAX_PERSON_NAME = 100;
 /** A sealed quick-unlock bundle as the server stores it (opaque base64). */
 const QUICK_BUNDLE = /^[A-Za-z0-9+/]{4,2048}={0,2}$/;
 
@@ -60,6 +75,58 @@ export interface VaultMeta {
   credentials_epoch: number;
   /** The owner publishes the vault's statistics as Home Assistant sensors (M6). */
   publish_stats?: boolean;
+  /** The Home Assistant user who owns the vault (M9; missing from older servers). */
+  owner_user_id?: string;
+  /** Users the owner shares the vault with (M9). */
+  members?: string[];
+  /** Set when the vault is shared (M9): this user's part in it. */
+  share?: ShareInfo | null;
+}
+
+/** The viewer's part in a shared vault (M9). */
+export interface ShareInfo {
+  role: 'owner' | 'member';
+  /** The vault key sealed to this user; null until the owner seals it to them. */
+  envelope: Envelope | null;
+  /** A member left: the owner's client gives the vault a new key. */
+  rotation_needed: boolean;
+}
+
+/** The user's registered sharing key (`sharing/identity/get`, M9). */
+export interface IdentityInfo {
+  key_id: string;
+  public_key: string;
+  /** The user's own vault that keeps the private half. */
+  vault_id: string;
+  created_at: string;
+}
+
+/** Someone the user can share with (`sharing/directory`, M9). */
+export interface DirectoryUser {
+  user_id: string;
+  name: string;
+  key_id: string;
+  public_key: string;
+}
+
+/** One person in a shared vault (`vaults/members/list`, M9). */
+export interface MemberInfo {
+  user_id: string;
+  name: string;
+  /** The key their copy of the vault key is sealed to (null: none). */
+  key_id: string | null;
+  sealed_at: string | null;
+  /** Their registered sharing key now; a different key id means "seal again". */
+  identity: { key_id: string; public_key: string } | null;
+}
+
+export interface MembersView {
+  vault_id: string;
+  owner: MemberInfo;
+  members: MemberInfo[];
+  credentials_epoch: number;
+  rotation_needed: boolean;
+  max_members: number;
 }
 
 /** A passkey registered for panel quick unlock (`quick_unlock/list`, M5). */
@@ -261,6 +328,8 @@ export interface InitMessage {
   mode?: FrameMode;
   /** Card mode: the vault the card shows (the first one when missing). */
   vault_id?: string;
+  /** The Home Assistant user (M9: envelopes name the user they are sealed to). */
+  user_id?: string;
 }
 
 // ------------------------------------------------------- frame → shell
@@ -281,6 +350,14 @@ export const FRAME_WS_COMMANDS = [
   'quick_unlock/put',
   'quick_unlock/delete',
   'stats/report',
+  // M9: sharing keys, the directory and members of shared vaults.
+  'sharing/identity/get',
+  'sharing/identity/set',
+  'sharing/identity/delete',
+  'sharing/directory',
+  'vaults/members/list',
+  'vaults/members/add',
+  'vaults/members/remove',
 ] as const;
 export type FrameWsCommand = (typeof FRAME_WS_COMMANDS)[number];
 
@@ -295,9 +372,22 @@ export type FrameToShell =
       data: ArrayBuffer;
       /** The ciphertext carries a new master key (server bumps credentials_epoch). */
       credentials_changed?: boolean;
+      /** A shared vault's new key, sealed to the owner and each member (M9). */
+      envelopes?: Record<string, Envelope>;
     }
   | { type: 'request_backup'; req: number; vault_id: string; revision: number }
-  | { type: 'create_vault'; req: number; label: string; data: ArrayBuffer }
+  | {
+      type: 'create_vault';
+      req: number;
+      label: string;
+      data: ArrayBuffer;
+      /**
+       * A new shared vault (M9): the id the frame chose and the vault key
+       * sealed to the owner for that id. Both or neither.
+       */
+      vault_id?: string;
+      envelopes?: Record<string, Envelope>;
+    }
   | { type: 'ws_call'; req: number; command: FrameWsCommand; payload: Record<string, unknown> }
   | { type: 'open_url'; url: string }
   | { type: 'stash_clear'; vault_id: string }
@@ -337,8 +427,11 @@ export const FRAME_TO_SHELL: readonly FrameToShellType[] = [
 // ------------------------------------------------------- shell → frame
 
 export type ServerEvent =
-  | { event: 'vault_updated'; vault_id: string; revision: number }
+  /** `meta_only`: members or envelopes changed, not the vault body (M9). */
+  | { event: 'vault_updated'; vault_id: string; revision: number; meta_only?: boolean }
   | { event: 'vault_deleted'; vault_id: string }
+  /** Someone shared a vault with this user (M9). */
+  | { event: 'vault_added'; vault_id: string }
   | { event: 'lock_requested' }
   | { event: 'prefs_updated'; prefs: Prefs };
 
@@ -435,6 +528,11 @@ const isLanguage = (value: unknown): boolean =>
 /** A statistics count (M6): a whole number, far above any real vault. */
 const isCount = (value: unknown): boolean =>
   Number.isSafeInteger(value) && (value as number) >= 0 && (value as number) <= 10_000_000;
+const isKeyId = (value: unknown): boolean => typeof value === 'string' && KEY_ID_RE.test(value);
+const isPublicKey = (value: unknown): boolean =>
+  typeof value === 'string' && KEY_B64_RE.test(value);
+export const isUserId = (value: unknown): boolean =>
+  typeof value === 'string' && USER_ID_RE.test(value);
 /** `Date.prototype.toISOString()` output (UTC). */
 const isIsoTime = (value: unknown): boolean =>
   typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?Z$/.test(value);
@@ -630,6 +728,20 @@ const WS_PAYLOADS: Record<FrameWsCommand, (payload: unknown) => boolean> = {
       expired: isCount,
       next_expiry: (v) => v === null || isIsoTime(v),
     }),
+  'sharing/identity/get': (p) => matches(p, {}),
+  // Public halves only: the private key never leaves the vault (I1).
+  'sharing/identity/set': (p) =>
+    matches(
+      p,
+      { key_id: isKeyId, public_key: isPublicKey, vault_id: isVaultId },
+      { replace: isBool },
+    ),
+  'sharing/identity/delete': (p) => matches(p, {}),
+  'sharing/directory': (p) => matches(p, {}),
+  'vaults/members/list': (p) => matches(p, { vault_id: isVaultId }),
+  'vaults/members/add': (p) =>
+    matches(p, { vault_id: isVaultId, user_id: isUserId, envelope: isEnvelope }),
+  'vaults/members/remove': (p) => matches(p, { vault_id: isVaultId, user_id: isUserId }),
 };
 
 const isPasskeyRef = (value: unknown): boolean =>
@@ -648,12 +760,19 @@ const FRAME_SHAPES: Record<FrameToShellType, (message: unknown) => boolean> = {
         last_synced_at: isTime,
         data: isBuffer,
       },
-      { credentials_changed: isBool },
-    ),
+      { credentials_changed: isBool, envelopes: isEnvelopeMap },
+    ) &&
+    // Envelopes only travel with the new key they seal (the server agrees).
+    (!Object.hasOwn(m as object, 'envelopes') ||
+      (m as { credentials_changed?: unknown }).credentials_changed === true),
   request_backup: (m) =>
     matches(m, { type: isString(20), req: isInt, vault_id: isVaultId, revision: isPositiveInt }),
   create_vault: (m) =>
-    matches(m, { type: isString(20), req: isInt, label: isLabel, data: isBuffer }),
+    matches(
+      m,
+      { type: isString(20), req: isInt, label: isLabel, data: isBuffer },
+      { vault_id: isVaultId, envelopes: isEnvelopeMap },
+    ) && Object.hasOwn(m as object, 'vault_id') === Object.hasOwn(m as object, 'envelopes'),
   ws_call: (m) =>
     matches(m, {
       type: isString(20),
@@ -731,6 +850,90 @@ export function toVaultMeta(value: unknown): VaultMeta | null {
     icon: isOptionalIcon(raw.icon) && raw.icon ? (raw.icon as string) : null,
     credentials_epoch: isInt(raw.credentials_epoch) ? (raw.credentials_epoch as number) : 0,
     publish_stats: raw.publish_stats === true,
+    ...(isUserId(raw.owner_user_id) ? { owner_user_id: raw.owner_user_id as string } : {}),
+    members: Array.isArray(raw.members) ? raw.members.filter(isUserId) : [],
+    share: toShareInfo(raw.share),
+  };
+}
+
+/** The viewer's sharing record of a vault, or null when the vault is not shared. */
+export function toShareInfo(value: unknown): ShareInfo | null {
+  if (!isObject(value)) return null;
+  const { role, envelope, rotation_needed } = value;
+  if (role !== 'owner' && role !== 'member') return null;
+  return {
+    role,
+    envelope: isEnvelope(envelope) ? envelope : null,
+    rotation_needed: rotation_needed === true,
+  };
+}
+
+/** The sharing key record from `sharing/identity/get` (null when there is none). */
+export function toIdentityInfo(value: unknown): IdentityInfo | null {
+  if (!isObject(value)) return null;
+  const { key_id, public_key, vault_id, created_at } = value;
+  if (
+    !isKeyId(key_id) ||
+    !isPublicKey(public_key) ||
+    !isVaultId(vault_id) ||
+    typeof created_at !== 'string' ||
+    created_at.length > 40
+  ) {
+    return null;
+  }
+  return {
+    key_id: key_id as string,
+    public_key: public_key as string,
+    vault_id: vault_id as string,
+    created_at,
+  };
+}
+
+const personName = (value: unknown): string =>
+  typeof value === 'string' ? value.slice(0, MAX_PERSON_NAME) : '';
+
+/** A person from `sharing/directory`. */
+export function toDirectoryUser(value: unknown): DirectoryUser | null {
+  if (!isObject(value)) return null;
+  const { user_id, name, key_id, public_key } = value;
+  if (!isUserId(user_id) || !isKeyId(key_id) || !isPublicKey(public_key)) return null;
+  return {
+    user_id: user_id as string,
+    name: personName(name),
+    key_id: key_id as string,
+    public_key: public_key as string,
+  };
+}
+
+function toMemberInfo(value: unknown): MemberInfo | null {
+  if (!isObject(value)) return null;
+  const { user_id, name, key_id, sealed_at, identity } = value;
+  if (!isUserId(user_id)) return null;
+  const current = isObject(identity) ? identity : null;
+  return {
+    user_id: user_id as string,
+    name: personName(name),
+    key_id: isKeyId(key_id) ? (key_id as string) : null,
+    sealed_at: typeof sealed_at === 'string' && sealed_at.length <= 40 ? sealed_at : null,
+    identity:
+      current && isKeyId(current.key_id) && isPublicKey(current.public_key)
+        ? { key_id: current.key_id as string, public_key: current.public_key as string }
+        : null,
+  };
+}
+
+/** The owner and members of a shared vault from `vaults/members/list`. */
+export function toMembersView(value: unknown): MembersView | null {
+  if (!isObject(value)) return null;
+  const owner = toMemberInfo(value.owner);
+  if (!isVaultId(value.vault_id) || !owner || !Array.isArray(value.members)) return null;
+  return {
+    vault_id: value.vault_id as string,
+    owner,
+    members: value.members.map(toMemberInfo).filter((m): m is MemberInfo => m !== null),
+    credentials_epoch: isInt(value.credentials_epoch) ? (value.credentials_epoch as number) : 0,
+    rotation_needed: value.rotation_needed === true,
+    max_members: intIn(0, 100)(value.max_members) ? (value.max_members as number) : 10,
   };
 }
 
@@ -843,8 +1046,13 @@ function isServerEvent(value: unknown): value is ServerEvent {
   if (!isObject(value)) return false;
   switch (value.event) {
     case 'vault_updated':
-      return isVaultId(value.vault_id) && isPositiveInt(value.revision);
+      return (
+        isVaultId(value.vault_id) &&
+        isPositiveInt(value.revision) &&
+        (value.meta_only === undefined || value.meta_only === true)
+      );
     case 'vault_deleted':
+    case 'vault_added':
       return isVaultId(value.vault_id);
     case 'lock_requested':
       return true;
@@ -937,6 +1145,6 @@ export function isInitMessage(data: unknown): data is InitMessage {
       vaults: (list) => Array.isArray(list) && list.every(isVaultMeta),
       pending: (list) => Array.isArray(list) && list.every(isPending),
     },
-    { mode: (m) => m === 'panel' || m === 'card', vault_id: isVaultId },
+    { mode: (m) => m === 'panel' || m === 'card', vault_id: isVaultId, user_id: isUserId },
   );
 }

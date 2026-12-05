@@ -7,6 +7,7 @@
  */
 import {
   isInitMessage,
+  type Envelope,
   parseFrameMessage,
   parseShellMessage,
   PROTOCOL_VERSION,
@@ -156,6 +157,7 @@ export class ShellLink {
     data: ArrayBuffer,
     lastSyncedAt: number,
     credentialsChanged = false,
+    envelopes?: Record<string, Envelope>,
   ): Promise<VaultMeta> {
     const message = {
       type: 'upload' as const,
@@ -164,6 +166,7 @@ export class ShellLink {
       last_synced_at: lastSyncedAt,
       data,
       ...(credentialsChanged ? { credentials_changed: true } : {}),
+      ...(credentialsChanged && envelopes ? { envelopes } : {}),
     };
     const reply = await this.#request(message, [data]);
     if (reply.type !== 'upload_result') throw new ShellError('bad_reply');
@@ -178,8 +181,19 @@ export class ShellLink {
     return reply.vault;
   }
 
-  async createVault(label: string, data: ArrayBuffer): Promise<VaultMeta> {
-    const reply = await this.#request({ type: 'create_vault', label, data }, [data]);
+  /** Creates a vault; a shared one (M9) comes with the id its envelopes name. */
+  async createVault(
+    label: string,
+    data: ArrayBuffer,
+    shared?: { vaultId: string; envelopes: Record<string, Envelope> },
+  ): Promise<VaultMeta> {
+    const message = {
+      type: 'create_vault' as const,
+      label,
+      data,
+      ...(shared ? { vault_id: shared.vaultId, envelopes: shared.envelopes } : {}),
+    };
+    const reply = await this.#request(message, [data]);
     if (reply.type !== 'upload_result') throw new ShellError('bad_reply');
     if (!reply.ok) throw new ShellError(reply.code, reply.status);
     return reply.vault;

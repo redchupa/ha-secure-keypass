@@ -358,6 +358,18 @@ export function resolvedField(
   return resolvePlaceholders(db, entry, fieldValue(entry, name), options);
 }
 
+/**
+ * The entry a whole-value reference points to in `db`, or `undefined`
+ * (Entry::resolveReference; KeeShare export uses it to tell references
+ * inside the shared group from those that leave it).
+ */
+export function referencedEntry(db: Kdbx, entry: KdbxEntry, text: string): KdbxEntry | undefined {
+  const match = /^\{REF:([TUPANI])@([TUPANIO]):((?:[^{}]|\{[^}]*\})+)\}$/i.exec(text);
+  if (!match) return undefined;
+  const searchText = new Resolver(db, {}).multiple(entry, match[3]!, MAX_DEPTH);
+  return findReferenced(db, match[2]!.toUpperCase(), searchText);
+}
+
 /** Does the text contain a placeholder or reference (EntryPlaceholders::containsPlaceholder)? */
 export function containsPlaceholder(text: string): boolean {
   for (const [start, end] of placeholderMatches(text)) {

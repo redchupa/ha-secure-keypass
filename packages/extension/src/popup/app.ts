@@ -45,6 +45,7 @@ import {
   errorCode,
   ENTRY_LIMITS,
   KEY_FILE_MAX_BYTES,
+  parseEntryRef,
   type EngineStatus,
   type EntryInput,
   type GroupChoice,
@@ -354,7 +355,7 @@ export class PopupApp extends LitElement {
       const wasReady = this.state?.status === 'ready';
       this.state = state;
       if (state.vaults?.length) this.vaults = state.vaults;
-      this.selectedVault ??= state.settings.vaultId ?? state.vaults[0]?.vault_id ?? null;
+      if (!this.#canUnlock(this.selectedVault)) this.selectedVault = this.#defaultVault();
       if (state.status === 'locked' && (first || this.vaults.length === 0)) void this.#loadVaults();
       if (state.status === 'ready') {
         // Remote changes and unlocks both arrive here: refresh what is on screen.
@@ -376,13 +377,48 @@ export class PopupApp extends LitElement {
   async #loadVaults(): Promise<void> {
     try {
       this.vaults = (await askBackground<VaultSummary[] | null>({ kind: 'vault.list' })) ?? [];
-      if (!this.vaults.some((vault) => vault.vault_id === this.selectedVault)) {
-        this.selectedVault = this.state?.settings.vaultId ?? this.vaults[0]?.vault_id ?? null;
-      }
+      if (!this.#canUnlock(this.selectedVault)) this.selectedVault = this.#defaultVault();
     } catch {
       // Offline: the cached list (from `state`) stays.
     }
     await this.#loadKeyFiles();
+  }
+
+  /**
+   * Vaults the unlock screen offers: the user's own. A shared vault opens
+   * with the sharing key, after the vault keeping it (M9).
+   */
+  #ownVaults(): VaultSummary[] {
+    return this.vaults.filter((vault) => !vault.share);
+  }
+
+  /** Whether `vaultId` may stay chosen (any id while no list is known yet). */
+  #canUnlock(vaultId: string | null): boolean {
+    if (vaultId === null) return false;
+    return (
+      this.vaults.length === 0 || this.#ownVaults().some((vault) => vault.vault_id === vaultId)
+    );
+  }
+
+  /** The vault set for this browser if it is one of the user's own, else the first of those. */
+  #defaultVault(): string | null {
+    const chosen = this.state?.settings.vaultId ?? null;
+    if (this.vaults.length === 0) return chosen;
+    return this.#canUnlock(chosen) ? chosen : (this.#ownVaults()[0]?.vault_id ?? null);
+  }
+
+  #vaultLabel(vaultId: string): string {
+    const vault = this.vaults.find((item) => item.vault_id === vaultId);
+    if (!vault) return vaultId.slice(0, 8);
+    return vault.share ? `${vault.label} ${t('vaults.shared')}` : vault.label;
+  }
+
+  /** The vault of an entry when it is not the one unlocked (several vaults open, M9). */
+  #otherVault(ref: string): string | null {
+    const engine = this.state?.engine;
+    if (!engine || engine.openVaultIds.length < 2) return null;
+    const { vaultId } = parseEntryRef(ref);
+    return vaultId !== null && vaultId !== engine.vaultId ? this.#vaultLabel(vaultId) : null;
   }
 
   async #loadKeyFiles(): Promise<void> {
@@ -823,9 +859,12 @@ export class PopupApp extends LitElement {
     if (server) void chrome.tabs.create({ url: `${server}/secure-keypass` });
   }
 
-  async #exportPending(): Promise<void> {
+  async #exportPending(vaultId?: string): Promise<void> {
     const file = await this.#run(() =>
-      askBackground<{ name: string; base64: string } | null>({ kind: 'vault.export_pending' }),
+      askBackground<{ name: string; base64: string } | null>({
+        kind: 'vault.export_pending',
+        ...(vaultId ? { vaultId } : {}),
+      }),
     );
     if (!file) return;
     const bytes = Uint8Array.from(atob(file.base64), (char) => char.charCodeAt(0));
@@ -837,9 +876,11 @@ export class PopupApp extends LitElement {
     setTimeout(() => URL.revokeObjectURL(url), 10_000);
   }
 
-  async #discardPending(): Promise<void> {
+  async #discardPending(vaultId?: string): Promise<void> {
     if (!confirm(t('unlock.discard_pending_confirm'))) return;
-    await this.#run(() => askBackground({ kind: 'vault.discard_pending' }));
+    await this.#run(() =>
+      askBackground({ kind: 'vault.discard_pending', ...(vaultId ? { vaultId } : {}) }),
+    );
     await this.#refresh();
   }
 
@@ -938,10 +979,14 @@ export class PopupApp extends LitElement {
 
   #lockedView(state: UiState): TemplateResult {
     const engine = state.engine;
-    if (this.vaults.length === 0) {
+    const own = this.#ownVaults();
+    if (own.length === 0) {
+      // Only shared vaults: they open with the sharing key kept in one of the user's own.
       return html`<section class="stack">
         <h2>${t('unlock.title')}</h2>
-        <p class="muted">${t('ext.popup.no_vaults')}</p>
+        <p class="muted">
+          ${this.vaults.length === 0 ? t('ext.popup.no_vaults') : t('sharing.needs_key')}
+        </p>
         <div class="actions">
           <button class="outlined" @click=${() => this.#openPanel()}>
             ${t('ext.popup.open_panel')}
@@ -957,7 +1002,7 @@ export class PopupApp extends LitElement {
       ${this.#notices(engine?.notices ?? [])}
       ${engine?.pending ? html`<p class="notice warning small">${t('unlock.pending_notice')}</p>` : nothing}
       ${
-        this.vaults.length > 1
+        own.length > 1
           ? html`<label
               >${t('unlock.vault_label')}
               <select
@@ -967,7 +1012,7 @@ export class PopupApp extends LitElement {
                   this.keyFile = null;
                 }}
               >
-                ${this.vaults.map(
+                ${own.map(
                   (vault) =>
                     html`<option
                       value=${vault.vault_id}
@@ -978,7 +1023,7 @@ export class PopupApp extends LitElement {
                 )}
               </select>
             </label>`
-          : html`<p class="muted ellipsis">${this.vaults[0]?.label}</p>`
+          : html`<p class="muted ellipsis">${own[0]?.label}</p>`
       }
       ${this.#quickUnlock(state)}
       ${
@@ -1117,56 +1162,74 @@ export class PopupApp extends LitElement {
 
   #notices(notices: Notice[]): TemplateResult | typeof nothing {
     if (notices.length === 0) return nothing;
-    return html`${notices.map(
-      (notice) =>
-        html`<div class="notice ${notice.tone}" role="status">
-          ${icon(mdiAlertOutline)}
-          <div class="grow stack">
-            <p>${t(notice.key, notice.params)}</p>
-            ${
-              notice.key === 'sync.rolled_back'
-                ? html`<div class="actions">
-                    <button
-                      class="outlined"
-                      @click=${() => void this.#run(() => askBackground({ kind: 'vault.rollback', choice: 'keep_mine' }))}
-                    >
-                      ${t('sync.keep_mine')}
-                    </button>
-                    <button
-                      class="outlined"
-                      @click=${() => void this.#run(() => askBackground({ kind: 'vault.rollback', choice: 'use_server' }))}
-                    >
-                      ${t('sync.use_server')}
-                    </button>
-                  </div>`
-                : nothing
-            }
-            ${
-              notice.key === 'unlock.pending_unreadable'
-                ? html`<div class="actions">
-                    <button class="outlined" @click=${() => void this.#exportPending()}>
-                      ${icon(mdiTrayArrowDown)} ${t('unlock.download_pending')}
-                    </button>
-                    <button class="danger" @click=${() => void this.#discardPending()}>
-                      ${t('unlock.discard_pending')}
-                    </button>
-                  </div>`
-                : nothing
-            }
-          </div>
-          <button
-            class="icon-button"
-            aria-label=${t('common.close')}
-            @click=${() => void this.#run(() => askBackground({ kind: 'notice.dismiss', key: notice.key }))}
-          >
-            ${icon(mdiClose)}
-          </button>
-        </div>`,
-    )}`;
+    return html`${notices.map((notice) => {
+      const text = t(notice.key, notice.params);
+      // A notice about a vault other than the unlocked one names it (M9).
+      const vault = notice.vaultId ? String(notice.params?.vault ?? '') : '';
+      const scope = notice.vaultId ? { vaultId: notice.vaultId } : {};
+      return html`<div
+        class="notice ${notice.tone}"
+        role="status"
+        data-vault=${notice.vaultId ?? ''}
+      >
+        ${icon(mdiAlertOutline)}
+        <div class="grow stack">
+          ${vault && !text.includes(vault) ? html`<p class="small ellipsis"><strong>${vault}</strong></p>` : nothing}
+          <p>${text}</p>
+          ${
+            notice.key === 'sync.rolled_back'
+              ? html`<div class="actions">
+                  <button
+                    class="outlined"
+                    @click=${() =>
+                      void this.#run(() =>
+                        askBackground({ kind: 'vault.rollback', choice: 'keep_mine', ...scope }),
+                      )}
+                  >
+                    ${t('sync.keep_mine')}
+                  </button>
+                  <button
+                    class="outlined"
+                    @click=${() =>
+                      void this.#run(() =>
+                        askBackground({ kind: 'vault.rollback', choice: 'use_server', ...scope }),
+                      )}
+                  >
+                    ${t('sync.use_server')}
+                  </button>
+                </div>`
+              : nothing
+          }
+          ${
+            notice.key === 'unlock.pending_unreadable'
+              ? html`<div class="actions">
+                  <button class="outlined" @click=${() => void this.#exportPending(notice.vaultId)}>
+                    ${icon(mdiTrayArrowDown)} ${t('unlock.download_pending')}
+                  </button>
+                  <button class="danger" @click=${() => void this.#discardPending(notice.vaultId)}>
+                    ${t('unlock.discard_pending')}
+                  </button>
+                </div>`
+              : nothing
+          }
+        </div>
+        <button
+          class="icon-button"
+          aria-label=${t('common.close')}
+          @click=${() =>
+            void this.#run(() =>
+              askBackground({ kind: 'notice.dismiss', key: notice.key, ...scope }),
+            )}
+        >
+          ${icon(mdiClose)}
+        </button>
+      </div>`;
+    })}`;
   }
 
   #loginRow(login: LoginSummary, canFill: boolean): TemplateResult {
     const title = login.title || hostOf(login.url) || t('table.untitled');
+    const vault = this.#otherVault(login.id);
     return html`<li data-entry=${login.id}>
       <button
         class="login-main"
@@ -1175,7 +1238,9 @@ export class PopupApp extends LitElement {
       >
         <span class="login-title ellipsis">${title}</span>
         <span class="small muted ellipsis"
-          >${login.userName || '—'}${login.groupName ? ` · ${login.groupName}` : ''}</span
+          >${login.userName || '—'}${login.groupName ? ` · ${login.groupName}` : ''}${
+            vault ? ` · ${vault}` : ''
+          }</span
         >
         ${login.insecure ? html`<span class="tag">${t('ext.popup.insecure_login')}</span>` : nothing}
       </button>
@@ -1220,6 +1285,15 @@ export class PopupApp extends LitElement {
     return html`
       ${this.#notices(engine?.notices ?? [])}
       ${engine?.offline ? html`<p class="notice warning small">${t('ext.popup.offline')}</p>` : nothing}
+      ${
+        engine && engine.openVaultIds.length > 1
+          ? html`<p class="small muted ellipsis" id="open-vaults">
+              ${t('ext.popup.open_vaults', {
+                list: engine.openVaultIds.map((id) => this.#vaultLabel(id)).join(' · '),
+              })}
+            </p>`
+          : nothing
+      }
       <section class="stack" aria-labelledby="site-heading">
         <h3 id="site-heading">${t('ext.popup.this_site')}</h3>
         ${tab?.insecure ? html`<p class="notice warning small">${t('ext.popup.insecure_page')}</p>` : nothing}
@@ -1293,6 +1367,13 @@ export class PopupApp extends LitElement {
     return html`<section class="stack" id="detail">
       <h2 class="ellipsis">${detail.title || t('table.untitled')}</h2>
       ${detail.groupName ? html`<p class="small muted">${t('ext.popup.group', { name: detail.groupName })}</p>` : nothing}
+      ${
+        this.#otherVault(detail.id)
+          ? html`<p class="small muted" id="detail-vault">
+              ${t('ext.popup.vault_name', { name: this.#otherVault(detail.id)! })}
+            </p>`
+          : nothing
+      }
       <div class="field">
         <span class="small muted">${t('entry.username_label')}</span>
         <div class="value">

@@ -6,8 +6,14 @@
  * told the sign-in is gone. Server addresses are tried in order on network
  * errors (internal and external address of the same Home Assistant).
  */
+import { isEnvelope, KEY_B64_RE, KEY_ID_RE, USER_ID_RE } from '@haskp/core/sharing/envelope';
 import { ServerRolledBackError, type UploadResult, type VaultTransport } from '@haskp/core/sync';
-import { ExtensionError, type AuthGrant, type VaultSummary } from '../shared/messages';
+import {
+  ExtensionError,
+  type AuthGrant,
+  type VaultShare,
+  type VaultSummary,
+} from '../shared/messages';
 import type { VaultCache } from './cache';
 
 const API = '/api/ha_secure_keypass';
@@ -39,11 +45,48 @@ export function isTransient(error: unknown): boolean {
   );
 }
 
+/** The public half of the user's sharing key and the vault keeping the private half (M9). */
+export interface SharingKeyInfo {
+  key_id: string;
+  public_key: string;
+  vault_id: string;
+}
+
 /** The user's vaults and how many "lock all" requests reached the user so far. */
 export interface VaultList {
   vaults: VaultSummary[];
   /** Null from an older Home Assistant integration that does not count them. */
   lockSeq: number | null;
+  /** The user's Home Assistant id (envelopes are bound to it); null before M9. */
+  userId?: string | null;
+  /** The user's sharing key, if set up; null without one or before M9. */
+  identity?: SharingKeyInfo | null;
+}
+
+const VAULT_ID_RE = /^[0-9a-f]{32}$/;
+
+function toShare(value: unknown): VaultShare | undefined {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const record = value as Record<string, unknown>;
+  if (record.role !== 'owner' && record.role !== 'member') return undefined;
+  const envelope = record.envelope;
+  if (envelope !== null && envelope !== undefined && !isEnvelope(envelope)) return undefined;
+  return { role: record.role, envelope: envelope ?? null };
+}
+
+/** A well-formed sharing key record, else null (the extension then opens no shared vault). */
+export function toSharingKey(value: unknown): SharingKeyInfo | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const record = value as Record<string, unknown>;
+  const { key_id: keyId, public_key: publicKey, vault_id: vaultId } = record;
+  return typeof keyId === 'string' &&
+    KEY_ID_RE.test(keyId) &&
+    typeof publicKey === 'string' &&
+    KEY_B64_RE.test(publicKey) &&
+    typeof vaultId === 'string' &&
+    VAULT_ID_RE.test(vaultId)
+    ? { key_id: keyId, public_key: publicKey, vault_id: vaultId }
+    : null;
 }
 
 export interface VaultApi {
@@ -67,13 +110,24 @@ function toSummary(value: unknown): VaultSummary | null {
     return null;
   }
   const epoch = record.credentials_epoch;
-  return {
+  const summary: VaultSummary = {
     vault_id: record.vault_id,
     label: record.label.slice(0, 100),
     revision: record.revision as number,
     credentials_epoch:
       Number.isSafeInteger(epoch) && (epoch as number) >= 0 ? (epoch as number) : 0,
   };
+  if (typeof record.owner_user_id === 'string' && USER_ID_RE.test(record.owner_user_id)) {
+    summary.owner_user_id = record.owner_user_id;
+  }
+  if (record.share !== null && record.share !== undefined) {
+    // A shared vault never opens with a password: a share this client cannot
+    // read leaves the vault out rather than offering it as a plain one.
+    const share = toShare(record.share);
+    if (!share) return null;
+    summary.share = share;
+  }
+  return summary;
 }
 
 export class HaApi implements VaultApi {
@@ -161,7 +215,12 @@ export class HaApi implements VaultApi {
   async listVaults(): Promise<VaultList> {
     const response = await this.#request(`${API}/vaults`);
     if (!response.ok) throw await HaApi.#error(response);
-    const body = (await response.json()) as { vaults?: unknown; lock_seq?: unknown };
+    const body = (await response.json()) as {
+      vaults?: unknown;
+      lock_seq?: unknown;
+      user_id?: unknown;
+      identity?: unknown;
+    };
     const vaults = Array.isArray(body.vaults)
       ? body.vaults.map(toSummary).filter((v): v is VaultSummary => v !== null)
       : [];
@@ -169,7 +228,9 @@ export class HaApi implements VaultApi {
       Number.isSafeInteger(body.lock_seq) && (body.lock_seq as number) >= 0
         ? (body.lock_seq as number)
         : null;
-    return { vaults, lockSeq };
+    const userId =
+      typeof body.user_id === 'string' && USER_ID_RE.test(body.user_id) ? body.user_id : null;
+    return { vaults, lockSeq, userId, identity: toSharingKey(body.identity) };
   }
 
   /** Ciphertext and revision; null when `knownRevision` is still current (304). */
@@ -220,33 +281,35 @@ export class HaApi implements VaultApi {
 /**
  * SyncClient transport for one vault: downloads revalidate the cached copy
  * (304 → cache), and every copy that matches a server revision is cached.
- * The "lock all" count that comes with each vault list goes to `onLockSeq`.
+ * Each vault list it reads (with the "lock all" count, shares and the
+ * sharing key) goes to `onList`, which also caches it.
  */
 export class HttpVaultTransport implements VaultTransport {
   readonly #api: VaultApi;
   readonly #cache: VaultCache;
   readonly #vaultId: string;
   readonly #now: () => number;
-  readonly #onLockSeq: ((lockSeq: number) => void) | undefined;
+  readonly #onList: ((list: VaultList) => Promise<void>) | undefined;
 
   constructor(
     api: VaultApi,
     cache: VaultCache,
     vaultId: string,
     now: () => number = Date.now,
-    onLockSeq?: (lockSeq: number) => void,
+    onList?: (list: VaultList) => Promise<void>,
   ) {
     this.#api = api;
     this.#cache = cache;
     this.#vaultId = vaultId;
     this.#now = now;
-    this.#onLockSeq = onLockSeq;
+    this.#onList = onList;
   }
 
   async latestRevision(): Promise<number> {
-    const { vaults, lockSeq } = await this.#api.listVaults();
-    if (lockSeq !== null) this.#onLockSeq?.(lockSeq);
-    await this.#cache.putVaultList(vaults);
+    const list = await this.#api.listVaults();
+    const { vaults } = list;
+    if (this.#onList) await this.#onList(list);
+    else await this.#cache.putVaultList(vaults);
     const vault = vaults.find((item) => item.vault_id === this.#vaultId);
     if (!vault) throw new ApiError('not_found', 404);
     return vault.revision;

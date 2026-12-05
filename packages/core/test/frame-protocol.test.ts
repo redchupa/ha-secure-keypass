@@ -6,12 +6,17 @@ import {
   isInitMessage,
   isPrefs,
   isSafeColor,
+  isUserId,
   parseFrameMessage,
   parseShellMessage,
   toBackupInfo,
   toDeviceInfo,
+  toDirectoryUser,
+  toIdentityInfo,
+  toMembersView,
   toPrefs,
   toQuickUnlockInfo,
+  toShareInfo,
   toVaultMeta,
 } from '../src/frame-protocol';
 
@@ -209,16 +214,24 @@ describe('shell → frame', () => {
     };
     expect(isInitMessage(init)).toBe(true);
     expect(isInitMessage({ ...init, v: 2 })).toBe(false);
-    const plain = { ...meta, color: null, icon: null, credentials_epoch: 0, publish_stats: false };
+    const plain = {
+      ...meta,
+      color: null,
+      icon: null,
+      credentials_epoch: 0,
+      publish_stats: false,
+      members: [],
+      share: null,
+    };
+    // An owner that is not a Home Assistant user id is dropped, as are unknown fields.
     expect(toVaultMeta({ ...meta, owner_user_id: 'u1', sha256: 'abc' })).toEqual(plain);
     expect(
       toVaultMeta({ ...meta, color: '#112233', icon: 'mdi:home-lock', credentials_epoch: 2 }),
     ).toEqual({
-      ...meta,
+      ...plain,
       color: '#112233',
       icon: 'mdi:home-lock',
       credentials_epoch: 2,
-      publish_stats: false,
     });
     // The server's stored statistics never reach the frame through the metadata.
     expect(toVaultMeta({ ...meta, publish_stats: true, stats: { entries: 3 } } as never)).toEqual({
@@ -508,5 +521,221 @@ describe('M6 messages', () => {
     expect(isInitMessage({ ...init, mode: 'panel' })).toBe(true);
     expect(isInitMessage({ ...init, mode: 'editor' })).toBe(false);
     expect(isInitMessage({ ...init, mode: 'card', vault_id: '../x' })).toBe(false);
+  });
+});
+
+describe('M9 messages', () => {
+  const SHARED = 'c'.repeat(32);
+  const OWNER = '1'.repeat(32);
+  const MEMBER = '2'.repeat(32);
+  const KEY_ID = '0123456789abcdef';
+  const PUBLIC = 'P'.repeat(43);
+  const envelope = {
+    key_id: KEY_ID,
+    sender_key_id: 'fedcba9876543210',
+    sender_public_key: 'S'.repeat(43),
+    epoch: 2,
+    enc: 'E'.repeat(43),
+    ct: 'C'.repeat(64),
+  };
+  const ws = (command: string, payload: Record<string, unknown>) =>
+    parseFrameMessage({ type: 'ws_call', req: 11, command, payload });
+
+  it('registers only the public half of a sharing key', () => {
+    const set = { key_id: KEY_ID, public_key: PUBLIC, vault_id: VAULT };
+    expect(ws('sharing/identity/set', set)).not.toBeNull();
+    expect(ws('sharing/identity/set', { ...set, replace: true })).not.toBeNull();
+    // The private half never leaves the vault (I1).
+    expect(ws('sharing/identity/set', { ...set, private_key: PUBLIC })).toBeNull();
+    expect(ws('sharing/identity/set', { ...set, public_key: 'P'.repeat(44) })).toBeNull();
+    expect(ws('sharing/identity/set', { ...set, public_key: '+'.repeat(43) })).toBeNull();
+    expect(ws('sharing/identity/set', { ...set, key_id: KEY_ID.toUpperCase() })).toBeNull();
+    expect(ws('sharing/identity/set', { ...set, vault_id: '../x' })).toBeNull();
+    expect(ws('sharing/identity/set', { ...set, replace: 'yes' })).toBeNull();
+    const { vault_id: _vault, ...noVault } = set;
+    expect(ws('sharing/identity/set', noVault)).toBeNull();
+    for (const command of [
+      'sharing/identity/get',
+      'sharing/identity/delete',
+      'sharing/directory',
+    ]) {
+      expect(ws(command, {}), command).not.toBeNull();
+      expect(ws(command, { user_id: MEMBER }), command).toBeNull();
+    }
+  });
+
+  it('adds and removes members with exact payloads', () => {
+    expect(ws('vaults/members/list', { vault_id: SHARED })).not.toBeNull();
+    expect(ws('vaults/members/list', {})).toBeNull();
+    const add = { vault_id: SHARED, user_id: MEMBER, envelope };
+    expect(ws('vaults/members/add', add)).not.toBeNull();
+    // The member's copy of the key is sealed: no plain key, nothing beside the envelope.
+    expect(ws('vaults/members/add', { ...add, vault_key: 'K'.repeat(43) })).toBeNull();
+    for (const bad of [
+      { ...envelope, key: 'K'.repeat(43) },
+      { ...envelope, ct: 'C'.repeat(63) },
+      { ...envelope, enc: 'E'.repeat(42) },
+      { ...envelope, sender_key_id: 'x' },
+      { ...envelope, epoch: -1 },
+      { ...envelope, epoch: 2 ** 32 },
+      { ...envelope, epoch: 1.5 },
+      null,
+    ]) {
+      expect(ws('vaults/members/add', { ...add, envelope: bad }), JSON.stringify(bad)).toBeNull();
+    }
+    expect(ws('vaults/members/add', { ...add, user_id: 'alice' })).toBeNull();
+    const { envelope: _envelope, ...noEnvelope } = add;
+    expect(ws('vaults/members/add', noEnvelope)).toBeNull();
+    expect(ws('vaults/members/remove', { vault_id: SHARED, user_id: MEMBER })).not.toBeNull();
+    expect(ws('vaults/members/remove', { vault_id: SHARED, user_id: MEMBER, envelope })).toBeNull();
+    expect(ws('vaults/members/remove', { vault_id: SHARED })).toBeNull();
+  });
+
+  it('sends envelopes only with the new key they seal', () => {
+    const upload = {
+      type: 'upload',
+      req: 1,
+      vault_id: SHARED,
+      if_match: 3,
+      last_synced_at: 1,
+      data: new ArrayBuffer(8),
+    };
+    const envelopes = { [OWNER]: envelope, [MEMBER]: { ...envelope, key_id: 'abcdefabcdefabcd' } };
+    expect(parseFrameMessage({ ...upload, credentials_changed: true, envelopes })).not.toBeNull();
+    expect(parseFrameMessage({ ...upload, envelopes })).toBeNull();
+    expect(parseFrameMessage({ ...upload, credentials_changed: false, envelopes })).toBeNull();
+    expect(parseFrameMessage({ ...upload, credentials_changed: true, envelopes: {} })).toBeNull();
+    expect(
+      parseFrameMessage({ ...upload, credentials_changed: true, envelopes: { alice: envelope } }),
+    ).toBeNull();
+    const twelve = Object.fromEntries(
+      Array.from({ length: 12 }, (_, i) => [i.toString(16).padStart(32, '0'), envelope]),
+    );
+    expect(
+      parseFrameMessage({ ...upload, credentials_changed: true, envelopes: twelve }),
+    ).toBeNull();
+  });
+
+  it('creates a shared vault with its id and the owner envelope, both or neither', () => {
+    const create = { type: 'create_vault', req: 2, label: 'Family', data: new ArrayBuffer(8) };
+    const envelopes = { [OWNER]: envelope };
+    expect(parseFrameMessage(create)).not.toBeNull();
+    expect(parseFrameMessage({ ...create, vault_id: SHARED, envelopes })).not.toBeNull();
+    expect(parseFrameMessage({ ...create, vault_id: SHARED })).toBeNull();
+    expect(parseFrameMessage({ ...create, envelopes })).toBeNull();
+    expect(parseFrameMessage({ ...create, vault_id: 'C'.repeat(32), envelopes })).toBeNull();
+  });
+
+  it("reads the viewer's share, sharing key and directory entries field by field", () => {
+    expect(toShareInfo({ role: 'member', envelope, rotation_needed: false })).toEqual({
+      role: 'member',
+      envelope,
+      rotation_needed: false,
+    });
+    expect(toShareInfo({ role: 'owner', envelope: null, rotation_needed: true })).toEqual({
+      role: 'owner',
+      envelope: null,
+      rotation_needed: true,
+    });
+    // A damaged envelope is dropped: the vault waits until the owner seals it again.
+    expect(toShareInfo({ role: 'member', envelope: { ...envelope, ct: 'x' } })).toEqual({
+      role: 'member',
+      envelope: null,
+      rotation_needed: false,
+    });
+    expect(toShareInfo({ role: 'admin', envelope })).toBeNull();
+    expect(toShareInfo(null)).toBeNull();
+    expect(toShareInfo('member')).toBeNull();
+
+    const identity = {
+      key_id: KEY_ID,
+      public_key: PUBLIC,
+      vault_id: VAULT,
+      created_at: '2026-12-05T00:00:00+00:00',
+    };
+    expect(toIdentityInfo({ ...identity, private_key: PUBLIC })).toEqual(identity);
+    expect(toIdentityInfo({ ...identity, key_id: 'nope' })).toBeNull();
+    expect(toIdentityInfo({ ...identity, public_key: 'P'.repeat(42) })).toBeNull();
+    expect(toIdentityInfo({ ...identity, created_at: 'x'.repeat(41) })).toBeNull();
+    expect(toIdentityInfo(null)).toBeNull();
+
+    const person = { user_id: MEMBER, name: 'Bob', key_id: KEY_ID, public_key: PUBLIC };
+    expect(toDirectoryUser({ ...person, is_admin: true })).toEqual(person);
+    expect(toDirectoryUser({ ...person, name: 'x'.repeat(500) })?.name).toHaveLength(100);
+    expect(toDirectoryUser({ ...person, name: 5 })?.name).toBe('');
+    expect(toDirectoryUser({ ...person, user_id: 'bob' })).toBeNull();
+    expect(toDirectoryUser({ user_id: MEMBER, name: 'Bob', key_id: KEY_ID })).toBeNull();
+  });
+
+  it('reads the members of a shared vault', () => {
+    const owner = {
+      user_id: OWNER,
+      name: 'Alice',
+      key_id: KEY_ID,
+      sealed_at: '2026-12-05T00:00:00+00:00',
+      identity: { key_id: KEY_ID, public_key: PUBLIC },
+    };
+    const waiting = { user_id: MEMBER, name: 'Bob', key_id: null, sealed_at: null, identity: null };
+    const list = {
+      vault_id: SHARED,
+      owner,
+      members: [waiting, { user_id: 'not-a-user' }],
+      credentials_epoch: 3,
+      rotation_needed: true,
+      max_members: 10,
+    };
+    expect(toMembersView(list)).toEqual({ ...list, members: [waiting] });
+    // A damaged current key reads as none, so the owner is never offered to seal to it.
+    const damaged = { ...owner, identity: { key_id: KEY_ID, public_key: 'short' } };
+    expect(toMembersView({ ...list, owner: damaged })?.owner.identity).toBeNull();
+    expect(toMembersView({ ...list, max_members: 1000 })?.max_members).toBe(10);
+    expect(toMembersView({ ...list, credentials_epoch: -1 })?.credentials_epoch).toBe(0);
+    const { owner: _owner, ...noOwner } = list;
+    expect(toMembersView(noOwner)).toBeNull();
+    expect(toMembersView({ ...list, members: 'everyone' })).toBeNull();
+    expect(toMembersView({ ...list, vault_id: '../x' })).toBeNull();
+  });
+
+  it("keeps the owner, the members and the viewer's share in vault metadata", () => {
+    const shared = toVaultMeta({
+      ...meta,
+      vault_id: SHARED,
+      owner_user_id: OWNER,
+      members: [MEMBER, 'Bob'],
+      share: { role: 'member', envelope },
+    });
+    expect(shared).toMatchObject({
+      owner_user_id: OWNER,
+      members: [MEMBER],
+      share: { role: 'member', envelope, rotation_needed: false },
+    });
+    expect(toVaultMeta(meta)).toMatchObject({ members: [], share: null });
+    expect(toVaultMeta(meta)).not.toHaveProperty('owner_user_id');
+    expect(toVaultMeta({ ...meta, members: 'everyone' })).toMatchObject({ members: [] });
+  });
+
+  it('passes sharing events and the user to the frame', () => {
+    const event = (data: Record<string, unknown>) => parseShellMessage({ type: 'event', data });
+    expect(event({ event: 'vault_added', vault_id: SHARED })).not.toBeNull();
+    expect(event({ event: 'vault_added', vault_id: 'x' })).toBeNull();
+    expect(
+      event({ event: 'vault_updated', vault_id: SHARED, revision: 2, meta_only: true }),
+    ).not.toBeNull();
+    expect(
+      event({ event: 'vault_updated', vault_id: SHARED, revision: 2, meta_only: false }),
+    ).toBeNull();
+    const init = {
+      type: 'haskp:init',
+      v: 1,
+      language: 'en',
+      theme: { dark: false, vars: {} },
+      vaults: [],
+      pending: [],
+    };
+    expect(isInitMessage({ ...init, user_id: OWNER })).toBe(true);
+    expect(isInitMessage({ ...init, user_id: 'alice' })).toBe(false);
+    expect(isUserId(OWNER)).toBe(true);
+    expect(isUserId('A'.repeat(32))).toBe(false);
+    expect(isUserId('1'.repeat(31))).toBe(false);
   });
 });

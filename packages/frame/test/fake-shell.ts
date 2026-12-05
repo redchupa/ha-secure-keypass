@@ -9,10 +9,15 @@
  *
  * M6: statistics reports, the HIBP range proxy (canned ranges, errors,
  * delays) and the card policy of the real shell (card-policy.ts).
+ *
+ * M9: a `FakeServer` that several shells (Home Assistant users) share:
+ * owners and members, sharing keys, envelopes with the server's checks,
+ * the members API and the events each user hears.
  */
 import {
   DEFAULT_PREFS,
   parseFrameMessage,
+  type Envelope,
   type FrameToShell,
   type InitMessage,
   type PendingStash,
@@ -22,11 +27,62 @@ import {
   type ShellToFrame,
   type VaultMeta,
 } from '../../core/src/frame-protocol';
+import { fromBase64Url, keyIdOf } from '../../core/src/sharing';
 import { allowedInMode, refusal } from '../../shell/src/card-policy';
+
+export const USER_A = 'a'.repeat(32);
+export const USER_B = 'b'.repeat(32);
+export const USER_C = 'c'.repeat(32);
 
 interface StoredVault {
   meta: VaultMeta;
   data: ArrayBuffer;
+  /** M9: who owns it, who shares it, and the vault key sealed to each of them. */
+  owner: string;
+  members: string[];
+  envelopes: Record<string, Envelope>;
+  rotationNeeded: boolean;
+}
+
+interface IdentityRecord {
+  key_id: string;
+  public_key: string;
+  vault_id: string;
+  created_at: string;
+}
+
+/** A sharing request the fake server refuses, with the real server's code. */
+class Refused extends Error {
+  constructor(
+    readonly code: string,
+    readonly status = 409,
+  ) {
+    super(code);
+  }
+}
+
+/**
+ * The Home Assistant side several shells share (M9): vaults, sharing keys
+ * and the people's names. Each shell is one signed-in user.
+ */
+export class FakeServer {
+  readonly vaults = new Map<string, StoredVault>();
+  readonly identities = new Map<string, IdentityRecord>();
+  readonly names = new Map<string, string>([
+    [USER_A, 'Alex'],
+    [USER_B, 'Blair'],
+    [USER_C, 'Casey'],
+  ]);
+  readonly shells = new Set<FakeShell>();
+  nextId = 1;
+
+  /** Sends an event to every shell of these users except `except`. */
+  publish(users: Iterable<string>, event: ServerEvent, except?: FakeShell): void {
+    const audience = new Set(users);
+    for (const shell of this.shells) {
+      if (shell !== except && audience.has(shell.userId)) shell.event(event);
+    }
+  }
 }
 
 function toBase64(bytes: Uint8Array): string {
@@ -52,7 +108,10 @@ export class FakeShell {
   readonly received: unknown[] = [];
   /** Messages that failed validation. */
   readonly invalid: unknown[] = [];
-  readonly vaults = new Map<string, StoredVault>();
+  readonly server: FakeServer;
+  /** The signed-in Home Assistant user (M9). */
+  readonly userId: string;
+  readonly vaults: Map<string, StoredVault>;
   readonly opened: string[] = [];
   readonly stashes = new Map<string, PendingStash>();
   prefs: Prefs = { ...DEFAULT_PREFS };
@@ -101,9 +160,14 @@ export class FakeShell {
   cardPolicy = false;
   /** Messages the card policy refused. */
   readonly refused: FrameToShell[] = [];
-  #nextId = 1;
+  /** Envelope headers of uploads and new vaults, in order (M9). */
+  readonly envelopeUploads: Record<string, Envelope>[] = [];
 
-  constructor() {
+  constructor(options: { server?: FakeServer; userId?: string } = {}) {
+    this.server = options.server ?? new FakeServer();
+    this.userId = options.userId ?? USER_A;
+    this.vaults = this.server.vaults;
+    this.server.shells.add(this);
     const channel = new MessageChannel();
     this.#port = channel.port1;
     this.framePort = channel.port2;
@@ -116,9 +180,37 @@ export class FakeShell {
       v: 1,
       language: 'en',
       theme: { dark: false, vars: {} },
-      vaults: [...this.vaults.values()].map((vault) => vault.meta),
+      vaults: this.#visible().map((vault) => this.metaFor(vault)),
       pending,
+      user_id: this.userId,
       ...extra,
+    };
+  }
+
+  /** Vaults this user owns or shares, oldest first. */
+  #visible(): StoredVault[] {
+    return [...this.vaults.values()].filter((vault) => this.#canAccess(vault));
+  }
+
+  #canAccess(vault: StoredVault): boolean {
+    return vault.owner === this.userId || vault.members.includes(this.userId);
+  }
+
+  /** A vault as this user sees it (the server's `public(viewer)`). */
+  metaFor(vault: StoredVault): VaultMeta {
+    const shared = Object.keys(vault.envelopes).length > 0;
+    const envelope = vault.envelopes[this.userId];
+    return {
+      ...vault.meta,
+      owner_user_id: vault.owner,
+      members: [...vault.members],
+      share: shared
+        ? {
+            role: vault.owner === this.userId ? 'owner' : 'member',
+            envelope: envelope ? { ...envelope } : null,
+            rotation_needed: vault.rotationNeeded,
+          }
+        : null,
     };
   }
 
@@ -129,6 +221,7 @@ export class FakeShell {
   }
 
   close(): void {
+    this.server.shells.delete(this);
     this.#port.close();
   }
 
@@ -154,8 +247,8 @@ export class FakeShell {
     stored.meta = { ...stored.meta, revision };
   }
 
-  addVault(label: string, data: ArrayBuffer): VaultMeta {
-    const vault_id = (this.#nextId++).toString(16).padStart(32, '0');
+  addVault(label: string, data: ArrayBuffer, vaultId?: string): VaultMeta {
+    const vault_id = vaultId ?? (this.server.nextId++).toString(16).padStart(32, '0');
     const meta: VaultMeta = {
       vault_id,
       label,
@@ -175,8 +268,20 @@ export class FakeShell {
       icon: null,
       credentials_epoch: 0,
     };
-    this.vaults.set(vault_id, { meta, data: data.slice(0) });
+    this.vaults.set(vault_id, {
+      meta,
+      data: data.slice(0),
+      owner: this.userId,
+      members: [],
+      envelopes: {},
+      rotationNeeded: false,
+    });
     return meta;
+  }
+
+  /** Who hears about a vault: its owner and members. */
+  #audience(vault: StoredVault): string[] {
+    return [vault.owner, ...vault.members];
   }
 
   #backup(vaultId: string): void {
@@ -215,6 +320,8 @@ export class FakeShell {
           this.post({ type: 'blob', req: message.req, ok: false, status: 0, code: 'offline' });
         } else if (!stored) {
           this.post({ type: 'blob', req: message.req, ok: false, status: 404, code: 'not_found' });
+        } else if (!this.#canAccess(stored)) {
+          this.post({ type: 'blob', req: message.req, ok: false, status: 403, code: 'forbidden' });
         } else {
           const copy = stored.data.slice(0);
           const revision = stored.meta.revision;
@@ -266,6 +373,29 @@ export class FakeShell {
           });
           return;
         }
+        if (!this.#canAccess(stored)) {
+          this.post({
+            type: 'upload_result',
+            req: message.req,
+            ok: false,
+            status: 403,
+            code: 'forbidden',
+          });
+          return;
+        }
+        try {
+          if (message.credentials_changed) this.#checkNewKey(stored, message.envelopes);
+        } catch (caught) {
+          const refused = caught as Refused;
+          this.post({
+            type: 'upload_result',
+            req: message.req,
+            ok: false,
+            status: refused.status,
+            code: refused.code,
+          });
+          return;
+        }
         if (stored.meta.revision !== message.if_match) {
           this.post({
             type: 'upload_result',
@@ -279,7 +409,12 @@ export class FakeShell {
         }
         this.stashes.delete(message.vault_id);
         this.#backup(message.vault_id);
-        if (message.credentials_changed) this.credentialUploads++;
+        if (message.credentials_changed) {
+          this.credentialUploads++;
+          stored.envelopes = message.envelopes ? { ...message.envelopes } : {};
+          if (message.envelopes) this.envelopeUploads.push({ ...message.envelopes });
+          stored.rotationNeeded = false;
+        }
         stored.data = message.data.slice(0);
         stored.meta = {
           ...stored.meta,
@@ -291,7 +426,17 @@ export class FakeShell {
           this.quick = this.quick.filter((record) => record.vault_id !== message.vault_id);
         }
         this.#noteSeen(message.vault_id, stored.meta.revision);
-        this.post({ type: 'upload_result', req: message.req, ok: true, vault: stored.meta });
+        this.post({
+          type: 'upload_result',
+          req: message.req,
+          ok: true,
+          vault: this.metaFor(stored),
+        });
+        this.server.publish(
+          this.#audience(stored),
+          { event: 'vault_updated', vault_id: message.vault_id, revision: stored.meta.revision },
+          this,
+        );
         return;
       }
       case 'request_backup': {
@@ -310,9 +455,31 @@ export class FakeShell {
         return;
       }
       case 'create_vault': {
-        const meta = this.addVault(message.label, message.data);
+        if (message.envelopes) {
+          const fail = (code: string, status = 409) =>
+            this.post({ type: 'upload_result', req: message.req, ok: false, status, code });
+          const identity = this.server.identities.get(this.userId);
+          const owners = Object.keys(message.envelopes);
+          if (!identity) return fail('no_identity');
+          if (owners.length !== 1 || owners[0] !== this.userId) return fail('members_changed');
+          const own = message.envelopes[this.userId]!;
+          if (own.epoch !== 0) return fail('stale_epoch');
+          if (own.key_id !== identity.key_id || own.sender_key_id !== identity.key_id) {
+            return fail('identity_mismatch');
+          }
+          if (this.vaults.has(message.vault_id!)) return fail('vault_exists');
+          this.envelopeUploads.push({ ...message.envelopes });
+        }
+        const meta = this.addVault(message.label, message.data, message.vault_id);
+        const stored = this.vaults.get(meta.vault_id)!;
+        if (message.envelopes) stored.envelopes = { ...message.envelopes };
         this.#noteSeen(meta.vault_id, meta.revision);
-        this.post({ type: 'upload_result', req: message.req, ok: true, vault: meta });
+        this.post({
+          type: 'upload_result',
+          req: message.req,
+          ok: true,
+          vault: this.metaFor(stored),
+        });
         return;
       }
       case 'ws_call': {
@@ -324,7 +491,7 @@ export class FakeShell {
         }
         switch (message.command) {
           case 'vaults/list':
-            reply({ vaults: [...this.vaults.values()].map((vault) => vault.meta) });
+            reply({ vaults: this.#visible().map((vault) => this.metaFor(vault)) });
             return;
           case 'prefs/get':
             reply({ prefs: this.prefs });
@@ -425,6 +592,24 @@ export class FakeShell {
             this.statsReports.push({ ...message.payload });
             reply({});
             return;
+          case 'sharing/identity/get':
+          case 'sharing/identity/set':
+          case 'sharing/identity/delete':
+          case 'sharing/directory':
+          case 'vaults/members/list':
+          case 'vaults/members/add':
+          case 'vaults/members/remove':
+            void this.#sharing(message.command, message.payload).then(
+              (result) => reply(result),
+              (caught: unknown) =>
+                this.post({
+                  type: 'ws_result',
+                  req: message.req,
+                  ok: false,
+                  code: caught instanceof Refused ? caught.code : 'unknown_error',
+                }),
+            );
+            return;
           case 'quick_unlock/delete':
             this.quick = this.quick.filter(
               (item) =>
@@ -435,8 +620,10 @@ export class FakeShell {
             );
             reply({});
             return;
+          default:
+            this.post({ type: 'ws_result', req: message.req, ok: false, code: 'unknown_command' });
+            return;
         }
-        return;
       }
       case 'open_url':
         this.opened.push(message.url);
@@ -476,6 +663,167 @@ export class FakeShell {
       .filter(Boolean)
       .join('\n');
     this.post({ type: 'hibp_range_result', req, ok: true, body });
+  }
+
+  /** The server's `_check_new_key`: who may change a vault's key, with which envelopes. */
+  #checkNewKey(stored: StoredVault, envelopes: Record<string, Envelope> | undefined): void {
+    const isOwner = stored.owner === this.userId;
+    const shared = Object.keys(stored.envelopes).length > 0;
+    if (envelopes) {
+      if (!isOwner) throw new Refused('forbidden', 403);
+      const holders = [...this.server.identities.values()].map((record) => record.vault_id);
+      if (holders.includes(stored.meta.vault_id)) throw new Refused('identity_vault');
+      const identity = this.server.identities.get(this.userId);
+      if (!identity) throw new Refused('no_identity');
+      const wanted = new Set([stored.owner, ...stored.members]);
+      const given = Object.keys(envelopes);
+      if (given.length !== wanted.size || given.some((id) => !wanted.has(id))) {
+        throw new Refused('members_changed');
+      }
+      for (const envelope of Object.values(envelopes)) {
+        if (envelope.epoch !== stored.meta.credentials_epoch + 1) throw new Refused('stale_epoch');
+        if (envelope.sender_key_id !== identity.key_id) throw new Refused('identity_mismatch');
+      }
+      if (envelopes[stored.owner]!.key_id !== identity.key_id)
+        throw new Refused('identity_mismatch');
+      for (const member of stored.members) {
+        if (envelopes[member]!.key_id !== stored.envelopes[member]?.key_id) {
+          throw new Refused('identity_mismatch');
+        }
+      }
+    } else if (shared) {
+      if (!isOwner) throw new Refused('forbidden', 403);
+      if (stored.members.length > 0) throw new Refused('envelopes_required');
+    }
+  }
+
+  /** The M9 sharing commands, with the real server's checks. */
+  async #sharing(command: string, payload: Record<string, unknown>): Promise<unknown> {
+    const server = this.server;
+    const me = this.userId;
+    const vaultOf = (vaultId: unknown): StoredVault => {
+      const stored = this.vaults.get(String(vaultId));
+      if (!stored) throw new Refused('not_found', 404);
+      if (!this.#canAccess(stored)) throw new Refused('forbidden', 403);
+      return stored;
+    };
+    const person = (stored: StoredVault, userId: string) => {
+      const envelope = stored.envelopes[userId];
+      const identity = server.identities.get(userId);
+      return {
+        user_id: userId,
+        name: server.names.get(userId) ?? '',
+        key_id: envelope?.key_id ?? null,
+        sealed_at: envelope ? new Date().toISOString() : null,
+        identity: identity ? { key_id: identity.key_id, public_key: identity.public_key } : null,
+      };
+    };
+    switch (command) {
+      case 'sharing/identity/get':
+        return { identity: server.identities.get(me) ?? null };
+      case 'sharing/identity/set': {
+        const keyId = String(payload.key_id);
+        const publicKey = String(payload.public_key);
+        if ((await keyIdOf(fromBase64Url(publicKey))) !== keyId) {
+          throw new Refused('invalid_request', 400);
+        }
+        const holder = vaultOf(payload.vault_id);
+        if (holder.owner !== me) throw new Refused('forbidden', 403);
+        if (Object.keys(holder.envelopes).length > 0) throw new Refused('identity_vault');
+        const current = server.identities.get(me);
+        if (current && current.key_id !== keyId && payload.replace !== true) {
+          throw new Refused('identity_exists');
+        }
+        const record = {
+          key_id: keyId,
+          public_key: publicKey,
+          vault_id: holder.meta.vault_id,
+          created_at: current?.key_id === keyId ? current.created_at : new Date().toISOString(),
+        };
+        server.identities.set(me, record);
+        return { identity: record };
+      }
+      case 'sharing/identity/delete':
+        server.identities.delete(me);
+        return {};
+      case 'sharing/directory':
+        return {
+          users: [...server.identities.entries()]
+            .filter(([userId]) => userId !== me)
+            .map(([userId, record]) => ({
+              user_id: userId,
+              name: server.names.get(userId) ?? '',
+              key_id: record.key_id,
+              public_key: record.public_key,
+            })),
+        };
+      case 'vaults/members/list': {
+        const stored = vaultOf(payload.vault_id);
+        if (Object.keys(stored.envelopes).length === 0) throw new Refused('not_shared');
+        return {
+          vault_id: stored.meta.vault_id,
+          owner: person(stored, stored.owner),
+          members: stored.members.map((member) => person(stored, member)),
+          credentials_epoch: stored.meta.credentials_epoch,
+          rotation_needed: stored.rotationNeeded,
+          max_members: 10,
+        };
+      }
+      case 'vaults/members/add': {
+        const stored = vaultOf(payload.vault_id);
+        const memberId = String(payload.user_id);
+        const envelope = payload.envelope as Envelope;
+        if (stored.owner !== me) throw new Refused('forbidden', 403);
+        if (Object.keys(stored.envelopes).length === 0) throw new Refused('not_shared');
+        if (memberId === me) throw new Refused('invalid_request', 400);
+        const identity = server.identities.get(memberId);
+        const ownerIdentity = server.identities.get(me);
+        if (!identity || !ownerIdentity) throw new Refused('no_identity');
+        if (
+          envelope.key_id !== identity.key_id ||
+          envelope.sender_key_id !== ownerIdentity.key_id
+        ) {
+          throw new Refused('identity_mismatch');
+        }
+        if (envelope.epoch !== stored.meta.credentials_epoch) throw new Refused('stale_epoch');
+        const joined = !stored.members.includes(memberId);
+        if (joined) stored.members.push(memberId);
+        stored.envelopes[memberId] = { ...envelope };
+        const vaultId = stored.meta.vault_id;
+        if (joined) server.publish([memberId], { event: 'vault_added', vault_id: vaultId });
+        server.publish(
+          this.#audience(stored).filter((id) => !joined || id !== memberId),
+          {
+            event: 'vault_updated',
+            vault_id: vaultId,
+            revision: stored.meta.revision,
+            meta_only: true,
+          },
+        );
+        return {};
+      }
+      case 'vaults/members/remove': {
+        const stored = vaultOf(payload.vault_id);
+        const memberId = String(payload.user_id);
+        if (Object.keys(stored.envelopes).length === 0) throw new Refused('not_shared');
+        if (memberId === stored.owner) throw new Refused('invalid_request', 400);
+        if (me !== stored.owner && me !== memberId) throw new Refused('forbidden', 403);
+        if (!stored.members.includes(memberId)) throw new Refused('not_found', 404);
+        stored.members = stored.members.filter((id) => id !== memberId);
+        delete stored.envelopes[memberId];
+        stored.rotationNeeded = true;
+        const vaultId = stored.meta.vault_id;
+        server.publish([memberId], { event: 'vault_deleted', vault_id: vaultId });
+        server.publish(this.#audience(stored), {
+          event: 'vault_updated',
+          vault_id: vaultId,
+          revision: stored.meta.revision,
+          meta_only: true,
+        });
+        return { rotation_needed: true };
+      }
+    }
+    throw new Refused('unknown_command', 400);
   }
 
   #noteSeen(vaultId: string, revision: number): void {

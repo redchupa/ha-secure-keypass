@@ -23,7 +23,8 @@
     "seconds": {
       "one": "{count} secondo",
       "other": "{count} secondi"
-    }
+    },
+    "back": "Indietro"
   },
   "shell": {
     "https_title": "È necessario HTTPS",
@@ -79,7 +80,16 @@
     "discard_pending": "Scarta le modifiche conservate",
     "discard_pending_confirm": "Scartare le modifiche conservate per questa cassaforte? Non potranno essere recuperate.",
     "key_file": "File chiave…",
-    "key_file_clear": "Rimuovi file chiave"
+    "key_file_clear": "Rimuovi file chiave",
+    "already_open": "Questa cassaforte è aperta.",
+    "open_shared": "Apri",
+    "option_open": "{label} (aperta)",
+    "option_shared": "{label} (condivisa)",
+    "option_shared_open": "{label} (condivisa, aperta)",
+    "shared_needs_key": "Questa cassaforte è condivisa con te e si apre con la tua chiave di condivisione: configura prima la condivisione in una delle tue casseforti (Impostazioni della cassaforte › Condivisione).",
+    "shared_ready": "Questa cassaforte condivisa si apre con la tua chiave di condivisione.",
+    "shared_through": "Questa cassaforte condivisa si apre con la tua chiave di condivisione, custodita in «{label}». Inserisci la password principale di «{label}».",
+    "title_another": "Apri un'altra cassaforte"
   },
   "vault": {
     "search_placeholder": "Cerca (titolo, nome utente, indirizzo, tag, note…)",
@@ -274,7 +284,8 @@
     "credentials_changed": "La cassaforte è stata cifrata di nuovo su un altro dispositivo. Sbloccala di nuovo con la password principale attuale.",
     "older_server": "Home Assistant ha una versione di questa cassaforte (revisione {server}) più vecchia di quella che questo browser aveva aperto (revisione {seen}). Succede quando Home Assistant viene ripristinato da un backup o quando qualcuno sostituisce il file. Controlla che non manchi nulla; le revisioni precedenti sono in Impostazioni della cassaforte › Backup.",
     "accept_older": "Continua con questa versione",
-    "paused": "Sincronizzazione in pausa: scegli una versione qui sopra"
+    "paused": "Sincronizzazione in pausa: scegli una versione qui sopra",
+    "unsaved_lost": "Non è stato possibile conservare le sue modifiche non ancora caricate."
   },
   "clipboard": {
     "copied": "Copiato. Gli appunti verranno cancellati tra {seconds} s.",
@@ -378,7 +389,9 @@
       "choose_fields": "Scegli i campi di accesso in questa pagina",
       "redetect": "Rileva di nuovo i campi di accesso",
       "group_label": "Gruppo",
-      "default_group": "HA Secure KeyPass (predefinito)"
+      "default_group": "HA Secure KeyPass (predefinito)",
+      "open_vaults": "Casseforti aperte: {list}",
+      "vault_name": "Cassaforte {name}"
     },
     "options": {
       "title": "Impostazioni di HA Secure KeyPass",
@@ -518,7 +531,9 @@
       "diagnostics": "Diagnostica",
       "diagnostics_hint": "Copia questo testo quando segnali un problema. Contiene solo versioni e stati: nessun indirizzo, nome, token o contenuto della cassaforte.",
       "diagnostics_copy": "Copia",
-      "diagnostics_copied": "Copiato."
+      "diagnostics_copied": "Copiato.",
+      "search_all_vaults": "Proponi le credenziali di tutte le casseforti aperte",
+      "search_all_vaults_hint": "Le casseforti collegate a quella che sblocchi (AutoOpen) e quelle condivise con te si aprono insieme. Le nuove credenziali vengono salvate nella cassaforte sbloccata."
     },
     "guide": {
       "title": "Per iniziare",
@@ -598,7 +613,8 @@
       "not_allowed": "La richiesta della passkey è stata annullata o è scaduta.",
       "cancelled": "La richiesta della passkey è stata annullata.",
       "unsupported": "Questo browser non può usare le passkey qui.",
-      "failed": "La richiesta della passkey non è riuscita."
+      "failed": "La richiesta della passkey non è riuscita.",
+      "shared_vault": "Una cassaforte condivisa si apre con la tua chiave di condivisione: sblocca la cassaforte che la conserva."
     },
     "commands": {
       "fill-username-password": "Compila nome utente e password",
@@ -723,7 +739,10 @@
     "browser_skipAutoSubmit": "Non inviare mai i moduli dopo la compilazione",
     "browser_onlyHttpAuth": "Solo per l'autenticazione HTTP",
     "browser_notHttpAuth": "Non per l'autenticazione HTTP",
-    "browser_omitWww": "Tratta www.example.com come example.com"
+    "browser_omitWww": "Tratta www.example.com come example.com",
+    "restrict_key": "Solo questo browser",
+    "restrict_hint": "Se impostato, solo il browser connesso scelto vede gli accessi di questo gruppo e dei suoi sottogruppi.",
+    "restrict_unknown": "Un browser non più connesso"
   },
   "tags": {
     "title": "Tag",
@@ -882,6 +901,8 @@
     "name": "Nome della cassaforte (nel file)",
     "description": "Descrizione",
     "default_username": "Nome utente predefinito per le nuove voci",
+    "link_title": "Link a questa cassaforte",
+    "link_hint": "Un'altra cassaforte apre anche questa quando una voce del suo gruppo AutoOpen ha questo link come URL e la password principale di questa cassaforte come password.",
     "recycle_bin": "Usa il cestino",
     "history_items": "Versioni conservate per voce",
     "history_size": "Dimensione della cronologia per voce",
@@ -911,7 +932,8 @@
     "tab_quick": "Sblocco rapido",
     "tab_maintenance": "Manutenzione",
     "publish_stats": "Pubblica statistiche in Home Assistant",
-    "publish_stats_hint": "Crea sensori con il numero di voci di questa cassaforte e di password deboli, riutilizzate e scadute, e la prossima data di scadenza, per le automazioni. Ogni utente di Home Assistant può vedere i sensori e il nome della cassaforte. Titoli, indirizzi e password non lasciano mai questo riquadro. Un amministratore deve anche attivare i sensori delle statistiche nelle opzioni dell'integrazione. I numeri si aggiornano quando questa cassaforte è aperta nel pannello."
+    "publish_stats_hint": "Crea sensori con il numero di voci di questa cassaforte e di password deboli, riutilizzate e scadute, e la prossima data di scadenza, per le automazioni. Ogni utente di Home Assistant può vedere i sensori e il nome della cassaforte. Titoli, indirizzi e password non lasciano mai questo riquadro. Un amministratore deve anche attivare i sensori delle statistiche nelle opzioni dell'integrazione. I numeri si aggiornano quando questa cassaforte è aperta nel pannello.",
+    "tab_sharing": "Condivisione"
   },
   "master_key": {
     "hint": "Una nuova chiave principale cifra di nuovo la cassaforte. Gli altri dispositivi la chiederanno la prossima volta che apriranno la cassaforte.",
@@ -1264,5 +1286,127 @@
     "purge": "Elimina le icone inutilizzate",
     "deleted": "{count} icone eliminate",
     "none_unused": "Nessuna icona inutilizzata."
+  },
+  "autoopen": {
+    "failed": {
+      "one": "Non è stato possibile aprire {count} cassaforte collegata.",
+      "other": "Non è stato possibile aprire {count} casseforti collegate."
+    },
+    "key_file": {
+      "one": "{count} cassaforte collegata richiede un file chiave: aprila dall'elenco delle casseforti.",
+      "other": "{count} casseforti collegate richiedono un file chiave: aprile dall'elenco delle casseforti."
+    },
+    "not_found": "La cassaforte collegata non è su questo Home Assistant, oppure non è condivisa con te."
+  },
+  "keeshare": {
+    "title": "Condividi come file (KeeShare)",
+    "hint": "Un file .kdbx separato con la propria password: KeePassXC lo importa in un gruppo (KeeShare) o lo apre.",
+    "export_title": "Esporta questo gruppo",
+    "password": "Password del contenitore",
+    "export": "Esporta gruppo",
+    "exported": "Il gruppo è stato salvato come file.",
+    "import_title": "Importa in questo gruppo",
+    "import_hint": "Voci e gruppi vengono abbinati tramite i loro ID: le copie più recenti sostituiscono quelle più vecchie e le eliminazioni vengono applicate.",
+    "choose_file": "Scegli file…",
+    "import": "Importa",
+    "imported": "Importato: {added} aggiunti, {updated} aggiornati, {deleted} eliminati.",
+    "not_container": "Questo file non è un contenitore KeeShare né una cassaforte KDBX."
+  },
+  "sharing": {
+    "accept_key": "Accetta la nuova chiave",
+    "access_ended": "Non hai più accesso a questa cassaforte condivisa.",
+    "add": "Aggiungi",
+    "add_label": "Aggiungi una persona",
+    "already_shared": "Questa cassaforte è già condivisa.",
+    "choose_person": "Scegli una persona…",
+    "compare": "Confronta queste parole con {name}. Le vede in Impostazioni della cassaforte › Condivisione.",
+    "converted": "Ora la cassaforte è condivisa. Si apre con la tua chiave di condivisione.",
+    "create": "Crea",
+    "created": "Cassaforte condivisa «{label}» creata.",
+    "directory_failed": "Non è stato possibile caricare l'elenco delle persone.",
+    "error_envelope": "Non è stato possibile aprire la chiave della cassaforte sigillata per te.",
+    "error_identity_exists": "Hai già una chiave di condivisione.",
+    "error_identity_mismatch": "Nel frattempo la chiave di condivisione di questa persona è cambiata. Confronta le nuove parole e riprova.",
+    "error_identity_vault": "La cassaforte che custodisce la tua chiave di condivisione non può essere condivisa.",
+    "error_members_changed": "Nel frattempo le persone di questa cassaforte sono cambiate. Riprova.",
+    "error_no_envelope": "Il proprietario non ha ancora sigillato per te la chiave di questa cassaforte.",
+    "error_no_identity": "Questa persona non ha ancora una chiave di condivisione.",
+    "error_not_pinned": "Questa persona non è ancora verificata nella cassaforte. Aggiungila di nuovo.",
+    "error_not_shared": "Questa cassaforte non è condivisa.",
+    "error_shared_vault": "Scegli una delle tue casseforti che non sia condivisa.",
+    "error_wrong_recipient": "Questa chiave della cassaforte è stata sigillata per un'altra persona.",
+    "fingerprint_after": "Chiave attuale",
+    "fingerprint_before": "Chiave accettata prima",
+    "full": {
+      "one": "Una cassaforte condivisa accoglie fino a {count} persona oltre al proprietario.",
+      "other": "Una cassaforte condivisa accoglie fino a {count} persone oltre al proprietario."
+    },
+    "holder_not_shared": "Questa cassaforte custodisce la tua chiave di condivisione, quindi non può essere condivisa.",
+    "kept_in": "Custodita nella cassaforte «{label}».",
+    "key_broken": "La cassaforte che dovrebbe custodire la tua chiave di condivisione non la contiene, oppure ne contiene un'altra. Configura di nuovo la condivisione.",
+    "key_hint": "La tua chiave di condivisione permette ad altri utenti di Home Assistant di condividere casseforti con te e apre le casseforti condivise senza un'altra password.",
+    "key_title": "La tua chiave di condivisione",
+    "leave": "Lascia questa cassaforte",
+    "leave_confirm": "Lasciare «{label}»? La riavrai solo se il proprietario ti aggiunge di nuovo.",
+    "left": "Hai lasciato la cassaforte condivisa.",
+    "member_added": "Ora {name} può aprire questa cassaforte.",
+    "member_hint": "Il proprietario aggiunge e rimuove le persone. Tutti qui possono leggere e modificare ogni voce.",
+    "member_removed": "Rimosso. La cassaforte ha ricevuto una nuova chiave.",
+    "needs_key": "Le casseforti condivise richiedono la tua chiave di condivisione: apri la cassaforte che la custodisce oppure configura prima la condivisione.",
+    "new_hint": "Una nuova cassaforte che si apre con le chiavi di condivisione. Aggiungi le persone in seguito.",
+    "new_title": "Nuova cassaforte condivisa",
+    "no_key": "Nessuna chiave di condivisione",
+    "no_master_key": "Una cassaforte condivisa si apre con le chiavi di condivisione e non ha una propria password principale.",
+    "no_quick_unlock": "Una cassaforte condivisa non ha passkey proprie: la apre una passkey della cassaforte che custodisce la tua chiave di condivisione.",
+    "nobody": "Nessun altro ha ancora una chiave di condivisione. Ognuno la configura prima nella propria cassaforte.",
+    "not_now": "Non ora",
+    "open_holder": "Apri «{label}» per usare le casseforti condivise.",
+    "owner_changed_body": "La cassaforte «{vault}» ora arriva con un'altra chiave di condivisione di {owner}. È normale solo se {owner} ha configurato di nuovo la condivisione.",
+    "owner_changed_card": "La chiave del proprietario di «{vault}» è cambiata. Apri il pannello per controllarla.",
+    "owner_changed_hint": "Chiedi a {owner} di leggerti le sue parole (Impostazioni della cassaforte › Condivisione). Accetta solo se corrispondono alla chiave attuale.",
+    "owner_changed_title": "La chiave del proprietario è cambiata",
+    "owner_hint": "Tutti qui possono leggere e modificare ogni voce. Rimuovere qualcuno dà alla cassaforte una nuova chiave che quella persona non ha mai avuto.",
+    "people_title": "Persone",
+    "person_missing": "Questa persona non è più nell'elenco.",
+    "remove": "Rimuovi {name}",
+    "remove_confirm": "Rimuovere {name} da questa cassaforte? La cassaforte riceverà poi una nuova chiave.",
+    "reseal": "Sigilla per la nuova chiave",
+    "resealed": "La chiave della cassaforte è sigillata per la sua nuova chiave di condivisione.",
+    "role_owner": "Proprietario",
+    "rotate": "Dai una nuova chiave alla cassaforte",
+    "rotate_failed": "La cassaforte condivisa non ha ancora potuto ricevere una nuova chiave. Si riproverà la prossima volta che la apri.",
+    "rotate_hint": "Chi resta riceve la nuova chiave; le copie di quella vecchia smettono di funzionare.",
+    "rotate_title": "Nuova chiave della cassaforte",
+    "rotated": "La cassaforte ha una nuova chiave.",
+    "save_first": "Salva prima la cassaforte (non è stato possibile caricarla).",
+    "set_up": "La condivisione è configurata.",
+    "set_up_again": "Configura di nuovo",
+    "set_up_again_confirm": "Creare una nuova chiave di condivisione? I proprietari dovranno sigillare di nuovo per essa le loro casseforti condivise.",
+    "set_up_elsewhere": "Apri una delle tue casseforti non condivise per configurare la condivisione.",
+    "set_up_here": "Configura la condivisione in questa cassaforte",
+    "share_confirm": "Condividere «{label}»? La sua password principale e le sue passkey smetteranno di funzionare; si aprirà con la tua chiave di condivisione.",
+    "share_hint": "Condividendola, questa cassaforte riceve una chiave casuale che si apre con le chiavi di condivisione. Poi aggiungi le persone.",
+    "share_this": "Condividi questa cassaforte",
+    "share_warning": "Dopo la condivisione, la password principale e le passkey della cassaforte non la aprono più.",
+    "status_new_key": "Ha una nuova chiave di condivisione: sigilla di nuovo la cassaforte per essa",
+    "status_no_key": "Non ha più una chiave di condivisione",
+    "status_sealed": "Può aprire la cassaforte",
+    "status_waiting": "In attesa della chiave della cassaforte",
+    "stop": "Interrompi la condivisione",
+    "stop_confirm": "Eliminare la tua chiave di condivisione? Nessuno potrà condividere con te finché non la configuri di nuovo.",
+    "stop_has_shared": "Possiedi ancora una cassaforte condivisa o ne fai parte, quindi la condivisione non può essere interrotta.",
+    "stopped": "Condivisione interrotta. La tua chiave di condivisione è stata eliminata.",
+    "unknown_person": "il proprietario",
+    "unsupported": "La condivisione richiede un browser che supporti le chiavi X25519 e un nome utente di Home Assistant.",
+    "vault_added": "Hai ricevuto la cassaforte condivisa «{label}».",
+    "vault_title": "Questa cassaforte",
+    "your_fingerprint": "La tua impronta (leggila alle persone che condividono con te):"
+  },
+  "vaults": {
+    "open_another": "Apri un'altra cassaforte",
+    "open_link": "Apri la cassaforte «{label}»",
+    "open_list": "Casseforti aperte",
+    "shared": "(condivisa)",
+    "unsaved": "(non ancora salvata)"
   }
 }

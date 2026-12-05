@@ -23,32 +23,85 @@
  * 5. signed in again, the token deleted in the Home Assistant profile (no
  *    event): the closed socket, the refused token and the refused refresh
  *    still lock the open vault within seconds
- * 6. clean-up: the test vault goes to the trash, the script's own token is
- *    revoked
+ * 6. M9: two synthetic Home Assistant users made for this step (deleted
+ *    afterwards): an owner, whose browser work (sealing the vault key) the
+ *    core sharing code does here as the panel would, and a member whose
+ *    browser runs the extension. Unlocking the member's own vault opens the
+ *    owner's shared vault too, with the member's sharing key and no other
+ *    password; its login fills the page; the owner's key is pinned in the
+ *    member's vault; the owner's change arrives live; removed by the owner,
+ *    the shared vault closes in the open browser and the server refuses it
+ * 7. clean-up: the test vaults go to the trash, the test users and the
+ *    script's own token are deleted
  *
  *   $env:HASKP_DEV_CREDS = '\\wsl.localhost\<distro>\home\<user>\haskp-dev\dev-credentials.json'
  *   npm run build; node scripts/verify-dev-ha-extension.mjs
  *
  * Builds a TEST variant of the extension (dist-verify, deleted afterwards)
  * that pre-grants http://localhost and the test page's host. Credentials come
- * from the dev onboarding file and are never printed. Synthetic data only.
+ * from the dev onboarding file and are never printed; the test users get
+ * random passwords that are never printed either. Synthetic data only. The
+ * script restarts itself under Node's type transform to load the core
+ * sharing code (TypeScript).
  */
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { registerHooks } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from '@playwright/test';
 import { argon2d, argon2id } from 'hash-wasm';
 import * as kdbxweb from 'kdbxweb';
 import { startSite } from '../e2e/site.mjs';
 
 const repo = resolve(import.meta.dirname, '..');
+
+// Step 6 seals vault keys with the core sharing code, which is TypeScript:
+// run under Node's type transform, and let its extensionless relative
+// imports resolve to the .ts files.
+if (!process.execArgv.includes('--experimental-transform-types')) {
+  const child = spawnSync(
+    process.execPath,
+    [
+      '--experimental-transform-types',
+      '--disable-warning=ExperimentalWarning',
+      ...process.execArgv,
+      fileURLToPath(import.meta.url),
+      ...process.argv.slice(2),
+    ],
+    { stdio: 'inherit' },
+  );
+  process.exit(child.status ?? 1);
+}
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    try {
+      return nextResolve(specifier, context);
+    } catch (error) {
+      if (!specifier.startsWith('.') || !context.parentURL?.endsWith('.ts')) throw error;
+      for (const suffix of ['.ts', '/index.ts']) {
+        try {
+          return nextResolve(specifier + suffix, context);
+        } catch {
+          // Try the next form.
+        }
+      }
+      throw error;
+    }
+  },
+});
+const sharing = await import(
+  pathToFileURL(resolve(repo, 'packages', 'core', 'src', 'sharing', 'index.ts')).href
+);
+
 const base = (process.env.HASKP_HA_URL ?? 'http://localhost:8123').replace(/\/$/, '');
 const creds = JSON.parse(readFileSync(process.env.HASKP_DEV_CREDS ?? '', 'utf8'));
 const EXTENSION_ID = 'onfkapiodcjnciimcdbocncnjpalhgbb';
 const CLIENT_ID = `https://${EXTENSION_ID}.chromiumapp.org/`;
 const MASTER = 'violet tractor quietly sings 7 tunes';
+const PUBLIC_ENVELOPE_FIELDS = 'ct,enc,epoch,key_id,sender_key_id,sender_public_key';
 const stamp = new Date().toISOString().slice(0, 19);
 const report = { base, checks: {} };
 const check = (name, pass, detail = '') =>
@@ -73,9 +126,10 @@ kdbxweb.CryptoEngine.setArgon2Impl(
   },
 );
 
-// ------------------------------------------------------- the script's own token
+// ---------------------------------------------------------------- tokens
 
-async function scriptToken() {
+/** Tokens of a Home Assistant user, through the login flow (PKCE). */
+async function tokenFor(username, password) {
   const verifier = randomBytes(32).toString('base64url');
   const challenge = createHash('sha256').update(verifier).digest('base64url');
   const start = await fetch(`${base}/auth/login_flow`, {
@@ -93,11 +147,7 @@ async function scriptToken() {
   const finish = await fetch(`${base}/auth/login_flow/${flow.flow_id}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      client_id: CLIENT_ID,
-      username: creds.username,
-      password: creds.password,
-    }),
+    body: JSON.stringify({ client_id: CLIENT_ID, username, password }),
   });
   const code = (await finish.json()).result;
   const token = await fetch(`${base}/auth/token`, {
@@ -154,6 +204,61 @@ function ws(accessToken) {
   };
 }
 
+/** A new vault with a fast KDF for the check. */
+function fastVault(name, password) {
+  const db = kdbxweb.Kdbx.create(
+    new kdbxweb.KdbxCredentials(kdbxweb.ProtectedValue.fromString(password)),
+    name,
+  );
+  db.setVersion(4);
+  db.setKdf(kdbxweb.Consts.KdfId.Argon2id);
+  db.header.kdfParameters.set(
+    'M',
+    kdbxweb.VarDictionary.ValueType.UInt64,
+    kdbxweb.Int64.from(16 * 1024 * 1024),
+  );
+  db.header.kdfParameters.set('I', kdbxweb.VarDictionary.ValueType.UInt64, kdbxweb.Int64.from(2));
+  return db;
+}
+
+function addLogin(db, title, userName, password, url) {
+  const entry = db.createEntry(db.getDefaultGroup());
+  entry.fields.set('Title', title);
+  entry.fields.set('URL', url);
+  entry.fields.set('UserName', userName);
+  entry.fields.set('Password', kdbxweb.ProtectedValue.fromString(password));
+}
+
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+
+/** Polls `probe` until it returns something truthy (20 s), else null. */
+async function pollFor(probe) {
+  for (let attempt = 0; attempt < 40; attempt++) {
+    const value = await probe().catch(() => null);
+    if (value) return value;
+    await sleep(500);
+  }
+  return null;
+}
+
+const asArrayBuffer = (bytes) =>
+  bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+
+/** The test browser: a fresh profile with the TEST build of the extension. */
+function launchExtension(profileDir, buildDir) {
+  return chromium.launchPersistentContext(profileDir, {
+    channel: 'chromium',
+    headless: true,
+    // Text selectors are English; the extension follows the browser language.
+    locale: 'en-US',
+    args: [
+      `--disable-extensions-except=${buildDir}`,
+      `--load-extension=${buildDir}`,
+      '--host-resolver-rules=MAP shop.example.com 127.0.0.1, MAP ads.example.net 127.0.0.1',
+    ],
+  });
+}
+
 async function decrypt(data) {
   return kdbxweb.Kdbx.load(
     data,
@@ -169,12 +274,13 @@ const text = (entry, field) => {
 // ------------------------------------------------------------------- run
 
 const site = await startSite();
-const tokens = await scriptToken();
-const api = (path, init = {}) =>
+const tokens = await tokenFor(creds.username, creds.password);
+const apiAs = (accessToken, path, init = {}) =>
   fetch(`${base}/api/ha_secure_keypass${path}`, {
     ...init,
-    headers: { ...(init.headers ?? {}), Authorization: `Bearer ${tokens.access_token}` },
+    headers: { ...(init.headers ?? {}), Authorization: `Bearer ${accessToken}` },
   });
+const api = (path, init = {}) => apiAs(tokens.access_token, path, init);
 const socket = ws(tokens.access_token);
 const shopLogin = { userName: 'dev@example.com', password: `pw-${Date.now()}-예시` };
 const typed = { userName: 'typed@example.com', password: `typed-${Date.now()}-비밀` };
@@ -182,26 +288,58 @@ const buildDir = resolve(repo, 'packages', 'extension', 'dist-verify');
 let vaultId;
 let profile;
 let context;
+// Step 6: the test users (with their tokens, sockets and vaults) and the
+// member's browser.
+const testUsers = [];
+let memberProfile;
+let memberContext;
+
+/** A synthetic Home Assistant user for step 6 (deleted at the end). */
+async function createTestUser(role) {
+  const user = {
+    role,
+    name: `M9 ${role} ${stamp}`,
+    username: `haskp-m9-${role}-${randomBytes(4).toString('hex')}`,
+    password: randomBytes(24).toString('base64url'),
+    vaults: [],
+  };
+  testUsers.push(user);
+  const created = await socket.call('config/auth/create', {
+    name: user.name,
+    group_ids: ['system-users'],
+  });
+  user.id = created.result?.user?.id;
+  const login = user.id
+    ? await socket.call('config/auth_provider/homeassistant/create', {
+        user_id: user.id,
+        username: user.username,
+        password: user.password,
+      })
+    : null;
+  user.ok = created.success === true && login?.success === true;
+  return user;
+}
+
+/** Uploads a new vault as `user`; returns the HTTP status and the vault id. */
+async function createVaultAs(user, label, db, headers = {}) {
+  const response = await apiAs(user.tokens.access_token, '/vaults', {
+    method: 'POST',
+    body: Buffer.from(await db.save()),
+    headers: {
+      'X-HASKP-Label': encodeURIComponent(label),
+      'Content-Type': 'application/octet-stream',
+      ...headers,
+    },
+  });
+  const body = await response.json().catch(() => ({}));
+  if (body.vault_id) user.vaults.push(body.vault_id);
+  return { status: response.status, vaultId: body.vault_id };
+}
 
 try {
   // 1. A synthetic vault (fast KDF for the check) with a login for the test page.
-  const db = kdbxweb.Kdbx.create(
-    new kdbxweb.KdbxCredentials(kdbxweb.ProtectedValue.fromString(MASTER)),
-    'M2 check',
-  );
-  db.setVersion(4);
-  db.setKdf(kdbxweb.Consts.KdfId.Argon2id);
-  db.header.kdfParameters.set(
-    'M',
-    kdbxweb.VarDictionary.ValueType.UInt64,
-    kdbxweb.Int64.from(16 * 1024 * 1024),
-  );
-  db.header.kdfParameters.set('I', kdbxweb.VarDictionary.ValueType.UInt64, kdbxweb.Int64.from(2));
-  const entry = db.createEntry(db.getDefaultGroup());
-  entry.fields.set('Title', `Dev shop ${stamp}`);
-  entry.fields.set('URL', `${site.origin}/login`);
-  entry.fields.set('UserName', shopLogin.userName);
-  entry.fields.set('Password', kdbxweb.ProtectedValue.fromString(shopLogin.password));
+  const db = fastVault('M2 check', MASTER);
+  addLogin(db, `Dev shop ${stamp}`, shopLogin.userName, shopLogin.password, `${site.origin}/login`);
   const created = await api('/vaults', {
     method: 'POST',
     body: Buffer.from(await db.save()),
@@ -232,17 +370,7 @@ try {
     },
   );
   profile = mkdtempSync(join(tmpdir(), 'haskp-verify-ext-'));
-  context = await chromium.launchPersistentContext(profile, {
-    channel: 'chromium',
-    headless: true,
-    // Text selectors are English; the extension follows the browser language.
-    locale: 'en-US',
-    args: [
-      `--disable-extensions-except=${buildDir}`,
-      `--load-extension=${buildDir}`,
-      '--host-resolver-rules=MAP shop.example.com 127.0.0.1, MAP ads.example.net 127.0.0.1',
-    ],
-  });
+  context = await launchExtension(profile, buildDir);
   if (context.serviceWorkers().length === 0) await context.waitForEvent('serviceworker');
   const options = await context.newPage();
   await options.goto(`chrome-extension://${EXTENSION_ID}/options.html`);
@@ -621,9 +749,259 @@ try {
         () => false,
       ),
   );
+
+  // 6. M9: a shared vault in a member's browser. The owner's part (sealing
+  // the vault key to each person) is done here with the core sharing code,
+  // as the owner's panel would.
+  const owner = await createTestUser('owner');
+  const member = await createTestUser('member');
+  check('m9_test_users_created', owner.ok && member.ok);
+  for (const user of [owner, member]) {
+    user.tokens = await tokenFor(user.username, user.password);
+    user.socket = ws(user.tokens.access_token);
+    user.identity = await sharing.createIdentity();
+    user.key = sharing.publicInfo(user.identity);
+    // The private half stays in a vault of the user's own.
+    const holder = fastVault(`M9 ${user.role}`, MASTER);
+    sharing.writeIdentity(holder, user.identity);
+    const created = await createVaultAs(user, `M9 ${user.role} vault ${stamp}`, holder);
+    user.holderId = created.vaultId;
+    const registered = await user.socket.call('ha_secure_keypass/sharing/identity/set', {
+      ...user.key,
+      vault_id: user.holderId,
+    });
+    user.registered = created.status === 201 && registered.success === true;
+  }
+  check('m9_sharing_keys_registered', owner.registered && member.registered);
+
+  const sharedId = randomBytes(16).toString('hex');
+  const sharedLabel = `M9 shared ${stamp}`;
+  const vaultKey = sharing.newVaultKey();
+  const vaultKeyPassword = sharing.vaultKeyPassword(vaultKey);
+  const sharedDb = fastVault('M9 shared', vaultKeyPassword);
+  const sharedLogin = { userName: 'shared@example.com', password: `shared-${Date.now()}-공유` };
+  addLogin(
+    sharedDb,
+    `Shared shop ${stamp}`,
+    sharedLogin.userName,
+    sharedLogin.password,
+    `${site.origin}/login`,
+  );
+  const recipient = (user) => ({ user_id: user.id, ...user.key });
+  sharing.writeShare(sharedDb, {
+    v: 1,
+    vault_id: sharedId,
+    owner: recipient(owner),
+    members: { [member.id]: member.key },
+  });
+  const seal = (user) =>
+    sharing.sealVaultKey({
+      vaultKey,
+      vaultId: sharedId,
+      epoch: 0,
+      recipient: recipient(user),
+      sender: owner.identity,
+    });
+  const sharedCreated = await createVaultAs(owner, sharedLabel, sharedDb, {
+    'X-HASKP-Vault-Id': sharedId,
+    'X-HASKP-Envelopes': sharing.encodeEnvelopes({ [owner.id]: await seal(owner) }),
+  });
+  const added = await owner.socket.call('ha_secure_keypass/vaults/members/add', {
+    vault_id: sharedId,
+    user_id: member.id,
+    envelope: await seal(member),
+  });
+  const memberView = (
+    await (await apiAs(member.tokens.access_token, '/vaults')).json()
+  ).vaults.find((vault) => vault.vault_id === sharedId);
+  check(
+    'm9_shared_vault_created_member_added',
+    sharedCreated.vaultId === sharedId &&
+      added.success === true &&
+      added.result.members.map((item) => item.user_id).join() === member.id &&
+      memberView?.share?.role === 'member' &&
+      !('envelopes' in memberView) &&
+      Object.keys(memberView.share.envelope ?? {})
+        .sort()
+        .join() === PUBLIC_ENVELOPE_FIELDS &&
+      memberView.share.envelope.key_id === member.key.key_id,
+    `create ${sharedCreated.status}, add ${added.success ? 'ok' : JSON.stringify(added.error)}`,
+  );
+
+  // The member's browser signs in with the extension.
+  memberProfile = mkdtempSync(join(tmpdir(), 'haskp-verify-ext-m9-'));
+  memberContext = await launchExtension(memberProfile, buildDir);
+  if (memberContext.serviceWorkers().length === 0)
+    await memberContext.waitForEvent('serviceworker');
+  const memberOptions = await memberContext.newPage();
+  await memberOptions.goto(`chrome-extension://${EXTENSION_ID}/options.html`);
+  await memberOptions.locator('#new-server').fill(base);
+  await memberOptions.locator('#add-server').click();
+  await memberOptions.locator('#servers').getByText('Access allowed').waitFor({ timeout: 15_000 });
+  await memberOptions.locator('#device-name').fill(`M9 member ${stamp}`);
+  await memberOptions.locator('#device-name').press('Tab');
+  const memberLoginWindow = memberContext.waitForEvent('page');
+  await memberOptions.locator('#login').click();
+  const memberLogin = await memberLoginWindow;
+  await memberLogin.waitForURL(/\/auth\/authorize/, { timeout: 30_000 });
+  await memberLogin.locator('input[name="username"]').fill(member.username);
+  await memberLogin.locator('input[name="password"]').fill(member.password);
+  await memberLogin.locator('input[name="password"]').press('Enter');
+  await memberOptions.locator('#signed-in').waitFor({ timeout: 30_000 });
+  const memberShop = await memberContext.newPage();
+  await memberShop.goto(`${site.origin}/login`);
+  const memberTabId = await memberOptions.evaluate(
+    async () => (await chrome.tabs.query({ url: 'http://shop.example.com/*' }))[0].id,
+  );
+  const memberPopup = await memberContext.newPage();
+  const openMemberPopup = () =>
+    memberPopup.goto(`chrome-extension://${EXTENSION_ID}/popup.html?tab=${memberTabId}`);
+  const memberOpenVaults = () =>
+    memberOptions.evaluate(async () => {
+      const state = await chrome.runtime.sendMessage({ to: 'background', kind: 'state' });
+      return state?.engine?.openVaultIds ?? [];
+    });
+  const sharedRows = (entryTitle) =>
+    memberPopup.locator('#site-logins li').filter({ hasText: entryTitle });
+
+  // Unlocking the member's own vault opens the shared one with the sharing key.
+  await openMemberPopup();
+  // The member's only vault of their own: the popup names it, no choice.
+  await memberPopup.getByText(`M9 member vault ${stamp}`).waitFor({ timeout: 15_000 });
+  await memberPopup.locator('#master').fill(MASTER);
+  await memberPopup.locator('#unlock').click();
+  const opened = await pollFor(async () => {
+    const ids = await memberOpenVaults();
+    return ids.includes(sharedId) ? ids : null;
+  });
+  check(
+    'm9_shared_vault_opened_with_sharing_key',
+    opened !== null && opened[0] === member.holderId && opened.length === 2,
+    opened ? `${opened.length} open vaults` : 'not opened within 20 s',
+  );
+  await openMemberPopup();
+  const sharedRow = sharedRows(`Shared shop ${stamp}`);
+  await sharedRow.waitFor({ timeout: 15_000 });
+  const openVaultsText = await memberPopup.locator('#open-vaults').innerText();
+  check(
+    'm9_popup_names_the_shared_vault',
+    openVaultsText.includes(`${sharedLabel} (shared)`) &&
+      (await sharedRow.innerText()).includes(`${sharedLabel} (shared)`),
+  );
+  await sharedRow.locator('button.fill').click();
+  await memberShop.waitForFunction(() => document.querySelector('#password')?.value !== '', null, {
+    timeout: 15_000,
+  });
+  check(
+    'm9_shared_login_filled',
+    (await memberShop.inputValue('#username')) === sharedLogin.userName &&
+      (await memberShop.inputValue('#password')) === sharedLogin.password,
+  );
+  const pinned = await pollFor(async () => {
+    const response = await apiAs(member.tokens.access_token, `/vaults/${member.holderId}/blob`);
+    const pin = sharing.readTrust(
+      await decrypt(asArrayBuffer(Buffer.from(await response.arrayBuffer()))),
+    )[owner.id];
+    return pin?.key_id === owner.key.key_id && pin?.public_key === owner.key.public_key;
+  });
+  check('m9_owner_key_pinned_in_member_vault', Boolean(pinned));
+
+  // The owner saves a change: it reaches the member's open browser.
+  const current = await apiAs(owner.tokens.access_token, `/vaults/${sharedId}/blob`);
+  const currentRevision = Number(current.headers.get('X-HASKP-Revision'));
+  const ownerCopy = await kdbxweb.Kdbx.load(
+    asArrayBuffer(Buffer.from(await current.arrayBuffer())),
+    new kdbxweb.KdbxCredentials(kdbxweb.ProtectedValue.fromString(vaultKeyPassword)),
+  );
+  addLogin(
+    ownerCopy,
+    `Shared streaming ${stamp}`,
+    'stream@example.com',
+    `stream-${Date.now()}`,
+    `${site.origin}/login`,
+  );
+  const ownerPut = await apiAs(owner.tokens.access_token, `/vaults/${sharedId}/blob`, {
+    method: 'PUT',
+    body: Buffer.from(await ownerCopy.save()),
+    headers: { 'If-Match': `"${currentRevision}"`, 'Content-Type': 'application/octet-stream' },
+  });
+  const seenByMember = await pollFor(async () => {
+    await openMemberPopup();
+    return (await sharedRows(`Shared streaming ${stamp}`).count()) === 1;
+  });
+  check(
+    'm9_owner_change_reaches_member',
+    ownerPut.status === 200 && Boolean(seenByMember),
+    `PUT ${ownerPut.status}`,
+  );
+
+  // The owner removes the member: the open browser closes the shared vault.
+  const removeStarted = Date.now();
+  const removed = await owner.socket.call('ha_secure_keypass/vaults/members/remove', {
+    vault_id: sharedId,
+    user_id: member.id,
+  });
+  let closedMs = null;
+  for (let waited = 0; waited < 10_000 && closedMs === null; waited += 100) {
+    if (!(await memberOpenVaults()).includes(sharedId)) closedMs = Date.now() - removeStarted;
+    else await sleep(100);
+  }
+  check(
+    'm9_removed_member_closes_shared_vault',
+    removed.success === true && removed.result.rotation_needed === true && closedMs !== null,
+    closedMs === null ? 'still open 10 s later' : `${closedMs} ms`,
+  );
+  await openMemberPopup();
+  const told = await memberPopup
+    .getByText('You no longer have access to this shared vault.')
+    .waitFor({ timeout: 10_000 })
+    .then(
+      () => true,
+      () => false,
+    );
+  const memberBlob = await apiAs(member.tokens.access_token, `/vaults/${sharedId}/blob`);
+  await memberBlob.body?.cancel();
+  const memberList = (await (await apiAs(member.tokens.access_token, '/vaults')).json()).vaults;
+  const ownerBlob = await apiAs(owner.tokens.access_token, `/vaults/${sharedId}/blob`);
+  await ownerBlob.body?.cancel();
+  check(
+    'm9_removed_member_refused',
+    told &&
+      memberBlob.status === 403 &&
+      !memberList.some((vault) => vault.vault_id === sharedId) &&
+      ownerBlob.status === 200 &&
+      (await sharedRows(`Shared shop ${stamp}`).count()) === 0 &&
+      (await memberOpenVaults()).join() === member.holderId,
+    `member ${memberBlob.status}, owner ${ownerBlob.status}`,
+  );
 } catch (error) {
   report.error = String(error?.message ?? error).slice(0, 300);
 } finally {
+  // Step 6 clean-up: the member's browser signs out (its device goes), the
+  // test users' vaults and sharing keys, then the users themselves.
+  await memberContext?.close().catch(() => undefined);
+  if (memberProfile) rmSync(memberProfile, { recursive: true, force: true });
+  for (const user of testUsers) {
+    if (user.socket) {
+      const devices = await user.socket
+        .call('ha_secure_keypass/devices/list')
+        .catch(() => ({ result: { devices: [] } }));
+      for (const device of devices.result?.devices ?? []) {
+        await user.socket
+          .call('ha_secure_keypass/devices/revoke', { device_id: device.device_id })
+          .catch(() => undefined);
+      }
+      for (const id of [...user.vaults].reverse()) {
+        await user.socket
+          .call('ha_secure_keypass/vaults/delete', { vault_id: id })
+          .catch(() => undefined);
+      }
+      await user.socket.call('ha_secure_keypass/sharing/identity/delete').catch(() => undefined);
+      user.socket.close();
+    }
+    if (user.id)
+      await socket.call('config/auth/delete', { user_id: user.id }).catch(() => undefined);
+  }
   if (vaultId)
     await socket
       .call('ha_secure_keypass/vaults/delete', { vault_id: vaultId })

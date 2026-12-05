@@ -1,8 +1,9 @@
 /**
- * Live server events for the open vault (`ha_secure_keypass/subscribe`):
- * another device saved (pull), "lock everywhere", vault deleted, this
- * browser revoked. One WebSocket while a vault is unlocked; reconnects with
- * backoff and pings so a dead connection is noticed.
+ * Live server events for the user's vaults (`ha_secure_keypass/subscribe`):
+ * another device saved (pull), "lock everywhere", vault deleted (or this
+ * user taken out of a shared vault), a vault shared with this user (M9),
+ * this browser revoked. One WebSocket while vaults are unlocked; reconnects
+ * with backoff and pings so a dead connection is noticed.
  *
  * Every subscription starts with `lock_state`: how many "lock all" requests
  * reached this user so far. A count that moved since the vault was opened
@@ -14,6 +15,8 @@ import type { AuthSource } from './ha-api';
 export type ServerEvent =
   | { event: 'vault_updated'; vault_id: string; revision: number }
   | { event: 'vault_deleted'; vault_id: string }
+  /** Someone shared a vault with this user (M9). */
+  | { event: 'vault_added'; vault_id: string }
   /** `lock_seq` is missing from an older Home Assistant integration. */
   | { event: 'lock_requested'; lock_seq?: number }
   | { event: 'lock_state'; lock_seq: number }
@@ -43,6 +46,10 @@ export function parseServerEvent(raw: unknown): ServerEvent | null {
     case 'vault_deleted': {
       const vaultId = id('vault_id');
       return vaultId ? { event: 'vault_deleted', vault_id: vaultId } : null;
+    }
+    case 'vault_added': {
+      const vaultId = id('vault_id');
+      return vaultId ? { event: 'vault_added', vault_id: vaultId } : null;
     }
     case 'lock_requested': {
       // A bad count is dropped, never the request: locking is the safe side.

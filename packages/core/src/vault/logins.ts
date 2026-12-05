@@ -25,6 +25,7 @@ import {
   OPTION_ONLY_HTTP_AUTH,
   OPTION_SKIP_AUTO_SUBMIT,
   resolvedFlag,
+  visibleToBrowser,
 } from './browser-options';
 import { addCustomIcon } from './settings';
 import {
@@ -186,13 +187,33 @@ export function isExpired(entry: KdbxEntry, now = Date.now()): boolean {
   return Boolean(entry.times.expires) && expiry !== undefined && expiry <= now;
 }
 
-function visitLiveEntries(db: Kdbx, callback: (entry: KdbxEntry, group: KdbxGroup) => void): void {
+/**
+ * Every entry outside the recycle bin. With `browserKey`, groups restricted
+ * to another browser connection are left out (BrowserService::searchEntries,
+ * OPTION_RESTRICT_KEY); without it, only unrestricted groups count.
+ */
+function visitLiveEntries(
+  db: Kdbx,
+  callback: (entry: KdbxEntry, group: KdbxGroup) => void,
+  browserKey?: string,
+): void {
   const walk = (group: KdbxGroup): void => {
     if (inRecycleBin(db, group)) return;
-    for (const entry of group.entries) callback(entry, group);
+    if (visibleToBrowser(group, browserKey))
+      for (const entry of group.entries) callback(entry, group);
     group.groups.forEach(walk);
   };
   db.groups.forEach(walk);
+}
+
+/** An entry this browser may use: outside the recycle bin and not restricted to another browser. */
+export function browserEntry(
+  db: Kdbx,
+  entryId: string,
+  browserKey?: string,
+): KdbxEntry | undefined {
+  const entry = findEntryById(db, entryId);
+  return entry && visibleToBrowser(entry.parentGroup, browserKey) ? entry : undefined;
 }
 
 /**
@@ -204,22 +225,27 @@ export function loginCandidates(
   db: Kdbx,
   now = Date.now(),
   httpAuth = false,
+  browserKey?: string,
 ): MatchCandidate<string>[] {
   const out: MatchCandidate<string>[] = [];
-  visitLiveEntries(db, (entry, group) => {
-    const onlyHttpGroup = groupOption(group, OPTION_ONLY_HTTP_AUTH);
-    if (httpAuth && resolvedFlag(entry, group, OPTION_NOT_HTTP_AUTH)) return;
-    out.push({
-      ref: entry.uuid.id,
-      url: fieldText(entry, 'URL'),
-      additionalUrls: additionalUrls(entry),
-      omitWww: groupOption(group, OPTION_OMIT_WWW) === 'enable',
-      hidden: resolvedFlag(entry, group, OPTION_HIDE_ENTRY),
-      onlyHttpAuth:
-        !httpAuth && (onlyHttpGroup === 'enable' || entryFlag(entry, OPTION_ONLY_HTTP_AUTH)),
-      expired: isExpired(entry, now),
-    });
-  });
+  visitLiveEntries(
+    db,
+    (entry, group) => {
+      const onlyHttpGroup = groupOption(group, OPTION_ONLY_HTTP_AUTH);
+      if (httpAuth && resolvedFlag(entry, group, OPTION_NOT_HTTP_AUTH)) return;
+      out.push({
+        ref: entry.uuid.id,
+        url: fieldText(entry, 'URL'),
+        additionalUrls: additionalUrls(entry),
+        omitWww: groupOption(group, OPTION_OMIT_WWW) === 'enable',
+        hidden: resolvedFlag(entry, group, OPTION_HIDE_ENTRY),
+        onlyHttpAuth:
+          !httpAuth && (onlyHttpGroup === 'enable' || entryFlag(entry, OPTION_ONLY_HTTP_AUTH)),
+        expired: isExpired(entry, now),
+      });
+    },
+    browserKey,
+  );
   return out;
 }
 
@@ -257,30 +283,62 @@ export interface PageMatchOptions {
   httpAuth?: boolean;
   /** URL of the frame holding the form when it is not the page (cross-origin iframe). */
   formUrl?: string;
+  /** This browser connection's id, for groups restricted to one browser. */
+  browserKey?: string;
+}
+
+/** An open vault to search, named by its id (M9). */
+export interface OpenVault {
+  vaultId: string;
+  db: Kdbx;
+}
+
+/** A login and the open vault it is in. */
+export interface VaultLogin {
+  vaultId: string;
+  login: LoginSummary;
 }
 
 /**
- * Logins for a page, best match first (KeePassXC rules). Entries the user
- * denied for this host (KeePassXC "Deny", also from KeePassXC itself) are
- * left out.
+ * Logins for a page from every open vault, best match first (KeePassXC
+ * rules). With several vaults this is KeePassXC's
+ * Browser_SearchInAllDatabases: one list sorted together, so "best match
+ * only" keeps the best matches across all of them. Entries the user denied
+ * for this host (KeePassXC "Deny", also from KeePassXC itself) are left out.
  */
+export function loginsForPages(
+  vaults: readonly OpenVault[],
+  pageUrl: string,
+  settings: MatchSettings = DEFAULT_MATCH_SETTINGS,
+  options: PageMatchOptions = {},
+): VaultLogin[] {
+  const formUrl = options.formUrl ?? pageUrl;
+  const now = Date.now();
+  const candidates = vaults.flatMap((vault) =>
+    loginCandidates(vault.db, now, options.httpAuth ?? false, options.browserKey).map(
+      (candidate) => ({ ...candidate, ref: { vault, entryId: candidate.ref } }),
+    ),
+  );
+  return findMatches(candidates, pageUrl, formUrl, settings).flatMap((match) => {
+    const { vault, entryId } = match.ref;
+    const entry = findEntryById(vault.db, entryId);
+    if (!entry || checkAccess(entry, pageUrl, formUrl) === 'denied') return [];
+    return [
+      { vaultId: vault.vaultId, login: summary(vault.db, entry, match.priority, match.insecure) },
+    ];
+  });
+}
+
+/** Logins of one vault for a page (see `loginsForPages`). */
 export function loginsForPage(
   db: Kdbx,
   pageUrl: string,
   settings: MatchSettings = DEFAULT_MATCH_SETTINGS,
   options: PageMatchOptions = {},
 ): LoginSummary[] {
-  const formUrl = options.formUrl ?? pageUrl;
-  return findMatches(
-    loginCandidates(db, Date.now(), options.httpAuth ?? false),
-    pageUrl,
-    formUrl,
-    settings,
-  ).flatMap((match) => {
-    const entry = findEntryById(db, match.ref);
-    if (!entry || checkAccess(entry, pageUrl, formUrl) === 'denied') return [];
-    return [summary(db, entry, match.priority, match.insecure)];
-  });
+  return loginsForPages([{ vaultId: '', db }], pageUrl, settings, options).map(
+    (item) => item.login,
+  );
 }
 
 /** Does this entry apply to the page? Checked again right before filling (I3, I4). */
@@ -306,18 +364,27 @@ export function needsAccessConfirmation(
 }
 
 /** Case-insensitive search over title, username, URL and notes (no secrets). */
-export function searchLogins(db: Kdbx, query: string, limit = 50): LoginSummary[] {
+export function searchLogins(
+  db: Kdbx,
+  query: string,
+  limit = 50,
+  browserKey?: string,
+): LoginSummary[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const rows: LoginSummary[] = [];
-  visitLiveEntries(db, (entry) => {
-    if (rows.length >= limit) return;
-    const haystack = ['Title', 'UserName', 'URL', 'Notes']
-      .map((name) => fieldText(entry, name))
-      .concat(additionalUrls(entry))
-      .join('\n')
-      .toLowerCase();
-    if (words.every((word) => haystack.includes(word))) rows.push(summary(db, entry));
-  });
+  visitLiveEntries(
+    db,
+    (entry) => {
+      if (rows.length >= limit) return;
+      const haystack = ['Title', 'UserName', 'URL', 'Notes']
+        .map((name) => fieldText(entry, name))
+        .concat(additionalUrls(entry))
+        .join('\n')
+        .toLowerCase();
+      if (words.every((word) => haystack.includes(word))) rows.push(summary(db, entry));
+    },
+    browserKey,
+  );
   return rows.sort((a, b) => a.title.localeCompare(b.title));
 }
 
@@ -344,14 +411,23 @@ export function ensureExtensionGroup(db: Kdbx, name = EXTENSION_GROUP_NAME): Kdb
  * An existing login with the same URL and username, so saving from a page
  * updates it instead of creating a duplicate (KeePassXC-Browser set-login).
  */
-export function findSameLogin(db: Kdbx, url: string, userName: string): string | null {
+export function findSameLogin(
+  db: Kdbx,
+  url: string,
+  userName: string,
+  browserKey?: string,
+): string | null {
   let found: string | null = null;
-  visitLiveEntries(db, (entry) => {
-    if (found) return;
-    if (fieldText(entry, 'UserName') !== userName) return;
-    const urls = [fieldText(entry, 'URL'), ...additionalUrls(entry)];
-    if (urls.some((candidate) => isUrlIdentical(candidate, url))) found = entry.uuid.id;
-  });
+  visitLiveEntries(
+    db,
+    (entry) => {
+      if (found) return;
+      if (fieldText(entry, 'UserName') !== userName) return;
+      const urls = [fieldText(entry, 'URL'), ...additionalUrls(entry)];
+      if (urls.some((candidate) => isUrlIdentical(candidate, url))) found = entry.uuid.id;
+    },
+    browserKey,
+  );
   return found;
 }
 

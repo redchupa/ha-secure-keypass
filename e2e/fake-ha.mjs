@@ -10,6 +10,9 @@
  * - /api/websocket: auth, ha_secure_keypass/* commands, subscribe events,
  *   auth/current_user, ping; revoking a token closes its sockets
  * - the panel harness (/panel/) with the real shell.js and frame.html
+ * - M9: a second user, vaults with an owner and members, sharing keys
+ *   (public halves) and envelopes, each vault event sent to the users who
+ *   may see the vault, 403 for everyone else
  *
  * It only ever stores KDBX ciphertext. Test-only switches (offline clients,
  * stop/start) are plain methods for the spec running in the same process.
@@ -30,10 +33,18 @@ const HA_VERSION = '2026.11.3';
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 
 export const TEST_USER = {
-  id: 'u'.repeat(32),
+  // Home Assistant user ids are 32 lowercase hex characters (M9 checks them).
+  id: 'e5'.repeat(16),
   name: 'Test User',
   username: 'tester',
   password: 'test-password',
+};
+/** A second Home Assistant user: owns a vault shared with TEST_USER (M9). */
+export const OTHER_USER = {
+  id: 'f6'.repeat(16),
+  name: 'Other User',
+  username: 'other',
+  password: 'other-password',
 };
 export const PANEL_TOKEN = 'panel-test-token';
 
@@ -175,14 +186,22 @@ class WsConnection {
 
 export class FakeHomeAssistant {
   constructor() {
-    this.users = new Map([[TEST_USER.id, TEST_USER]]);
+    this.users = new Map([
+      [TEST_USER.id, TEST_USER],
+      [OTHER_USER.id, OTHER_USER],
+    ]);
     /** refresh token value → record */
     this.refreshTokens = new Map();
     /** access token value → { refreshId, expiresAt } */
     this.accessTokens = new Map();
     this.codes = new Map();
+    /** vault id → { meta, data, owner, members, envelopes, rotation_needed } */
     this.vaults = new Map();
     this.devices = new Map();
+    /** Public halves of sharing keys by user (M9): { key_id, public_key, vault_id, created_at }. */
+    this.identities = new Map();
+    /** Test switch: ids given to the next browsers that register, in order. */
+    this.nextDeviceIds = [];
     this.prefs = {
       language: 'auto',
       auto_lock_minutes: 15,
@@ -349,15 +368,41 @@ export class FakeHomeAssistant {
 
   // ------------------------------------------------------------ vaults
 
-  #record(meta) {
+  /** Who may see a vault: its owner and members (M9). */
+  #audience(vault) {
+    return new Set([vault.owner, ...vault.members]);
+  }
+
+  #isShared(vault) {
+    return Object.keys(vault.envelopes).length > 0;
+  }
+
+  /** What the API returns to `viewer`: of the envelopes, the viewer's own only. */
+  #record(vault, viewer) {
     return {
-      ...meta,
-      owner_user_id: TEST_USER.id,
+      ...vault.meta,
+      owner_user_id: vault.owner,
       color: null,
       icon: null,
-      credentials_epoch: meta.credentials_epoch ?? 0,
-      members: [],
+      credentials_epoch: vault.meta.credentials_epoch ?? 0,
+      members: [...vault.members],
+      share: this.#isShared(vault)
+        ? {
+            role: viewer === vault.owner ? 'owner' : 'member',
+            envelope: vault.envelopes[viewer] ?? null,
+            rotation_needed: vault.rotation_needed,
+          }
+        : null,
     };
+  }
+
+  #visibleTo(userId) {
+    return [...this.vaults.values()].filter((vault) => this.#audience(vault).has(userId));
+  }
+
+  /** Sends a vault event to everyone who may see the vault. */
+  #publishVault(vault, event) {
+    for (const userId of this.#audience(vault)) this.publish(userId, event);
   }
 
   #isKdbx(body) {
@@ -373,6 +418,115 @@ export class FakeHomeAssistant {
   /** Latest ciphertext of a vault (for Node-side checks). */
   vaultData(vaultId) {
     return this.vaults.get(vaultId)?.data;
+  }
+
+  // ------------------------------------------------------- sharing (M9)
+
+  #meta(vaultId, label, body, client) {
+    const time = now();
+    return {
+      vault_id: vaultId,
+      label,
+      revision: 1,
+      sha256: createHash('sha256').update(body).digest('hex'),
+      size: body.length,
+      created_at: time,
+      updated_at: time,
+      updated_by: { client, device_id: null },
+      kdbx: {
+        version: '4.0',
+        cipher: 'chacha20',
+        kdf: 'argon2id',
+        kdf_memory: 67108864,
+        kdf_iterations: 3,
+        kdf_parallelism: 2,
+      },
+    };
+  }
+
+  /**
+   * Adds a vault as its owner's panel would have uploaded it. A shared vault
+   * comes with its members and the envelopes sealed to them (owner included).
+   */
+  addVault({
+    vaultId = hex(),
+    label = 'Vault',
+    data,
+    owner = TEST_USER.id,
+    members = [],
+    envelopes = {},
+  }) {
+    const body = Buffer.from(data);
+    const vault = {
+      meta: this.#meta(vaultId, label, body, 'panel'),
+      data: body,
+      owner,
+      members: [...members],
+      envelopes: { ...envelopes },
+      rotation_needed: false,
+    };
+    this.vaults.set(vaultId, vault);
+    this.publish(owner, {
+      event: 'vault_updated',
+      vault_id: vaultId,
+      revision: 1,
+      client: 'panel',
+    });
+    for (const member of members) this.publish(member, { event: 'vault_added', vault_id: vaultId });
+    return vaultId;
+  }
+
+  /** Another client saved a new revision (the owner of a shared vault, say). */
+  putVault(vaultId, data, client = 'panel') {
+    const vault = this.vaults.get(vaultId);
+    const body = Buffer.from(data);
+    vault.data = body;
+    vault.meta = {
+      ...vault.meta,
+      revision: vault.meta.revision + 1,
+      sha256: createHash('sha256').update(body).digest('hex'),
+      size: body.length,
+      updated_at: now(),
+      updated_by: { client, device_id: null },
+    };
+    this.#publishVault(vault, {
+      event: 'vault_updated',
+      vault_id: vaultId,
+      revision: vault.meta.revision,
+      client,
+    });
+    return vault.meta.revision;
+  }
+
+  /** Registers the public half of a user's sharing key, like `sharing/identity/set`. */
+  setIdentity(userId, { key_id, public_key, vault_id }) {
+    this.identities.set(userId, { key_id, public_key, vault_id, created_at: now() });
+  }
+
+  /**
+   * The owner takes a member out, like `vaults/members/remove`: the member
+   * hears `vault_deleted` and loses access; the others hear that only the
+   * members changed, and the owner's client gives the vault a new key.
+   */
+  removeMember(vaultId, userId) {
+    const vault = this.vaults.get(vaultId);
+    vault.members = vault.members.filter((id) => id !== userId);
+    delete vault.envelopes[userId];
+    vault.rotation_needed = true;
+    this.publish(userId, { event: 'vault_deleted', vault_id: vaultId });
+    this.#publishVault(vault, {
+      event: 'vault_updated',
+      vault_id: vaultId,
+      revision: vault.meta.revision,
+      meta_only: true,
+    });
+  }
+
+  /** The status a request of `userId` for a vault body gets (200, 403, 404). */
+  blobStatusFor(userId, vaultId) {
+    const vault = this.vaults.get(vaultId);
+    if (!vault) return 404;
+    return this.#audience(vault).has(userId) ? 200 : 403;
   }
 
   // ------------------------------------------------------------ devices
@@ -591,9 +745,12 @@ export class FakeHomeAssistant {
       return;
     }
     if (path === '/vaults' && method === 'GET') {
+      const identity = this.identities.get(auth.user.id) ?? null;
       json(response, 200, {
-        vaults: [...this.vaults.values()].map((vault) => this.#record(vault.meta)),
+        vaults: this.#visibleTo(auth.user.id).map((vault) => this.#record(vault, auth.user.id)),
         lock_seq: this.lockSeqFor(auth.user.id),
+        user_id: auth.user.id,
+        identity: identity ? { ...identity } : null,
       });
       return;
     }
@@ -623,20 +780,31 @@ export class FakeHomeAssistant {
           kdf_parallelism: 2,
         },
       };
-      this.vaults.set(vault_id, { meta, data: body });
+      const stored = {
+        meta,
+        data: body,
+        owner: auth.user.id,
+        members: [],
+        envelopes: {},
+        rotation_needed: false,
+      };
+      this.vaults.set(vault_id, stored);
       this.publish(auth.user.id, {
         event: 'vault_updated',
         vault_id,
         revision: 1,
         client: meta.updated_by.client,
       });
-      json(response, 201, this.#record(meta), { ETag: '"1"' });
+      json(response, 201, this.#record(stored, auth.user.id), { ETag: '"1"' });
       return;
     }
     const blob = path.match(/^\/vaults\/([0-9a-f]{32})\/blob$/);
     if (blob) {
       const vault = this.vaults.get(blob[1]);
       if (!vault) return json(response, 404, { code: 'not_found' });
+      // Shared vaults (M9): the owner and members only.
+      if (!this.#audience(vault).has(auth.user.id))
+        return json(response, 403, { code: 'forbidden' });
       if (method === 'GET') {
         const known = revisionHeader(request.headers['if-none-match']);
         if (known === vault.meta.revision) {
@@ -665,8 +833,27 @@ export class FakeHomeAssistant {
         const body = await readBody(request);
         if (!this.#isKdbx(body)) return json(response, 400, { code: 'invalid_kdbx' });
         const client = request.headers['x-haskp-client'] ?? 'unknown';
-        this.uploads.push({ client, data: body });
         const rekeyed = request.headers['x-haskp-credentials-changed'] === '1';
+        // Like the integration: only the owner gives a shared vault a new key,
+        // with envelopes for everyone in it.
+        let envelopes = null;
+        if (rekeyed && this.#isShared(vault)) {
+          if (auth.user.id !== vault.owner) return json(response, 403, { code: 'forbidden' });
+          try {
+            envelopes = JSON.parse(
+              Buffer.from(String(request.headers['x-haskp-envelopes'] ?? ''), 'base64url').toString(
+                'utf8',
+              ),
+            );
+          } catch {
+            envelopes = null;
+          }
+          const wanted = [...this.#audience(vault)].sort().join();
+          if (!envelopes || Object.keys(envelopes).sort().join() !== wanted) {
+            return json(response, 400, { code: 'envelopes_required' });
+          }
+        }
+        this.uploads.push({ client, data: body });
         // Like the integration: a new master key voids the panel's quick-unlock bundles.
         if (rekeyed)
           this.quick = this.quick.filter((item) => item.vault_id !== vault.meta.vault_id);
@@ -681,13 +868,19 @@ export class FakeHomeAssistant {
           updated_at: now(),
           updated_by: { client, device_id: this.#deviceIdFor(auth.refresh.id) },
         };
-        this.publish(auth.user.id, {
+        if (envelopes) {
+          vault.envelopes = envelopes;
+          vault.rotation_needed = false;
+        }
+        this.#publishVault(vault, {
           event: 'vault_updated',
           vault_id: vault.meta.vault_id,
           revision: vault.meta.revision,
           client,
         });
-        json(response, 200, this.#record(vault.meta), { ETag: `"${vault.meta.revision}"` });
+        json(response, 200, this.#record(vault, auth.user.id), {
+          ETag: `"${vault.meta.revision}"`,
+        });
         return;
       }
     }
@@ -715,7 +908,7 @@ export class FakeHomeAssistant {
         return json(response, 200, this.#publicDevice(existing, auth.refresh.id));
       }
       const device = {
-        device_id: hex(),
+        device_id: this.nextDeviceIds.shift() ?? hex(),
         userId: auth.user.id,
         refreshId: auth.refresh.id,
         created_at: now(),
@@ -791,7 +984,13 @@ export class FakeHomeAssistant {
         });
         return;
       case 'ha_secure_keypass/vaults/list':
-        return ok({ vaults: [...this.vaults.values()].map((vault) => this.#record(vault.meta)) });
+        return ok({
+          vaults: this.#visibleTo(user.id).map((vault) => this.#record(vault, user.id)),
+        });
+      case 'ha_secure_keypass/sharing/identity/get': {
+        const identity = this.identities.get(user.id);
+        return ok({ identity: identity ? { ...identity } : null });
+      }
       case 'ha_secure_keypass/prefs/get':
         return ok({ prefs: this.prefs });
       case 'ha_secure_keypass/prefs/set':

@@ -13,10 +13,16 @@
  * M5 quick unlock: per passkey, the composite key parts sealed with a key
  * derived from that passkey's WebAuthn PRF output (useless without the
  * authenticator). Signing out forgets them too.
+ *
+ * M9: the signed-in user's id and the public half of their sharing key, so
+ * shared vaults open from this cache too (the private half stays inside the
+ * user's own vault). Signing out forgets them.
  */
 import type { SealedBundle } from '@haskp/core/quickunlock';
+import { USER_ID_RE } from '@haskp/core/sharing/envelope';
 import type { SyncSnapshot } from '@haskp/core/sync';
 import type { VaultSummary } from '../shared/messages';
+import { toSharingKey, type SharingKeyInfo } from './ha-api';
 
 export interface CachedVault {
   vaultId: string;
@@ -30,6 +36,12 @@ export interface PendingVault {
   data: ArrayBuffer;
   snapshot: SyncSnapshot;
   savedAt: number;
+}
+
+/** The signed-in user and their sharing key, as the vault list last said (M9). */
+export interface CachedAccount {
+  userId: string;
+  identity: SharingKeyInfo | null;
 }
 
 /** A passkey registered for quick unlock and its sealed bundle. */
@@ -53,6 +65,9 @@ export interface VaultCache {
   /** The last "lock all" count seen from Home Assistant; null forgets it. */
   getLockSeq(): Promise<number | undefined>;
   putLockSeq(lockSeq: number | null): Promise<void>;
+  /** The signed-in user and their sharing key (M9); null forgets them. */
+  getAccount(): Promise<CachedAccount | undefined>;
+  putAccount(account: CachedAccount | null): Promise<void>;
   /** Drops cached ciphertext of vaults without pending changes (logout). */
   clearSynced(): Promise<void>;
   deleteVault(vaultId: string): Promise<void>;
@@ -167,6 +182,20 @@ export class IndexedDbCache implements VaultCache {
     else await request(store.put(lockSeq, 'lock_seq'));
   }
 
+  async getAccount(): Promise<CachedAccount | undefined> {
+    const value = await request<unknown>((await this.#store(META, 'readonly')).get('account'));
+    if (typeof value !== 'object' || value === null) return undefined;
+    const record = value as Record<string, unknown>;
+    if (typeof record.userId !== 'string' || !USER_ID_RE.test(record.userId)) return undefined;
+    return { userId: record.userId, identity: toSharingKey(record.identity) };
+  }
+
+  async putAccount(account: CachedAccount | null): Promise<void> {
+    const store = await this.#store(META, 'readwrite');
+    if (account === null) await request(store.delete('account'));
+    else await request(store.put(account, 'account'));
+  }
+
   async clearSynced(): Promise<void> {
     const pendingIds = new Set(
       (await request<IDBValidKey[]>((await this.#store(PENDING, 'readonly')).getAllKeys())).map(
@@ -255,6 +284,7 @@ export class MemoryCache implements VaultCache {
   readonly quick = new Map<string, QuickRecord>();
   list: VaultSummary[] = [];
   lockSeq: number | undefined;
+  account: CachedAccount | undefined;
 
   async getVault(vaultId: string) {
     const entry = this.vaults.get(vaultId);
@@ -287,6 +317,12 @@ export class MemoryCache implements VaultCache {
   }
   async putLockSeq(lockSeq: number | null) {
     this.lockSeq = lockSeq ?? undefined;
+  }
+  async getAccount() {
+    return this.account ? structuredClone(this.account) : undefined;
+  }
+  async putAccount(account: CachedAccount | null) {
+    this.account = account ? structuredClone(account) : undefined;
   }
   async clearSynced() {
     for (const id of [...this.vaults.keys()]) if (!this.pending.has(id)) this.vaults.delete(id);

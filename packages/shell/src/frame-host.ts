@@ -16,12 +16,16 @@
  * M6: in card mode the frame is a read-only view of one vault; the host
  * refuses everything else (card-policy.ts) and never touches the stashes of
  * unsaved panel changes.
+ *
+ * M9: a shared vault's new key travels as envelopes the frame sealed to each
+ * member's public key; the host only puts them in a header.
  */
 import {
   isHttpUrlString,
   isPrefs,
   isReadyMessage,
   isSafeColor,
+  isUserId,
   isVaultId,
   parseFrameMessage,
   PROTOCOL_VERSION,
@@ -36,6 +40,7 @@ import {
   type VaultMeta,
 } from '@haskp/core/frame-protocol';
 import { evaluatePrf, registerPrfPasskey, WebAuthnError } from '@haskp/core/quickunlock/webauthn';
+import { encodeEnvelopes, type Envelope } from '@haskp/core/sharing/envelope';
 import { allowedInMode, refusal } from './card-policy';
 import { hassLanguage, type Hass } from './hass';
 import { fetchHibpRange } from './hibp-proxy';
@@ -75,6 +80,11 @@ async function errorCode(response: Response): Promise<{ code: string; current_re
   }
 }
 
+/** `X-HASKP-Envelopes`: the frame checked the envelopes, the server checks them again. */
+function envelopeHeader(envelopes: Record<string, Envelope>): string {
+  return encodeEnvelopes(envelopes);
+}
+
 function webauthnCode(error: unknown): string {
   return error instanceof WebAuthnError ? error.code : 'failed';
 }
@@ -87,10 +97,17 @@ export function cleanEvent(raw: unknown): ServerEvent | null {
   switch (event.event) {
     case 'vault_updated':
       return Number.isSafeInteger(event.revision)
-        ? { event: 'vault_updated', vault_id: vaultId, revision: event.revision as number }
+        ? {
+            event: 'vault_updated',
+            vault_id: vaultId,
+            revision: event.revision as number,
+            ...(event.meta_only === true ? { meta_only: true } : {}),
+          }
         : null;
     case 'vault_deleted':
       return { event: 'vault_deleted', vault_id: vaultId };
+    case 'vault_added':
+      return { event: 'vault_added', vault_id: vaultId };
     case 'lock_requested':
       return { event: 'lock_requested' };
     case 'prefs_updated':
@@ -251,6 +268,7 @@ export class FrameHost {
       pending,
       mode: this.#options.mode,
       ...(card && isVaultId(vaultId) ? { vault_id: vaultId as string } : {}),
+      ...(isUserId(hass.user?.id) ? { user_id: hass.user!.id as string } : {}),
     };
     frame.contentWindow?.postMessage(init, '*', [
       channel.port2,
@@ -402,6 +420,7 @@ export class FrameHost {
       'X-HASKP-Client': 'panel',
     };
     if (message.credentials_changed) headers['X-HASKP-Credentials-Changed'] = '1';
+    if (message.envelopes) headers['X-HASKP-Envelopes'] = envelopeHeader(message.envelopes);
     let response: Response;
     try {
       response = await this.#hass!.fetchWithAuth(`${API}/vaults/${vault_id}/blob`, {
@@ -440,15 +459,20 @@ export class FrameHost {
   async #create(message: Extract<FrameToShell, { type: 'create_vault' }>): Promise<void> {
     const { req, label, data } = message;
     try {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/octet-stream',
+        'X-HASKP-Label': encodeURIComponent(label),
+        'X-HASKP-SHA256': await sha256Hex(data),
+        'X-HASKP-Client': 'panel',
+      };
+      if (message.envelopes && message.vault_id) {
+        headers['X-HASKP-Envelopes'] = envelopeHeader(message.envelopes);
+        headers['X-HASKP-Vault-Id'] = message.vault_id;
+      }
       const response = await this.#hass!.fetchWithAuth(`${API}/vaults`, {
         method: 'POST',
         body: data,
-        headers: {
-          'Content-Type': 'application/octet-stream',
-          'X-HASKP-Label': encodeURIComponent(label),
-          'X-HASKP-SHA256': await sha256Hex(data),
-          'X-HASKP-Client': 'panel',
-        },
+        headers,
       });
       if (!response.ok) {
         const error = await errorCode(response);

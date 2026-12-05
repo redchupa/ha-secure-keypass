@@ -127,8 +127,35 @@ describe('Lovelace card policy (M6)', () => {
     const allowed = FRAME_WS_COMMANDS.filter((command) =>
       allowedInMode('card', { type: 'ws_call', req: 1, command, payload: {} } as FrameToShell),
     );
-    expect(allowed).toEqual(['vaults/list', 'prefs/get', 'quick_unlock/list']);
+    expect(allowed).toEqual([
+      'vaults/list',
+      'prefs/get',
+      'quick_unlock/list',
+      // M9: a shared vault opens in the card through the vault keeping the sharing key.
+      'sharing/identity/get',
+    ]);
     expect([...CARD_WS_COMMANDS].sort()).toEqual([...allowed].sort());
+  });
+
+  it('lets a card read the sharing key record but change nothing about sharing (M9)', () => {
+    const changes = [
+      'sharing/identity/set',
+      'sharing/identity/delete',
+      'sharing/directory',
+      'vaults/members/list',
+      'vaults/members/add',
+      'vaults/members/remove',
+    ] as const;
+    for (const command of changes) {
+      const message = { type: 'ws_call', req: 10, command, payload: {} } as FrameToShell;
+      expect(allowedInMode('panel', message), command).toBe(true);
+      expect(allowedInMode('card', message), command).toBe(false);
+      const reply = refusal(message);
+      expect(reply).toMatchObject({ req: 10, ok: false, code: 'not_allowed' });
+      expect(parseShellMessage(reply)).not.toBeNull();
+    }
+    const read = { type: 'ws_call', req: 11, command: 'sharing/identity/get', payload: {} };
+    expect(allowedInMode('card', read as FrameToShell)).toBe(true);
   });
 
   it('answers a refused request at once, with a reply the frame accepts', () => {

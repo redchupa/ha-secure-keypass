@@ -97,6 +97,20 @@ ALLOWED_WS_FIELDS = {
     "reused",
     "expired",
     "next_expiry",
+    # M9 shared vaults: public sharing keys and their ids (see
+    # PUBLIC_SHARING_FIELDS), people's user ids, and envelopes: the vault key
+    # sealed in the owner's browser to one member's public key with HPKE.
+    # `enc` is HPKE's public encapsulated key, `ct` the sealed key that only
+    # that member's private key opens; the server never holds one.
+    "key_id",
+    "public_key",
+    "replace",
+    "user_id",
+    "envelope",
+    "sender_key_id",
+    "sender_public_key",
+    "enc",
+    "ct",
 }
 SECRET_LOOKING = re.compile(
     r"pass|secret|key|plain|master|token|seed|salt|otp|cred|hash", re.IGNORECASE
@@ -114,6 +128,10 @@ BOOLEAN_FLAGS_WITH_SECRET_WORDS = {
 # authenticator; the PRF output never leaves the browser. Their schemas
 # accept only base64 shapes of fixed size (checked below).
 PUBLIC_WEBAUTHN_FIELDS = {"credential_id", "prf_salt"}
+# Names that look secret but carry public keys (X25519, 32 bytes) and their
+# 8-byte ids. Private halves never leave the users' vaults. The schemas accept
+# only these fixed shapes (checked below).
+PUBLIC_SHARING_FIELDS = {"key_id", "public_key", "sender_key_id", "sender_public_key"}
 # Request headers the HTTP API reads (besides standard HTTP ones).
 ALLOWED_CUSTOM_HEADERS = {
     "X-HASKP-Label",
@@ -125,6 +143,12 @@ ALLOWED_CUSTOM_HEADERS = {
     # M3: "1" when the upload carries a new master key (bumps credentials_epoch).
     # A flag only; the key never reaches the server.
     "X-HASKP-Credentials-Changed",
+    # M9: envelopes of a shared vault's new key, sealed in the owner's browser
+    # to each member's public key. The server cannot open them.
+    "X-HASKP-Envelopes",
+    # M9: the id of a new shared vault, chosen in the owner's browser so the
+    # envelopes can name the vault they open. An id, nothing secret.
+    "X-HASKP-Vault-Id",
 }
 
 
@@ -159,7 +183,10 @@ async def test_ws_schemas_have_no_secret_fields(
         keys = _schema_keys(schema) if schema else set()
         assert keys <= ALLOWED_WS_FIELDS, (name, keys - ALLOWED_WS_FIELDS)
         exempt = (
-            {"type", "id"} | BOOLEAN_FLAGS_WITH_SECRET_WORDS | PUBLIC_WEBAUTHN_FIELDS
+            {"type", "id"}
+            | BOOLEAN_FLAGS_WITH_SECRET_WORDS
+            | PUBLIC_WEBAUTHN_FIELDS
+            | PUBLIC_SHARING_FIELDS
         )
         for key in keys - exempt:
             assert not SECRET_LOOKING.search(key), (name, key)
@@ -184,6 +211,46 @@ def test_public_webauthn_fields_are_fixed_shapes() -> None:
     for bad in ("x" * 3000, "not base64!", ""):
         with pytest.raises(vol.Invalid):
             QUICK_UNLOCK_BUNDLE(bad)
+
+
+def test_sharing_fields_are_fixed_shapes() -> None:
+    """I1: sharing fields take public keys, key ids and sealed keys only."""
+    from custom_components.ha_secure_keypass.envelopes import (  # noqa: PLC0415
+        ENVELOPE_SCHEMA,
+        KEY_ID,
+        PUBLIC_KEY,
+        parse_envelopes_header,
+    )
+
+    assert KEY_ID("0123456789abcdef")
+    assert PUBLIC_KEY("A" * 43)
+    for bad in ("hunter2", "0123456789ABCDEF", "0123456789abcdef" + chr(10), 16):
+        with pytest.raises(vol.Invalid):
+            KEY_ID(bad)
+    for bad in ("A" * 42, "A" * 44, "correct horse battery staple", "A" * 42 + "="):
+        with pytest.raises(vol.Invalid):
+            PUBLIC_KEY(bad)
+    envelope = {
+        "key_id": "0123456789abcdef",
+        "sender_key_id": "fedcba9876543210",
+        "sender_public_key": "B" * 43,
+        "epoch": 0,
+        "enc": "C" * 43,
+        "ct": "D" * 64,
+    }
+    assert ENVELOPE_SCHEMA(envelope) == envelope
+    for change in (
+        {"ct": "my master password"},
+        {"ct": "D" * 65},
+        {"epoch": True},
+        {"epoch": "1"},
+        {"password": "x"},
+        {"vault_key": "E" * 43},
+    ):
+        with pytest.raises(vol.Invalid):
+            ENVELOPE_SCHEMA({**envelope, **change})
+    with pytest.raises(Exception, match="invalid_request"):
+        parse_envelopes_header("eyJwYXNzd29yZCI6Imh1bnRlcjIifQ")  # {"password":...}
 
 
 def test_secret_looking_preference_names_are_booleans() -> None:

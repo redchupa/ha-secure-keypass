@@ -23,7 +23,8 @@
     "seconds": {
       "one": "{count} second",
       "other": "{count} seconds"
-    }
+    },
+    "back": "Back"
   },
   "shell": {
     "https_title": "HTTPS is required",
@@ -79,7 +80,16 @@
     "discard_pending": "Discard kept changes",
     "discard_pending_confirm": "Discard the kept changes for this vault? They cannot be recovered.",
     "key_file": "Key file…",
-    "key_file_clear": "Remove key file"
+    "key_file_clear": "Remove key file",
+    "already_open": "This vault is open.",
+    "open_shared": "Open",
+    "option_open": "{label} (open)",
+    "option_shared": "{label} (shared)",
+    "option_shared_open": "{label} (shared, open)",
+    "shared_needs_key": "This vault is shared with you and opens with your sharing key: set up sharing in one of your own vaults first (Vault settings › Sharing).",
+    "shared_ready": "This shared vault opens with your sharing key.",
+    "shared_through": "This shared vault opens with your sharing key, kept in “{label}”. Enter the master password of “{label}”.",
+    "title_another": "Open another vault"
   },
   "vault": {
     "search_placeholder": "Search (title, username, address, tags, notes…)",
@@ -274,7 +284,8 @@
     "credentials_changed": "The vault was re-encrypted on another device. Unlock again with the current master password.",
     "older_server": "Home Assistant has an older version of this vault (revision {server}) than this browser opened before (revision {seen}). This happens when Home Assistant is restored from a backup, or when someone replaces the file. Check that nothing is missing; older revisions are under Vault settings › Backups.",
     "accept_older": "Continue with this version",
-    "paused": "Sync paused — choose a version above"
+    "paused": "Sync paused — choose a version above",
+    "unsaved_lost": "Its changes that were not uploaded yet could not be kept."
   },
   "clipboard": {
     "copied": "Copied. The clipboard is cleared in {seconds} s.",
@@ -378,7 +389,9 @@
       "choose_fields": "Choose login fields on this page",
       "redetect": "Detect login fields again",
       "group_label": "Group",
-      "default_group": "HA Secure KeyPass (default)"
+      "default_group": "HA Secure KeyPass (default)",
+      "open_vaults": "Open vaults: {list}",
+      "vault_name": "Vault {name}"
     },
     "options": {
       "title": "HA Secure KeyPass settings",
@@ -518,7 +531,9 @@
       "diagnostics": "Diagnostics",
       "diagnostics_hint": "Copy this when you report a problem. It has versions and states only: no addresses, names, tokens or vault contents.",
       "diagnostics_copy": "Copy",
-      "diagnostics_copied": "Copied."
+      "diagnostics_copied": "Copied.",
+      "search_all_vaults": "Offer logins from every open vault",
+      "search_all_vaults_hint": "Vaults linked to the one you unlock (AutoOpen) and vaults shared with you open with it. New logins are saved in the vault you unlocked."
     },
     "guide": {
       "title": "Getting started",
@@ -598,7 +613,8 @@
       "not_allowed": "The passkey request was cancelled or timed out.",
       "cancelled": "The passkey request was cancelled.",
       "unsupported": "This browser cannot use passkeys here.",
-      "failed": "The passkey request failed."
+      "failed": "The passkey request failed.",
+      "shared_vault": "A shared vault opens with your sharing key: unlock the vault that keeps it."
     },
     "commands": {
       "fill-username-password": "Fill username and password",
@@ -723,7 +739,10 @@
     "browser_skipAutoSubmit": "Never submit forms after filling",
     "browser_onlyHttpAuth": "Only for HTTP authentication",
     "browser_notHttpAuth": "Not for HTTP authentication",
-    "browser_omitWww": "Treat www.example.com as example.com"
+    "browser_omitWww": "Treat www.example.com as example.com",
+    "restrict_key": "Only this browser",
+    "restrict_hint": "When set, only the chosen connected browser sees the logins in this group and its subgroups.",
+    "restrict_unknown": "A browser that is no longer connected"
   },
   "tags": {
     "title": "Tags",
@@ -882,6 +901,8 @@
     "name": "Vault name (inside the file)",
     "description": "Description",
     "default_username": "Default username for new entries",
+    "link_title": "Link to this vault",
+    "link_hint": "Another vault opens this one too when an entry in its AutoOpen group has this link as its URL and this vault's master password as its password.",
     "recycle_bin": "Use the recycle bin",
     "history_items": "Versions kept per entry",
     "history_size": "History size per entry",
@@ -911,7 +932,8 @@
     "tab_quick": "Quick unlock",
     "tab_maintenance": "Maintenance",
     "publish_stats": "Publish statistics to Home Assistant",
-    "publish_stats_hint": "Creates sensors with this vault's number of entries and of weak, reused and expired passwords, and the next expiry date, for automations. Every Home Assistant user can see sensors and the vault's name. Titles, addresses and passwords never leave this frame. An administrator also has to turn on statistics sensors in the integration's options. The numbers are updated when this vault is open in the panel."
+    "publish_stats_hint": "Creates sensors with this vault's number of entries and of weak, reused and expired passwords, and the next expiry date, for automations. Every Home Assistant user can see sensors and the vault's name. Titles, addresses and passwords never leave this frame. An administrator also has to turn on statistics sensors in the integration's options. The numbers are updated when this vault is open in the panel.",
+    "tab_sharing": "Sharing"
   },
   "master_key": {
     "hint": "A new master key re-encrypts the vault. Other devices will ask for it the next time they open the vault.",
@@ -1264,5 +1286,127 @@
     "purge": "Delete unused icons",
     "deleted": "{count} icons deleted",
     "none_unused": "No unused icons."
+  },
+  "autoopen": {
+    "failed": {
+      "one": "{count} linked vault could not be opened.",
+      "other": "{count} linked vaults could not be opened."
+    },
+    "key_file": {
+      "one": "{count} linked vault needs a key file: open it from the vault list.",
+      "other": "{count} linked vaults need a key file: open them from the vault list."
+    },
+    "not_found": "The linked vault is not on this Home Assistant, or not shared with you."
+  },
+  "keeshare": {
+    "title": "Share as a file (KeeShare)",
+    "hint": "A separate .kdbx file with its own password: KeePassXC imports it into a group (KeeShare) or opens it.",
+    "export_title": "Export this group",
+    "password": "Container password",
+    "export": "Export group",
+    "exported": "The group was saved as a file.",
+    "import_title": "Import into this group",
+    "import_hint": "Entries and groups are matched by their IDs: newer copies replace older ones, and deletions are applied.",
+    "choose_file": "Choose file…",
+    "import": "Import",
+    "imported": "Imported: {added} added, {updated} updated, {deleted} deleted.",
+    "not_container": "This file is not a KeeShare container or KDBX vault."
+  },
+  "sharing": {
+    "accept_key": "Accept the new key",
+    "access_ended": "You no longer have access to this shared vault.",
+    "add": "Add",
+    "add_label": "Add a person",
+    "already_shared": "This vault is already shared.",
+    "choose_person": "Choose a person…",
+    "compare": "Compare these words with {name}. They see them under Vault settings › Sharing.",
+    "converted": "The vault is shared now. It opens with your sharing key.",
+    "create": "Create",
+    "created": "Shared vault “{label}” created.",
+    "directory_failed": "The list of people could not be loaded.",
+    "error_envelope": "The vault key sealed to you could not be opened.",
+    "error_identity_exists": "You already have a sharing key.",
+    "error_identity_mismatch": "That person's sharing key changed meanwhile. Compare the new words and try again.",
+    "error_identity_vault": "The vault that keeps your sharing key cannot be shared.",
+    "error_members_changed": "The people in this vault changed meanwhile. Try again.",
+    "error_no_envelope": "The owner has not sealed this vault's key to you yet.",
+    "error_no_identity": "That person has no sharing key yet.",
+    "error_not_pinned": "This person is not checked in the vault yet. Add them again.",
+    "error_not_shared": "This vault is not shared.",
+    "error_shared_vault": "Choose one of your own vaults that is not shared.",
+    "error_wrong_recipient": "This vault key was sealed to someone else.",
+    "fingerprint_after": "Key now",
+    "fingerprint_before": "Key accepted before",
+    "full": {
+      "one": "A shared vault holds up to {count} person besides its owner.",
+      "other": "A shared vault holds up to {count} people besides its owner."
+    },
+    "holder_not_shared": "This vault keeps your sharing key, so it cannot be shared.",
+    "kept_in": "Kept in the vault “{label}”.",
+    "key_broken": "The vault that should keep your sharing key does not hold it, or holds another one. Set sharing up again.",
+    "key_hint": "Your sharing key lets other Home Assistant users share vaults with you, and opens shared vaults without another password.",
+    "key_title": "Your sharing key",
+    "leave": "Leave this vault",
+    "leave_confirm": "Leave “{label}”? You get it back only if the owner adds you again.",
+    "left": "You left the shared vault.",
+    "member_added": "{name} can open this vault now.",
+    "member_hint": "The owner adds and removes people. Everyone here can read and change every entry.",
+    "member_removed": "Removed. The vault got a new key.",
+    "needs_key": "Shared vaults need your sharing key: open the vault that keeps it, or set sharing up first.",
+    "new_hint": "A new vault that opens with sharing keys. Add people to it afterwards.",
+    "new_title": "New shared vault",
+    "no_key": "No sharing key",
+    "no_master_key": "A shared vault opens with sharing keys and has no master password of its own.",
+    "no_quick_unlock": "A shared vault has no passkeys of its own: a passkey of the vault keeping your sharing key opens it.",
+    "nobody": "Nobody else has a sharing key yet. Each person sets one up in their own vault first.",
+    "not_now": "Not now",
+    "open_holder": "Open “{label}” to use shared vaults.",
+    "owner_changed_body": "The vault “{vault}” now comes with a different sharing key from {owner}. That is expected only if {owner} set sharing up again.",
+    "owner_changed_card": "The owner key of “{vault}” changed. Open the panel to check it.",
+    "owner_changed_hint": "Ask {owner} to read their words to you (Vault settings › Sharing). Accept only if they match the key now.",
+    "owner_changed_title": "The owner's key changed",
+    "owner_hint": "Everyone here can read and change every entry. Removing someone gives the vault a new key they never had.",
+    "people_title": "People",
+    "person_missing": "That person is no longer in the list.",
+    "remove": "Remove {name}",
+    "remove_confirm": "Remove {name} from this vault? The vault then gets a new key.",
+    "reseal": "Seal to the new key",
+    "resealed": "The vault key is sealed to their new sharing key.",
+    "role_owner": "Owner",
+    "rotate": "Give the vault a new key",
+    "rotate_failed": "The shared vault could not get a new key yet. It is tried again the next time you open it.",
+    "rotate_hint": "Everyone still here gets the new key; copies of the old one stop working.",
+    "rotate_title": "New vault key",
+    "rotated": "The vault has a new key.",
+    "save_first": "Save the vault first (it could not be uploaded).",
+    "set_up": "Sharing is set up.",
+    "set_up_again": "Set up again",
+    "set_up_again_confirm": "Make a new sharing key? Owners must seal their shared vaults to it again.",
+    "set_up_elsewhere": "Open one of your own vaults that is not shared to set up sharing.",
+    "set_up_here": "Set up sharing in this vault",
+    "share_confirm": "Share “{label}”? Its master password and passkeys stop working; it opens with your sharing key.",
+    "share_hint": "Sharing gives this vault a random key that opens with sharing keys. Then add people.",
+    "share_this": "Share this vault",
+    "share_warning": "After sharing, the vault's master password and passkeys no longer open it.",
+    "status_new_key": "Has a new sharing key: seal the vault to it again",
+    "status_no_key": "Has no sharing key any more",
+    "status_sealed": "Can open the vault",
+    "status_waiting": "Waiting for the vault key",
+    "stop": "Stop sharing",
+    "stop_confirm": "Delete your sharing key? Nobody can share with you until you set it up again.",
+    "stop_has_shared": "You still own or belong to a shared vault, so sharing cannot stop.",
+    "stopped": "Sharing stopped. Your sharing key is deleted.",
+    "unknown_person": "the owner",
+    "unsupported": "Sharing needs a browser that supports X25519 keys and a Home Assistant user name.",
+    "vault_added": "You were given the shared vault “{label}”.",
+    "vault_title": "This vault",
+    "your_fingerprint": "Your fingerprint (read it to the people who share with you):"
+  },
+  "vaults": {
+    "open_another": "Open another vault",
+    "open_link": "Open vault “{label}”",
+    "open_list": "Open vaults",
+    "shared": "(shared)",
+    "unsaved": "(not saved yet)"
   }
 }

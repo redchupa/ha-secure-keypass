@@ -21,7 +21,8 @@
     },
     "seconds": {
       "other": "{count} 秒"
-    }
+    },
+    "back": "返回"
   },
   "shell": {
     "https_title": "需要 HTTPS",
@@ -77,7 +78,16 @@
     "discard_pending": "放弃保留的更改",
     "discard_pending_confirm": "要放弃此密码库保留的更改吗？放弃后将无法恢复。",
     "key_file": "密钥文件…",
-    "key_file_clear": "移除密钥文件"
+    "key_file_clear": "移除密钥文件",
+    "already_open": "此密码库已打开。",
+    "open_shared": "打开",
+    "option_open": "{label}（已打开）",
+    "option_shared": "{label}（共享）",
+    "option_shared_open": "{label}（共享，已打开）",
+    "shared_needs_key": "此密码库已与你共享，需要用你的共享密钥打开：请先在你自己的某个密码库中设置共享（密码库设置 › 共享）。",
+    "shared_ready": "此共享密码库使用你的共享密钥打开。",
+    "shared_through": "此共享密码库使用保存在“{label}”中的共享密钥打开。请输入“{label}”的主密码。",
+    "title_another": "打开另一个密码库"
   },
   "vault": {
     "search_placeholder": "搜索（标题、用户名、地址、标签、备注…）",
@@ -266,7 +276,8 @@
     "credentials_changed": "密码库已在另一台设备上重新加密。请使用当前主密码重新解锁。",
     "older_server": "Home Assistant 上的此密码库版本（修订版本 {server}）比此浏览器之前打开的版本（修订版本 {seen}）旧。当 Home Assistant 从备份恢复，或有人替换了文件时会出现这种情况。请检查是否有内容缺失；较早的修订版本位于“密码库设置 › 备份”中。",
     "accept_older": "继续使用此版本",
-    "paused": "同步已暂停，请在上方选择一个版本"
+    "paused": "同步已暂停，请在上方选择一个版本",
+    "unsaved_lost": "其中尚未上传的更改无法保留。"
   },
   "clipboard": {
     "copied": "已复制。剪贴板将在 {seconds} 秒后清除。",
@@ -370,7 +381,9 @@
       "choose_fields": "选择此页面上的登录字段",
       "redetect": "重新检测登录字段",
       "group_label": "分组",
-      "default_group": "HA Secure KeyPass（默认）"
+      "default_group": "HA Secure KeyPass（默认）",
+      "open_vaults": "已打开的密码库：{list}",
+      "vault_name": "密码库 {name}"
     },
     "options": {
       "title": "HA Secure KeyPass 设置",
@@ -509,7 +522,9 @@
       "diagnostics": "诊断信息",
       "diagnostics_hint": "报告问题时请复制此内容。其中只有版本和状态，不含地址、名称、令牌或密码库内容。",
       "diagnostics_copy": "复制",
-      "diagnostics_copied": "已复制。"
+      "diagnostics_copied": "已复制。",
+      "search_all_vaults": "提供所有已打开密码库中的登录信息",
+      "search_all_vaults_hint": "与你解锁的密码库关联的密码库（AutoOpen）以及共享给你的密码库会一起打开。新登录信息保存在你解锁的密码库中。"
     },
     "guide": {
       "title": "快速入门",
@@ -589,7 +604,8 @@
       "not_allowed": "通行密钥请求已取消或超时。",
       "cancelled": "通行密钥请求已取消。",
       "unsupported": "此浏览器无法在这里使用通行密钥。",
-      "failed": "通行密钥请求失败。"
+      "failed": "通行密钥请求失败。",
+      "shared_vault": "共享密码库用你的共享密钥打开：请解锁保存共享密钥的密码库。"
     },
     "commands": {
       "fill-username-password": "填写用户名和密码",
@@ -714,7 +730,10 @@
     "browser_skipAutoSubmit": "填写后从不提交表单",
     "browser_onlyHttpAuth": "仅用于 HTTP 身份验证",
     "browser_notHttpAuth": "不用于 HTTP 身份验证",
-    "browser_omitWww": "将 www.example.com 视为 example.com"
+    "browser_omitWww": "将 www.example.com 视为 example.com",
+    "restrict_key": "仅限此浏览器",
+    "restrict_hint": "设置后，只有所选的已连接浏览器能看到此分组及其子分组中的登录信息。",
+    "restrict_unknown": "已不再连接的浏览器"
   },
   "tags": {
     "title": "标签",
@@ -873,6 +892,8 @@
     "name": "密码库名称（文件内）",
     "description": "描述",
     "default_username": "新条目的默认用户名",
+    "link_title": "此密码库的链接",
+    "link_hint": "如果另一个密码库的 AutoOpen 组中有一个条目以此链接为 URL、以此密码库的主密码为密码，打开那个密码库时也会打开此密码库。",
     "recycle_bin": "使用回收站",
     "history_items": "每个条目保留的版本数",
     "history_size": "每个条目的历史记录大小",
@@ -902,7 +923,8 @@
     "tab_quick": "快速解锁",
     "tab_maintenance": "维护",
     "publish_stats": "向 Home Assistant 发布统计信息",
-    "publish_stats_hint": "为自动化创建传感器，显示此密码库的条目数量、弱密码、重复使用和已过期密码的数量，以及下一个过期日期。所有 Home Assistant 用户都能看到这些传感器和密码库的名称。标题、地址和密码从不离开此框架。管理员还需要在集成选项中开启统计传感器。当此密码库在面板中打开时，数字会更新。"
+    "publish_stats_hint": "为自动化创建传感器，显示此密码库的条目数量、弱密码、重复使用和已过期密码的数量，以及下一个过期日期。所有 Home Assistant 用户都能看到这些传感器和密码库的名称。标题、地址和密码从不离开此框架。管理员还需要在集成选项中开启统计传感器。当此密码库在面板中打开时，数字会更新。",
+    "tab_sharing": "共享"
   },
   "master_key": {
     "hint": "新的主密钥会重新加密密码库。其他设备下次打开密码库时会要求输入新的主密钥。",
@@ -1251,5 +1273,124 @@
     "purge": "删除未使用的图标",
     "deleted": "已删除 {count} 个图标",
     "none_unused": "没有未使用的图标。"
+  },
+  "autoopen": {
+    "failed": {
+      "other": "有 {count} 个关联的密码库无法打开。"
+    },
+    "key_file": {
+      "other": "有 {count} 个关联的密码库需要密钥文件：请从密码库列表中打开。"
+    },
+    "not_found": "关联的密码库不在此 Home Assistant 上，或未与你共享。"
+  },
+  "keeshare": {
+    "title": "以文件共享（KeeShare）",
+    "hint": "一个带有独立密码的单独 .kdbx 文件：KeePassXC 可将其导入分组（KeeShare）或直接打开。",
+    "export_title": "导出此分组",
+    "password": "容器密码",
+    "export": "导出分组",
+    "exported": "已将分组保存为文件。",
+    "import_title": "导入到此分组",
+    "import_hint": "条目和分组按 ID 匹配：较新的副本替换较旧的，删除也会生效。",
+    "choose_file": "选择文件…",
+    "import": "导入",
+    "imported": "已导入：新增 {added}，更新 {updated}，删除 {deleted}。",
+    "not_container": "此文件既不是 KeeShare 容器，也不是 KDBX 密码库。"
+  },
+  "sharing": {
+    "accept_key": "接受新密钥",
+    "access_ended": "你已无法访问此共享密码库。",
+    "add": "添加",
+    "add_label": "添加成员",
+    "already_shared": "此密码库已共享。",
+    "choose_person": "选择成员…",
+    "compare": "请与 {name} 核对这些词语。对方可在“密码库设置 › 共享”中看到。",
+    "converted": "此密码库现已共享，将使用你的共享密钥打开。",
+    "create": "创建",
+    "created": "已创建共享密码库“{label}”。",
+    "directory_failed": "无法加载成员列表。",
+    "error_envelope": "无法打开为你封装的密码库密钥。",
+    "error_identity_exists": "你已经有共享密钥。",
+    "error_identity_mismatch": "此人的共享密钥在此期间已更改。请核对新的词语后重试。",
+    "error_identity_vault": "保存你共享密钥的密码库不能共享。",
+    "error_members_changed": "此密码库的成员在此期间已更改。请重试。",
+    "error_no_envelope": "所有者尚未为你封装此密码库的密钥。",
+    "error_no_identity": "此人还没有共享密钥。",
+    "error_not_pinned": "此人尚未在密码库中核验。请重新添加。",
+    "error_not_shared": "此密码库未共享。",
+    "error_shared_vault": "请选择一个你自己的、未共享的密码库。",
+    "error_wrong_recipient": "此密码库密钥是为其他人封装的。",
+    "fingerprint_after": "当前密钥",
+    "fingerprint_before": "之前接受的密钥",
+    "full": {
+      "other": "除所有者外，一个共享密码库最多可容纳 {count} 人。"
+    },
+    "holder_not_shared": "此密码库保存着你的共享密钥，因此不能共享。",
+    "kept_in": "保存在密码库“{label}”中。",
+    "key_broken": "应保存你共享密钥的密码库中没有该密钥，或存有另一个密钥。请重新设置共享。",
+    "key_hint": "有了共享密钥，其他 Home Assistant 用户就能与你共享密码库，你也无需其他密码即可打开共享密码库。",
+    "key_title": "你的共享密钥",
+    "leave": "退出此密码库",
+    "leave_confirm": "要退出“{label}”吗？只有所有者再次添加你，你才能重新访问。",
+    "left": "你已退出共享密码库。",
+    "member_added": "{name} 现在可以打开此密码库了。",
+    "member_hint": "由所有者添加和移除成员。这里的每个人都可以查看和修改所有条目。",
+    "member_removed": "已移除。密码库已更换新密钥。",
+    "needs_key": "共享密码库需要你的共享密钥：请打开保存它的密码库，或先设置共享。",
+    "new_hint": "一个使用共享密钥打开的新密码库。创建后再添加成员。",
+    "new_title": "新建共享密码库",
+    "no_key": "没有共享密钥",
+    "no_master_key": "共享密码库使用共享密钥打开，没有自己的主密码。",
+    "no_quick_unlock": "共享密码库没有自己的通行密钥：可用保存你共享密钥的密码库的通行密钥打开。",
+    "nobody": "还没有其他人拥有共享密钥。每个人都需要先在自己的密码库中设置。",
+    "not_now": "以后再说",
+    "open_holder": "要使用共享密码库，请打开“{label}”。",
+    "owner_changed_body": "密码库“{vault}”现在带有 {owner} 的另一个共享密钥。只有在 {owner} 重新设置了共享时才属正常。",
+    "owner_changed_card": "“{vault}”的所有者密钥已更改。请在面板中核对。",
+    "owner_changed_hint": "请让 {owner} 把词语念给你听（密码库设置 › 共享）。只有与当前密钥一致时才接受。",
+    "owner_changed_title": "所有者的密钥已更改",
+    "owner_hint": "这里的每个人都可以查看和修改所有条目。移除某人后，密码库会更换为此人从未拥有过的新密钥。",
+    "people_title": "成员",
+    "person_missing": "此人已不在列表中。",
+    "remove": "移除 {name}",
+    "remove_confirm": "要将 {name} 从此密码库中移除吗？密码库随后会更换新密钥。",
+    "reseal": "用新密钥封装",
+    "resealed": "已用此人的新共享密钥封装密码库密钥。",
+    "role_owner": "所有者",
+    "rotate": "为密码库更换新密钥",
+    "rotate_failed": "共享密码库暂时无法更换新密钥。下次打开时会重试。",
+    "rotate_hint": "留下的每个人都会收到新密钥；旧密钥的副本将失效。",
+    "rotate_title": "新的密码库密钥",
+    "rotated": "密码库已更换新密钥。",
+    "save_first": "请先保存密码库（未能上传）。",
+    "set_up": "共享已设置。",
+    "set_up_again": "重新设置",
+    "set_up_again_confirm": "要创建新的共享密钥吗？所有者需要用它重新封装各自的共享密码库。",
+    "set_up_elsewhere": "要设置共享，请打开一个你自己的、未共享的密码库。",
+    "set_up_here": "在此密码库中设置共享",
+    "share_confirm": "要共享“{label}”吗？它的主密码和通行密钥将失效，改用你的共享密钥打开。",
+    "share_hint": "共享后，此密码库会获得一个随机密钥，用共享密钥打开。然后再添加成员。",
+    "share_this": "共享此密码库",
+    "share_warning": "共享后，密码库的主密码和通行密钥将无法再打开它。",
+    "status_new_key": "共享密钥已更新：请重新封装密码库",
+    "status_no_key": "已没有共享密钥",
+    "status_sealed": "可以打开密码库",
+    "status_waiting": "正在等待密码库密钥",
+    "stop": "停止共享",
+    "stop_confirm": "要删除你的共享密钥吗？在你重新设置之前，任何人都无法与你共享。",
+    "stop_has_shared": "你仍拥有或属于某个共享密码库，因此无法停止共享。",
+    "stopped": "已停止共享。你的共享密钥已删除。",
+    "unknown_person": "所有者",
+    "unsupported": "共享需要支持 X25519 密钥的浏览器和 Home Assistant 用户名。",
+    "vault_added": "你收到了共享密码库“{label}”。",
+    "vault_title": "此密码库",
+    "your_fingerprint": "你的指纹（念给与你共享的人听）："
+  },
+  "vaults": {
+    "open_another": "打开另一个密码库",
+    "open_link": "打开密码库“{label}”",
+    "open_list": "已打开的密码库",
+    "shared": "（共享）",
+    "unsaved": "（尚未保存）"
   }
 }

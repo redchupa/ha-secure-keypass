@@ -16,6 +16,8 @@ import * as kdbxweb from 'kdbxweb';
 import {
   applyGroupBrowserOptions,
   groupBrowserOptions,
+  ownRestrictKey,
+  setGroupRestrictKey,
   type GroupBrowserOptions,
 } from './browser-options';
 import type { Kdbx, KdbxEntry, KdbxGroup } from './kdbx';
@@ -37,6 +39,11 @@ export interface GroupFields {
   searching: boolean | null;
   /** KeePassXC browser integration options (M4); left as they are when missing. */
   browser?: GroupBrowserOptions;
+  /**
+   * The one browser (connected device id) that sees this group's entries,
+   * '' to inherit the parent's (KeePassXC `BrowserRestrictKey`, M9).
+   */
+  restrictKey?: string;
 }
 
 export interface GroupNode extends GroupFields {
@@ -111,6 +118,7 @@ function fieldsOf(group: KdbxGroup): GroupFields {
     expiryTime: group.times.expiryTime?.getTime() ?? null,
     searching: typeof group.enableSearching === 'boolean' ? group.enableSearching : null,
     browser: groupBrowserOptions(group),
+    restrictKey: ownRestrictKey(group),
   };
 }
 
@@ -154,6 +162,7 @@ function applyFields(group: KdbxGroup, fields: Partial<GroupFields>): void {
   }
   if (fields.searching !== undefined) group.enableSearching = fields.searching;
   if (fields.browser) applyGroupBrowserOptions(group, fields.browser);
+  if (fields.restrictKey !== undefined) setGroupRestrictKey(group, fields.restrictKey);
   group.times.update();
 }
 

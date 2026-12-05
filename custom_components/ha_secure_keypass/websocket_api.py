@@ -2,7 +2,8 @@
 
 Commands carry metadata only. No schema below has a field for plaintext
 secrets, master passwords or keys (invariant I1); ``tests/test_invariants.py``
-pins the allowed field names.
+pins the allowed field names. Shared vaults (M9) add public keys and
+envelopes: vault keys sealed in the browser, which the server cannot open.
 """
 
 from __future__ import annotations
@@ -27,6 +28,7 @@ from .const import (
     WS_EVENT_LOCK_STATE,
     WS_EVENT_PREFS_UPDATED,
 )
+from .envelopes import ENVELOPE_SCHEMA, KEY_ID, PUBLIC_KEY, USER_ID
 from .http_views import check_rate, info_payload, runtime_data
 from .models import HaSecureKeyPassData
 from .vault_manager import VaultError
@@ -178,6 +180,13 @@ def async_register_commands(hass: HomeAssistant) -> None:
         ws_quick_unlock_put,
         ws_quick_unlock_delete,
         ws_stats_report,
+        ws_sharing_identity_get,
+        ws_sharing_identity_set,
+        ws_sharing_identity_delete,
+        ws_sharing_directory,
+        ws_vaults_members_list,
+        ws_vaults_members_add,
+        ws_vaults_members_remove,
     ):
         websocket_api.async_register_command(hass, command)
 
@@ -229,9 +238,10 @@ def ws_vaults_list(
     """Metadata of the vaults the user may access."""
     if (data := _data_or_error(hass, connection, msg["id"])) is None:
         return
-    vaults = data.manager.index.vaults_for_user(connection.user.id)
+    user_id = connection.user.id
+    vaults = data.manager.index.vaults_for_user(user_id)
     connection.send_result(
-        msg["id"], {"vaults": [record.public() for record in vaults]}
+        msg["id"], {"vaults": [record.public(user_id) for record in vaults]}
     )
 
 
@@ -267,7 +277,7 @@ async def ws_vaults_update(
     except VaultError as err:
         _send_vault_error(connection, msg["id"], err)
         return
-    connection.send_result(msg["id"], record.public())
+    connection.send_result(msg["id"], record.public(connection.user.id))
 
 
 @websocket_api.websocket_command(
@@ -347,7 +357,7 @@ async def ws_vaults_restore_backup(
     except VaultError as err:
         _send_vault_error(connection, msg["id"], err)
         return
-    connection.send_result(msg["id"], record.public())
+    connection.send_result(msg["id"], record.public(connection.user.id))
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/prefs/get"})
@@ -660,3 +670,178 @@ async def ws_stats_report(
         _send_vault_error(connection, msg["id"], err)
         return
     connection.send_result(msg["id"], {"accepted": accepted})
+
+
+# ------------------------------------------------------------ shared vaults (M9)
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/sharing/identity/get"}
+)
+@callback
+def ws_sharing_identity_get(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """The public half of the user's sharing key and the vault keeping it."""
+    if (data := _data_or_error(hass, connection, msg["id"])) is None:
+        return
+    record = data.sharing.identity(connection.user.id)
+    connection.send_result(
+        msg["id"], {"identity": record.public() if record is not None else None}
+    )
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/sharing/identity/set",
+        vol.Required("key_id"): KEY_ID,
+        vol.Required("public_key"): PUBLIC_KEY,
+        vol.Required("vault_id"): VAULT_ID,
+        vol.Optional("replace", default=False): STRICT_BOOL,
+    }
+)
+@websocket_api.async_response
+async def ws_sharing_identity_set(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Register the public half of a sharing key made in the user's browser.
+
+    The private half stays in the user's own vault ``vault_id``; registering
+    puts the user's name in the directory other users share with.
+    """
+    if (data := _data_or_error(hass, connection, msg["id"])) is None:
+        return
+    try:
+        check_rate(data, connection.user.id)
+        record = await data.sharing.set_identity(
+            connection.user.id,
+            key_id=msg["key_id"],
+            public_key=msg["public_key"],
+            vault_id=msg["vault_id"],
+            replace=msg["replace"],
+        )
+    except VaultError as err:
+        _send_vault_error(connection, msg["id"], err)
+        return
+    connection.send_result(msg["id"], {"identity": record.public()})
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/sharing/identity/delete"}
+)
+@websocket_api.async_response
+async def ws_sharing_identity_delete(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Forget the user's sharing key (they leave the directory)."""
+    if (data := _data_or_error(hass, connection, msg["id"])) is None:
+        return
+    try:
+        check_rate(data, connection.user.id)
+    except VaultError as err:
+        _send_vault_error(connection, msg["id"], err)
+        return
+    await data.sharing.delete_identity(connection.user.id)
+    connection.send_result(msg["id"], {})
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/sharing/directory"})
+@websocket_api.async_response
+async def ws_sharing_directory(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Other people with a sharing key: names and public keys."""
+    if (data := _data_or_error(hass, connection, msg["id"])) is None:
+        return
+    users = await data.sharing.directory(connection.user.id)
+    connection.send_result(msg["id"], {"users": users})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/vaults/members/list",
+        vol.Required("vault_id"): VAULT_ID,
+    }
+)
+@websocket_api.async_response
+async def ws_vaults_members_list(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """The owner and members of a shared vault."""
+    if (data := _data_or_error(hass, connection, msg["id"])) is None:
+        return
+    try:
+        result = await data.sharing.members(connection.user.id, msg["vault_id"])
+    except VaultError as err:
+        _send_vault_error(connection, msg["id"], err)
+        return
+    connection.send_result(msg["id"], result)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/vaults/members/add",
+        vol.Required("vault_id"): VAULT_ID,
+        vol.Required("user_id"): USER_ID,
+        vol.Required("envelope"): ENVELOPE_SCHEMA,
+    }
+)
+@websocket_api.async_response
+async def ws_vaults_members_add(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Add a member with the vault key sealed to them in the owner's browser."""
+    if (data := _data_or_error(hass, connection, msg["id"])) is None:
+        return
+    user_id = connection.user.id
+    try:
+        check_rate(data, user_id)
+        await data.sharing.add_member(
+            user_id, msg["vault_id"], msg["user_id"], msg["envelope"]
+        )
+        result = await data.sharing.members(user_id, msg["vault_id"])
+    except VaultError as err:
+        _send_vault_error(connection, msg["id"], err)
+        return
+    connection.send_result(msg["id"], result)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/vaults/members/remove",
+        vol.Required("vault_id"): VAULT_ID,
+        vol.Required("user_id"): USER_ID,
+    }
+)
+@websocket_api.async_response
+async def ws_vaults_members_remove(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Remove a member (owner), or leave a vault shared with you (member)."""
+    if (data := _data_or_error(hass, connection, msg["id"])) is None:
+        return
+    try:
+        check_rate(data, connection.user.id)
+        rotation_needed = await data.sharing.remove_member(
+            connection.user.id, msg["vault_id"], msg["user_id"]
+        )
+    except VaultError as err:
+        _send_vault_error(connection, msg["id"], err)
+        return
+    connection.send_result(
+        msg["id"], {"vault_id": msg["vault_id"], "rotation_needed": rotation_needed}
+    )

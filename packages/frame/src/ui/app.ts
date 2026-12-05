@@ -3,10 +3,12 @@
  * and visibility for auto-lock, and keeps the UI language in sync. In card
  * mode (the Lovelace card, M6) it shows the compact unlock form and the
  * read-only card view, never the editing screens. M7: compact density and
- * the cover shown while the window is inactive (`hide_when_inactive`).
+ * the cover shown while the window is inactive (`hide_when_inactive`). M9:
+ * the question when a shared vault's owner key changed.
  */
 import { css, html, LitElement, nothing } from 'lit';
 import {
+  mdiAccountKeyOutline,
   mdiAlertOutline,
   mdiClose,
   mdiEyeOffOutline,
@@ -105,6 +107,15 @@ export class FrameApp extends LitElement {
       dialog.cover .icon {
         width: 40px;
         height: 40px;
+      }
+      .fingerprint {
+        font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+        font-size: 1.05rem;
+        margin: 4px 0 8px;
+        overflow-wrap: anywhere;
+      }
+      .fingerprint.after {
+        font-weight: 600;
       }
       .toast {
         position: fixed;
@@ -361,6 +372,63 @@ export class FrameApp extends LitElement {
   }
 
   /**
+   * A shared vault came with an owner key other than the one accepted before
+   * (M9). The member compares the words with the owner before accepting;
+   * the card only says so (it never remembers a key).
+   */
+  #ownerKeyDialog() {
+    const change = this.state.ownerKeyChanged;
+    if (!change) return nothing;
+    const t = this.#t;
+    const vault = this.state.vaults.find((item) => item.vault_id === change.vaultId)?.label ?? '';
+    const owner = change.ownerName || t('sharing.unknown_person');
+    if (this.state.mode === 'card') {
+      return html`<div class="notices" role="status">
+        <div class="notice" data-tone="warning" id="owner-key-notice">
+          ${icon(mdiAlertOutline)}
+          <p>${t('sharing.owner_changed_card', { vault })}</p>
+          <button
+            type="button"
+            class="icon-button"
+            aria-label=${t('common.close')}
+            title=${t('common.close')}
+            @click=${() => this.controller.dismissOwnerKeyChange()}
+          >
+            ${icon(mdiClose)}
+          </button>
+        </div>
+      </div>`;
+    }
+    return html`<dialog
+      id="owner-key-dialog"
+      aria-labelledby="owner-key-title"
+      aria-describedby="owner-key-body"
+      @cancel=${() => this.controller.dismissOwnerKeyChange()}
+    >
+      <h2 id="owner-key-title">${t('sharing.owner_changed_title')}</h2>
+      <p id="owner-key-body">${t('sharing.owner_changed_body', { owner, vault })}</p>
+      <h3>${t('sharing.fingerprint_before')}</h3>
+      <p class="fingerprint" id="owner-key-before">${change.before.join(' ')}</p>
+      <h3>${t('sharing.fingerprint_after')}</h3>
+      <p class="fingerprint after" id="owner-key-after">${change.after.join(' ')}</p>
+      <p class="hint">${t('sharing.owner_changed_hint', { owner })}</p>
+      <div class="actions">
+        <button type="button" @click=${() => this.controller.dismissOwnerKeyChange()}>
+          ${t('sharing.not_now')}
+        </button>
+        <button
+          type="button"
+          class="primary"
+          id="owner-key-accept"
+          @click=${() => void this.controller.acceptOwnerKey()}
+        >
+          ${icon(mdiAccountKeyOutline)} ${t('sharing.accept_key')}
+        </button>
+      </div>
+    </dialog>`;
+  }
+
+  /**
    * Covers everything, open dialogs included (a modal dialog opened last is
    * on top), while the window is inactive. Focus coming back to the frame or
    * to Home Assistant removes it; Escape does not.
@@ -381,7 +449,7 @@ export class FrameApp extends LitElement {
 
   override updated(): void {
     // The cover comes last so that it is above every other modal dialog.
-    for (const id of ['#unsaved-dialog', '#kit-dialog', '#privacy-cover']) {
+    for (const id of ['#unsaved-dialog', '#kit-dialog', '#owner-key-dialog', '#privacy-cover']) {
       const dialog = this.renderRoot.querySelector<HTMLDialogElement>(id);
       if (dialog && !dialog.open) dialog.showModal();
     }
@@ -391,7 +459,7 @@ export class FrameApp extends LitElement {
     const t = this.#t;
     return html`
       ${this.#notices()} ${this.#screen()} ${this.#unsavedDialog()} ${this.#kitDialog()}
-      ${this.#cover()}
+      ${this.#ownerKeyDialog()} ${this.#cover()}
       ${
         this.toast
           ? html`<div class="toast" role="status" aria-live="polite">

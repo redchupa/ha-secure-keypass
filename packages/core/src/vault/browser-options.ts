@@ -13,6 +13,13 @@ export const OPTION_OMIT_WWW = 'BrowserOmitWww';
 export const OPTION_ONLY_HTTP_AUTH = 'BrowserOnlyHttpAuth';
 export const OPTION_NOT_HTTP_AUTH = 'BrowserNotHttpAuth';
 export const OPTION_SKIP_AUTO_SUBMIT = 'BrowserSkipAutoSubmit';
+/**
+ * A group shown to one browser connection only (BrowserService
+ * OPTION_RESTRICT_KEY). KeePassXC stores a KeePassXC-Browser key name; this
+ * project stores the connected browser's id (`devices/list`), which other
+ * connections, KeePassXC-Browser included, never match.
+ */
+export const OPTION_RESTRICT_KEY = 'BrowserRestrictKey';
 
 export type TriState = 'inherit' | 'enable' | 'disable';
 
@@ -137,4 +144,43 @@ export function applyGroupBrowserOptions(
     changed = true;
   }
   return changed;
+}
+
+/**
+ * The browser a group is restricted to, from the nearest group that sets it
+ * (Group::resolveCustomDataString); '' for none. KeePassXC's explicit
+ * "Disable" (an empty value) cannot be kept: kdbxweb drops empty custom data
+ * when saving, so it reads as "inherit".
+ */
+export function groupRestrictKey(group: KdbxGroup | undefined): string {
+  for (let current = group; current; current = current.parentGroup) {
+    const value = customValue(current.customData, OPTION_RESTRICT_KEY);
+    if (value !== undefined) return value;
+  }
+  return '';
+}
+
+/** The group's own restriction ('' = inherit from the parent). */
+export function ownRestrictKey(group: KdbxGroup): string {
+  return customValue(group.customData, OPTION_RESTRICT_KEY) ?? '';
+}
+
+/** Restricts a group to one browser, or back to inherit (`''`). Returns whether it changed. */
+export function setGroupRestrictKey(group: KdbxGroup, browserKey: string): boolean {
+  if (ownRestrictKey(group) === browserKey) return false;
+  if (!browserKey) group.customData?.delete(OPTION_RESTRICT_KEY);
+  else {
+    group.customData ??= new Map();
+    group.customData.set(OPTION_RESTRICT_KEY, { value: browserKey, lastModified: new Date() });
+  }
+  return true;
+}
+
+/** Whether a browser with this key may see entries of the group (no key: unrestricted only). */
+export function visibleToBrowser(
+  group: KdbxGroup | undefined,
+  browserKey: string | undefined,
+): boolean {
+  const restriction = groupRestrictKey(group);
+  return restriction === '' || restriction === browserKey;
 }

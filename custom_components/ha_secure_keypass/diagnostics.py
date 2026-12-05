@@ -66,6 +66,8 @@ async def async_get_config_entry_diagnostics(
             "quick_unlock_bundles": len(index.quick_unlock),
             "users_with_preferences": len(index.prefs),
             "subscriptions": data.hub.subscriber_count(),
+            # M9: shared vaults, memberships and registered sharing keys.
+            **index.sharing_counts(),
         },
         "vault_sizes": {
             "total_bytes": sum(sizes),

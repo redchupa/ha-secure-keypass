@@ -2,8 +2,10 @@
 
 The index holds metadata only: ids, owner, label, revision, checksum and the
 encryption settings read from the outer KDBX header. It never contains vault
-contents, master passwords or keys (invariant I1). Backups are not listed
-here; the backup folder on disk is the source of truth for them.
+contents, master passwords or keys (invariant I1). Shared vaults (M9) add
+public keys and envelopes: vault keys sealed in the browser to a member's
+public key, which the server cannot open. Backups are not listed here; the
+backup folder on disk is the source of truth for them.
 """
 
 from __future__ import annotations
@@ -94,6 +96,19 @@ class VaultRecord:
     # The last counts a client reported (``stats/report``): the revision they
     # describe, the counts and the next expiry. Kept for the sensors only.
     stats: dict[str, Any] | None = None
+    # M9: a shared vault has one envelope per user (the owner and every
+    # member): the vault key sealed to that user's sharing key, by user id.
+    envelopes: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # A member left or was removed: the owner's client rotates the vault key.
+    rotation_needed: bool = False
+    # First revision of the current ``credentials_epoch``: older backups were
+    # written with an earlier key.
+    epoch_revision: int = 0
+
+    @property
+    def is_shared(self) -> bool:
+        """Shared vaults carry envelopes; others are opened with a password."""
+        return bool(self.envelopes)
 
     def can_access(self, user_id: str) -> bool:
         """Owner and members may read and write the vault body."""
@@ -103,14 +118,66 @@ class VaultRecord:
         """Serialisable form for storage."""
         return asdict(self)
 
-    def public(self) -> dict[str, Any]:
-        """What the APIs return: the metadata without the stored statistics."""
+    def public(self, viewer: str) -> dict[str, Any]:
+        """What the APIs return to ``viewer``.
+
+        No stored statistics, and of the envelopes only the viewer's own.
+        """
         data = asdict(self)
-        data.pop("stats")
+        for private in ("stats", "envelopes", "rotation_needed", "epoch_revision"):
+            data.pop(private)
+        data["share"] = self.share_info(viewer)
         return data
+
+    def share_info(self, viewer: str) -> dict[str, Any] | None:
+        """The viewer's view of the sharing: role, own envelope, rotation flag."""
+        if not self.is_shared:
+            return None
+        envelope = self.envelopes.get(viewer)
+        return {
+            "role": "owner" if viewer == self.owner_user_id else "member",
+            "envelope": public_envelope(envelope) if envelope else None,
+            "rotation_needed": self.rotation_needed,
+        }
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> VaultRecord:
+        """Rebuild a record from storage, ignoring unknown keys."""
+        known = {name: data[name] for name in cls.__dataclass_fields__ if name in data}
+        return cls(**known)
+
+
+def public_envelope(envelope: dict[str, Any]) -> dict[str, Any]:
+    """An envelope as clients see it (without the server's own time stamp)."""
+    return {key: value for key, value in envelope.items() if key != "created_at"}
+
+
+@dataclass(slots=True)
+class IdentityRecord:
+    """The public half of a user's sharing key (M9).
+
+    ``vault_id`` names the user's own vault that holds the private half: it
+    may not be shared, so the private key never reaches a member.
+    """
+
+    user_id: str
+    key_id: str
+    public_key: str
+    vault_id: str
+    created_at: str
+
+    def as_dict(self) -> dict[str, Any]:
+        """Serialisable form for storage."""
+        return asdict(self)
+
+    def public(self) -> dict[str, Any]:
+        """What the owner's clients receive (no user id)."""
+        data = asdict(self)
+        data.pop("user_id")
+        return data
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> IdentityRecord:
         """Rebuild a record from storage, ignoring unknown keys."""
         known = {name: data[name] for name in cls.__dataclass_fields__ if name in data}
         return cls(**known)
@@ -193,6 +260,8 @@ class IndexStore:
         self.prefs: dict[str, dict[str, Any]] = {}
         self.devices: dict[str, DeviceRecord] = {}
         self.quick_unlock: list[QuickUnlockRecord] = []
+        # M9 sharing keys (public halves), by user id.
+        self.identities: dict[str, IdentityRecord] = {}
         # "Lock all" requests: one count for the admin service (every user)
         # and one per user for their own. A panel or extension that was not
         # listening when one came sees the sum move and locks (docs/PROTOCOL.md §7).
@@ -217,6 +286,10 @@ class IndexStore:
             QuickUnlockRecord.from_dict(record)
             for record in data.get("quick_unlock", [])
         ]
+        self.identities = {
+            user_id: IdentityRecord.from_dict(record)
+            for user_id, record in data.get("identities", {}).items()
+        }
         self.lock_seq_all = _count(data.get("lock_seq_all"))
         self.lock_seq_users = {
             user_id: _count(count)
@@ -237,6 +310,10 @@ class IndexStore:
                     for device_id, record in self.devices.items()
                 },
                 "quick_unlock": [record.as_dict() for record in self.quick_unlock],
+                "identities": {
+                    user_id: record.as_dict()
+                    for user_id, record in self.identities.items()
+                },
                 "lock_seq_all": self.lock_seq_all,
                 "lock_seq_users": self.lock_seq_users,
             }
@@ -267,11 +344,14 @@ class IndexStore:
             key=lambda record: record.created_at,
         )
 
-    def drop_quick_unlock(self, vault_id: str) -> int:
-        """Forget every quick-unlock record of a vault (all users)."""
+    def drop_quick_unlock(self, vault_id: str, user_id: str | None = None) -> int:
+        """Forget the quick-unlock records of a vault (of all users, or one)."""
         before = len(self.quick_unlock)
         self.quick_unlock = [
-            record for record in self.quick_unlock if record.vault_id != vault_id
+            record
+            for record in self.quick_unlock
+            if record.vault_id != vault_id
+            or (user_id is not None and record.user_id != user_id)
         ]
         return before - len(self.quick_unlock)
 
@@ -288,6 +368,19 @@ class IndexStore:
             (record for record in self.vaults.values() if record.can_access(user_id)),
             key=lambda record: record.created_at,
         )
+
+    def identity_vault_ids(self) -> set[str]:
+        """Vaults that hold someone's sharing key: they may not be shared."""
+        return {record.vault_id for record in self.identities.values()}
+
+    def sharing_counts(self) -> dict[str, int]:
+        """Numbers for diagnostics: shared vaults, memberships, sharing keys."""
+        shared = [record for record in self.vaults.values() if record.is_shared]
+        return {
+            "shared_vaults": len(shared),
+            "memberships": sum(len(record.members) for record in shared),
+            "sharing_keys": len(self.identities),
+        }
 
     def owned_count(self, user_id: str) -> int:
         """Number of vaults owned by the user (quota)."""

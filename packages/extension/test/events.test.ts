@@ -143,6 +143,17 @@ describe('"lock all" count (M5)', () => {
     ]);
   });
 
+  it('reads a vault shared with the user (vault_added, M9) and drops a bad id', () => {
+    const id = 'c'.repeat(32);
+    expect(parseServerEvent({ event: 'vault_added', vault_id: id })).toEqual({
+      event: 'vault_added',
+      vault_id: id,
+    });
+    for (const bad of [undefined, 'C'.repeat(32), 'c'.repeat(31), '../vault', 42]) {
+      expect(parseServerEvent({ event: 'vault_added', vault_id: bad })).toBeNull();
+    }
+  });
+
   it('keeps a lock request with a missing or bad count, and drops a bad lock_state', () => {
     expect(parseServerEvent({ event: 'lock_requested', lock_seq: 4 })).toEqual({
       event: 'lock_requested',

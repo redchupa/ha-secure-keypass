@@ -1,9 +1,12 @@
 """HTTP API (PLAN.md §4.5).
 
 Vault bodies travel as raw KDBX bytes; there is no field for plaintext, master
-passwords or keys anywhere in this API (invariant I1). Every handler checks
-ownership with ``request["hass_user"]``. Only the frame page and the shell
-module are public, because they are code, not data.
+passwords or keys anywhere in this API (invariant I1). Shared vaults (M9) add
+headers: the envelopes of a new vault key, sealed in the owner's browser
+to each member's public key, and the id a new shared vault gets (the
+envelopes name it). Every handler checks ownership with
+``request["hass_user"]``. Only the frame page and the shell module are
+public, because they are code, not data.
 """
 
 from __future__ import annotations
@@ -37,13 +40,17 @@ from .const import (
     HEADER_CLIENT_VERSION,
     HEADER_CREDENTIALS_CHANGED,
     HEADER_DEVICE_NAME,
+    HEADER_ENVELOPES,
     HEADER_LABEL,
     HEADER_REVISION,
     HEADER_SHA256,
+    HEADER_VAULT_ID,
     MIN_CLIENT_VERSION,
     STATIC_BASE,
+    VAULT_ID_RE,
     WRITES_PER_MINUTE,
 )
+from .envelopes import parse_envelopes_header
 from .vault_manager import VaultError
 
 if TYPE_CHECKING:
@@ -119,6 +126,15 @@ def parse_label_header(value: str | None) -> str:
     return parse_text_header(value, "label")
 
 
+def parse_vault_id_header(value: str | None) -> str | None:
+    """A new shared vault's id chosen by the client (32 lowercase hex digits)."""
+    if value is None:
+        return None
+    if not VAULT_ID_RE.fullmatch(value):
+        raise VaultError(ERR_INVALID_REQUEST, 400, field="vault_id")
+    return value
+
+
 def parse_revision_path(value: str) -> int:
     """Backup revision from the URL."""
     if not value.isdigit():
@@ -177,6 +193,7 @@ def info_payload(data: HaSecureKeyPassData) -> dict[str, Any]:
             "quick_unlock": True,
             "stats": True,
             "card": data.card_version != "0",
+            "sharing": True,
         },
     }
 
@@ -236,16 +253,27 @@ class VaultListView(_ApiView):
     name = "api:ha_secure_keypass:vaults"
 
     async def get(self, request: web.Request) -> web.Response:
-        """Vault metadata the user may access, and the user's "lock all" count."""
+        """Vault metadata the user may access, and the user's "lock all" count.
+
+        The browser extension also gets what it needs to open shared vaults
+        (M9): the user's own id (envelopes are bound to it) and the public
+        half of their sharing key with the vault that keeps the private half.
+        """
         try:
             data = runtime_data(self.hass)
         except VaultError as err:
             return error_response(err)
         user_id = self.user_id(request)
         index = data.manager.index
-        vaults = [r.public() for r in index.vaults_for_user(user_id)]
+        vaults = [r.public(user_id) for r in index.vaults_for_user(user_id)]
+        identity = data.sharing.identity(user_id)
         return web.json_response(
-            {"vaults": vaults, "lock_seq": index.lock_seq_for(user_id)},
+            {
+                "vaults": vaults,
+                "lock_seq": index.lock_seq_for(user_id),
+                "user_id": user_id,
+                "identity": identity.public() if identity is not None else None,
+            },
             headers=NO_STORE,
         )
 
@@ -261,6 +289,11 @@ class VaultListView(_ApiView):
         user_id = self.user_id(request)
         check_rate(data, user_id)
         label = parse_label_header(request.headers.get(HEADER_LABEL))
+        envelopes = parse_envelopes_header(request.headers.get(HEADER_ENVELOPES))
+        vault_id = parse_vault_id_header(request.headers.get(HEADER_VAULT_ID))
+        if vault_id is not None and envelopes is None:
+            # Only a shared vault needs to know its id before it exists.
+            raise VaultError(ERR_INVALID_REQUEST, 400, field="vault_id")
         body = await read_limited_body(request, data.manager.limits.max_vault_bytes)
         record = await data.manager.create(
             user_id,
@@ -269,9 +302,11 @@ class VaultListView(_ApiView):
             sha256=request.headers.get(HEADER_SHA256),
             client=request.headers.get(HEADER_CLIENT),
             device_id=self.device_id(data, request),
+            envelopes=envelopes,
+            vault_id=vault_id,
         )
         return web.json_response(
-            record.public(),
+            record.public(user_id),
             status=201,
             headers={**NO_STORE, "ETag": f'"{record.revision}"'},
         )
@@ -316,6 +351,7 @@ class VaultBlobView(_ApiView):
         # Fail fast (428/412) before reading a body that cannot be applied.
         if_match = require_if_match(request.headers.get("If-Match"), record.revision)
         check_rate(data, user_id)
+        envelopes = parse_envelopes_header(request.headers.get(HEADER_ENVELOPES))
         body = await read_limited_body(request, data.manager.limits.max_vault_bytes)
         record = await data.manager.replace_blob(
             user_id,
@@ -326,9 +362,11 @@ class VaultBlobView(_ApiView):
             client=request.headers.get(HEADER_CLIENT),
             device_id=self.device_id(data, request),
             credentials_changed=request.headers.get(HEADER_CREDENTIALS_CHANGED) == "1",
+            envelopes=envelopes,
         )
         return web.json_response(
-            record.public(), headers={**NO_STORE, "ETag": f'"{record.revision}"'}
+            record.public(user_id),
+            headers={**NO_STORE, "ETag": f'"{record.revision}"'},
         )
 
 

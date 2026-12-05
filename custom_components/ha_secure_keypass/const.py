@@ -47,6 +47,25 @@ CREDENTIAL_ID_RE: Final = re.compile(r"^[A-Za-z0-9_-]{16,1400}$")
 PRF_SALT_RE: Final = re.compile(r"^[A-Za-z0-9+/]{43}=$")
 QUICK_UNLOCK_BUNDLE_RE: Final = re.compile(r"^[A-Za-z0-9+/]{4,2048}={0,2}$")
 
+# Shared vaults (M9). A user's sharing key is an X25519 key pair; the server
+# keeps the public half and, per member, the vault key sealed to it with HPKE
+# (an "envelope"). It cannot open envelopes: the private halves stay in the
+# users' vaults (invariant I1).
+USER_ID_RE: Final = re.compile(r"^[0-9a-f]{32}$")
+KEY_ID_RE: Final = re.compile(r"^[0-9a-f]{16}$")
+# 32 bytes in unpadded base64url: X25519 public keys and HPKE `enc`.
+PUBLIC_KEY_RE: Final = re.compile(r"^[A-Za-z0-9_-]{43}$")
+# The sealed 32-byte vault key and its 16-byte AES-GCM tag.
+ENVELOPE_CT_RE: Final = re.compile(r"^[A-Za-z0-9_-]{64}$")
+ENVELOPE_FIELDS: Final = frozenset(
+    {"key_id", "sender_key_id", "sender_public_key", "epoch", "enc", "ct"}
+)
+# A key id names a public key: SHA-256("haskp-key-id-v1" ‖ key), 8 bytes.
+KEY_ID_INFO: Final = b"haskp-key-id-v1"
+# Members of one shared vault besides its owner.
+MAX_SHARE_MEMBERS: Final = 10
+MAX_EPOCH: Final = 0xFFFFFFFF
+
 # Services.
 SERVICE_LOCK_ALL: Final = "lock_all"
 SERVICE_BACKUP_NOW: Final = "backup_now"
@@ -102,6 +121,12 @@ HEADER_DEVICE_NAME: Final = "X-HASKP-Device-Name"
 HEADER_CLIENT_VERSION: Final = "X-HASKP-Client-Version"
 # Set by a client whose upload carries a new master key (PLAN.md §4.6, M3).
 HEADER_CREDENTIALS_CHANGED: Final = "X-HASKP-Credentials-Changed"
+# Shared vaults (M9): the envelopes of a new vault key, sent with the upload
+# that starts using it (base64url of a JSON object, user id → envelope).
+HEADER_ENVELOPES: Final = "X-HASKP-Envelopes"
+# A new shared vault's id, chosen in the owner's browser so the envelopes
+# can name the vault they open (only with HEADER_ENVELOPES).
+HEADER_VAULT_ID: Final = "X-HASKP-Vault-Id"
 
 KNOWN_CLIENTS: Final = frozenset({"panel", "extension", "unknown"})
 
@@ -118,6 +143,9 @@ WS_EVENT_LOCK_REQUESTED: Final = "lock_requested"
 WS_EVENT_LOCK_STATE: Final = "lock_state"
 WS_EVENT_PREFS_UPDATED: Final = "prefs_updated"
 WS_EVENT_DEVICE_REVOKED: Final = "device_revoked"
+# Shared vaults (M9): the user became a member. A removed member hears
+# ``vault_deleted``: for them the vault is gone.
+WS_EVENT_VAULT_ADDED: Final = "vault_added"
 
 # Deleting a refresh token makes Home Assistant close that token's WebSockets
 # at once and drop the messages still queued for them, so `device_revoked`
@@ -141,3 +169,13 @@ ERR_NOT_LOADED: Final = "not_loaded"
 ERR_UNSUPPORTED_API_VERSION: Final = "unsupported_api_version"
 # Quick unlock: the bundle was sealed under an older master key.
 ERR_STALE_EPOCH: Final = "stale_epoch"
+# Shared vaults (M9).
+ERR_NO_IDENTITY: Final = "no_identity"
+ERR_IDENTITY_EXISTS: Final = "identity_exists"
+ERR_IDENTITY_VAULT: Final = "identity_vault"
+ERR_IDENTITY_MISMATCH: Final = "identity_mismatch"
+ERR_MEMBERS_CHANGED: Final = "members_changed"
+ERR_ENVELOPES_REQUIRED: Final = "envelopes_required"
+ERR_NOT_SHARED: Final = "not_shared"
+ERR_SHARED_VAULT: Final = "shared_vault"
+ERR_VAULT_EXISTS: Final = "vault_exists"
