@@ -8,6 +8,10 @@
  * It acts only while fully visible (VisibilityGuard, clickjacking), asks
  * before filling a frame of another origin than the page, and, with access
  * confirmation on, before a login is used on a site for the first time.
+ *
+ * Its frame fits the content: the page measures itself after each change
+ * and asks the page script, through the service worker, for that height
+ * (`menu.resize`, see menu-frame.ts).
  */
 import { css, html, LitElement, nothing, type TemplateResult } from 'lit';
 import {
@@ -20,6 +24,7 @@ import {
 } from '@mdi/js';
 import { DEFAULT_GENERATOR, generatePassword } from '@haskp/core/generator';
 import { t, translator } from '../shared/i18n';
+import { MENU_LAYOUT, MENU_MAX_HEIGHT, MENU_MIN_HEIGHT } from '../shared/menu-frame';
 import { errorCode } from '../shared/messages';
 import type { MenuData, MenuLogin } from '../shared/page-messages';
 import { askWorker, pageSettings, VisibilityGuard } from '../shared/page-ui';
@@ -28,9 +33,31 @@ import { baseStyles, hostOf, icon } from '../shared/ui';
 type Pending =
   { kind: 'frame'; action: () => Promise<void> } | { kind: 'access'; login: MenuLogin };
 
+/** Longest wait for the frame to take the height the page script applied. */
+const RESIZE_WAIT_MS = 1000;
+
 function errorKey(code: string): string {
   return translator.has(`ext.errors.${code}`) ? `ext.errors.${code}` : 'errors.generic';
 }
+
+/** Resolves once the frame is `height` tall (a resize event), or after a while. */
+function frameHeight(height: number): Promise<void> {
+  return new Promise((resolve) => {
+    const done = (): void => {
+      removeEventListener('resize', check);
+      clearTimeout(timer);
+      resolve();
+    };
+    const check = (): void => {
+      if (innerHeight === height) done();
+    };
+    const timer = setTimeout(done, RESIZE_WAIT_MS);
+    addEventListener('resize', check);
+    check();
+  });
+}
+
+const { border, header, padding, row } = MENU_LAYOUT;
 
 export class MenuApp extends LitElement {
   static override properties = {
@@ -53,6 +80,10 @@ export class MenuApp extends LitElement {
   readonly #token: string;
   readonly #keyboard: boolean;
   #guard: VisibilityGuard | null = null;
+  /** The frame height last asked for (0: none yet, the page script's estimate). */
+  #asked = 0;
+  #sizeObserver: ResizeObserver | null = null;
+  readonly #onResize = (): void => this.#measure();
 
   constructor() {
     super();
@@ -72,28 +103,42 @@ export class MenuApp extends LitElement {
     baseStyles,
     css`
       :host {
-        /* Exactly the frame: anything larger never counts as fully visible. */
+        /*
+         * Never taller than the frame: a page larger than its frame never
+         * counts as fully visible. The frame is sized to the content
+         * (#measure); until then, or past MENU_MAX_HEIGHT, the list scrolls.
+         * Sizes come from MENU_LAYOUT, which the page script's first
+         * estimate uses too.
+         */
         box-sizing: border-box;
-        height: 100vh;
+        max-height: 100vh;
         display: flex;
         flex-direction: column;
-        border: 1px solid var(--divider);
+        border: ${border}px solid var(--divider);
         border-radius: 8px;
         overflow: hidden;
       }
       header {
+        flex: none;
+        height: ${header}px;
         display: flex;
         align-items: center;
         gap: 6px;
-        padding: 6px 6px 6px 10px;
+        padding: 0 6px 0 10px;
         border-bottom: 1px solid var(--divider);
         font-size: 12px;
         color: var(--muted);
       }
       main {
-        flex: 1;
+        flex: 0 1 auto;
+        min-height: 0;
+        overflow: hidden;
+      }
+      main.scroll {
         overflow-y: auto;
-        padding: 4px;
+      }
+      .content {
+        padding: ${padding}px;
       }
       ul {
         list-style: none;
@@ -102,13 +147,19 @@ export class MenuApp extends LitElement {
       }
       li button.login {
         width: 100%;
-        min-height: 44px;
+        min-height: ${row}px;
         justify-content: flex-start;
         text-align: start;
         color: var(--text);
         display: grid;
         gap: 0;
         padding: 4px 8px;
+      }
+      li button.login .title {
+        line-height: 20px;
+      }
+      li button.login .detail {
+        line-height: 16px;
       }
       .title {
         font-weight: 500;
@@ -131,8 +182,15 @@ export class MenuApp extends LitElement {
         border-radius: 6px;
       }
       .empty {
+        display: flex;
+        align-items: flex-start;
+        gap: 6px;
         padding: 12px;
+        line-height: 20px;
         color: var(--muted);
+      }
+      .empty .icon {
+        margin-top: 1px;
       }
     `,
   ];
@@ -147,16 +205,84 @@ export class MenuApp extends LitElement {
   }
 
   override firstUpdated(): void {
-    this.#guard = new VisibilityGuard(document.documentElement, (armed) => {
-      this.armed = armed;
-      document.body.toggleAttribute('data-armed', armed);
-    });
+    this.#guard = new VisibilityGuard(
+      document.documentElement,
+      (armed) => {
+        this.armed = armed;
+        document.body.toggleAttribute('data-armed', armed);
+      },
+      { resizes: true },
+    );
     if (!this.#guard.supported) this.blocked = true;
+    // Text that wraps differently (a narrower frame, a late font) changes the
+    // height without a render; a new frame height changes what scrolls.
+    this.#sizeObserver = new ResizeObserver(() => this.#measure());
+    for (const part of this.renderRoot.querySelectorAll('header, .content')) {
+      this.#sizeObserver.observe(part);
+    }
+    addEventListener('resize', this.#onResize);
+  }
+
+  override updated(): void {
+    // Right after the change is drawn, in the same task: a resize asked for
+    // here unarms the menu before anything can click the new content.
+    this.#measure();
   }
 
   override disconnectedCallback(): void {
     this.#guard?.disconnect();
+    this.#sizeObserver?.disconnect();
+    removeEventListener('resize', this.#onResize);
     super.disconnectedCallback();
+  }
+
+  // --------------------------------------------------------------- size
+
+  /** The menu's height with nothing scrolled away: header, content, border. */
+  #naturalHeight(): number | null {
+    const top = this.renderRoot.querySelector('header');
+    const content = this.renderRoot.querySelector('.content');
+    if (!top || !content) return null;
+    return top.getBoundingClientRect().height + content.getBoundingClientRect().height + 2 * border;
+  }
+
+  #measure(): void {
+    const main = this.renderRoot.querySelector('main');
+    const natural = this.#naturalHeight();
+    if (!main || natural === null) return;
+    // Scroll only for a real overflow: a fraction of a pixel (page zoom)
+    // gets no scroll bar.
+    main.classList.toggle('scroll', natural > innerHeight + 1);
+    // While loading, the frame keeps the page script's estimate.
+    if (!this.data && !this.error) return;
+    // The access question takes the full height whatever the login's title,
+    // so that the page cannot tell the title's length from the frame.
+    const wanted =
+      this.pending?.kind === 'access'
+        ? MENU_MAX_HEIGHT
+        : Math.max(MENU_MIN_HEIGHT, Math.min(MENU_MAX_HEIGHT, Math.ceil(natural - 0.05)));
+    if (wanted === this.#asked) return;
+    this.#asked = wanted;
+    void this.#resize(wanted);
+  }
+
+  /** Asks for a frame height; unarmed until the frame has it (page-ui.ts). */
+  async #resize(height: number): Promise<void> {
+    const release = height === innerHeight ? null : (this.#guard?.hold() ?? null);
+    try {
+      const reply = await askWorker<{ height: number | null }>({
+        kind: 'menu.resize',
+        token: this.#token,
+        height,
+      });
+      if (release && reply.height !== null && reply.height !== innerHeight) {
+        await frameHeight(reply.height);
+      }
+    } catch {
+      // The menu is closing.
+    } finally {
+      release?.();
+    }
   }
 
   async #load(): Promise<void> {
@@ -177,7 +303,9 @@ export class MenuApp extends LitElement {
   async #act(action: () => Promise<void>): Promise<void> {
     if (this.busy) return;
     if (!this.#guard?.armed) {
-      this.blocked = true;
+      // The warning is for a page that hides or covers the menu, not for a
+      // click while the frame takes its new size (refused all the same).
+      if (!this.#guard?.settling) this.blocked = true;
       return;
     }
     this.blocked = false;
@@ -289,15 +417,21 @@ export class MenuApp extends LitElement {
         </button>
       </header>
       <main>
-        ${
-          this.blocked
-            ? html`<p class="notice warning small" role="alert">
-                ${icon(mdiAlertOutline)} ${t('ext.page.menu_hidden')}
-              </p>`
-            : nothing
-        }
-        ${this.error ? html`<p class="notice error small" role="alert">${t(this.error)}</p>` : nothing}
-        ${data ? this.#body(data) : nothing}
+        <div class="content">
+          ${
+            this.blocked
+              ? html`<p class="notice warning small" role="alert">
+                  ${icon(mdiAlertOutline)} ${t('ext.page.menu_hidden')}
+                </p>`
+              : nothing
+          }
+          ${
+            this.error
+              ? html`<p class="notice error small" role="alert">${t(this.error)}</p>`
+              : nothing
+          }
+          ${data ? this.#body(data) : nothing}
+        </div>
       </main>
     `;
   }
@@ -354,7 +488,7 @@ export class MenuApp extends LitElement {
                 <span class="title ellipsis"
                   >${login.title || hostOf(login.url) || t('table.untitled')}</span
                 >
-                <span class="small muted ellipsis"
+                <span class="detail small muted ellipsis"
                   >${login.userName || '—'}${
                     data.showGroupName && login.groupName ? ` · ${login.groupName}` : ''
                   }</span

@@ -20,6 +20,7 @@ import {
   setOwn,
 } from '../../core/test/support/fuzz';
 import { parseServerEvent } from '../src/offscreen/events';
+import { parseMenuResize } from '../src/shared/menu-frame';
 import { parseEngineEvent, parseEngineRequest, parseUiRequest } from '../src/shared/messages';
 import { parseContentRequest, parsePageRequest } from '../src/shared/page-messages';
 
@@ -99,8 +100,15 @@ const CONTENT_SAMPLES: Record<string, unknown>[] = [
 const PAGE_SAMPLES: [Record<string, unknown>, 'menu' | 'banner' | 'auth'][] = [
   [{ to: 'background', kind: 'menu.data', token: TOKEN }, 'menu'],
   [{ to: 'background', kind: 'menu.close', token: TOKEN }, 'menu'],
+  [{ to: 'background', kind: 'menu.resize', token: TOKEN, height: 147 }, 'menu'],
   [{ to: 'background', kind: 'banner.data' }, 'banner'],
   [{ to: 'background', kind: 'auth.data', id: 'a1' }, 'auth'],
+];
+
+/** Service worker → content script: the one command it checks itself (M7 follow-up). */
+const MENU_RESIZE_SAMPLES: Record<string, unknown>[] = [
+  { kind: 'menu_resize', token: TOKEN, height: 147 },
+  { kind: 'menu_resize', token: TOKEN, height: 300 },
 ];
 
 const SERVER_EVENT_SAMPLES: Record<string, unknown>[] = [
@@ -148,6 +156,12 @@ const PARSERS: Parser[] = [
     samples: PAGE_SAMPLES.filter(([, kind]) => kind === page).map(([sample]) => sample),
     nameField: 'kind',
   })),
+  {
+    name: 'parseMenuResize',
+    parse: parseMenuResize,
+    samples: MENU_RESIZE_SAMPLES,
+    nameField: 'kind',
+  },
   {
     name: 'parseServerEvent',
     parse: parseServerEvent,

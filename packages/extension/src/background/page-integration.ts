@@ -405,11 +405,31 @@ function ensureFilled(result: { filled?: number; reason?: string } | undefined):
   if (!result || !result.filled) throw new ExtensionError(result?.reason ?? 'no_fields');
 }
 
+/**
+ * The menu measured its content: the document that opened it (the session's,
+ * from `sender` when the menu was opened) sizes the frame. The reply is the
+ * height that document applied, so the menu knows whether to wait for it.
+ */
+async function resizeMenu(
+  session: MenuSession,
+  height: number,
+): Promise<{ height: number | null }> {
+  const reply = await toDocument<unknown>(session, {
+    kind: 'menu_resize',
+    token: session.token,
+    height,
+  }).catch(() => null);
+  const applied =
+    typeof reply === 'object' && reply !== null ? (reply as { height?: unknown }).height : null;
+  return { height: Number.isSafeInteger(applied) ? (applied as number) : null };
+}
+
 export async function handleMenu(
   request: Extract<PageRequest, { kind: `menu.${string}` }>,
   sender: chrome.runtime.MessageSender,
 ): Promise<unknown> {
   const session = await menuSession(request.token, sender);
+  if (request.kind === 'menu.resize') return resizeMenu(session, request.height);
   const settings = await loadSettings();
   switch (request.kind) {
     case 'menu.data':

@@ -39,20 +39,44 @@ interface VisibilityEntry extends IntersectionObserverEntry {
 /** Time the page must have been fully visible before a click counts. */
 export const ARM_DELAY_MS = 400;
 
+/**
+ * Chrome drops clicks in a frame that tracks its visibility (as these pages
+ * do) for 500 ms after the frame changes size or moves, so that a frame moved
+ * under the pointer cannot be clicked. A guard told about size changes
+ * (`resizes`) stays unarmed a little longer than that after each one: it is
+ * armed only when a click would really reach the page.
+ */
+export const RESIZE_SETTLE_MS = 600;
+
 export class VisibilityGuard {
   readonly supported: boolean;
   #since: number | null = null;
+  /** Not armed before this time (performance.now()): the frame changed size. */
+  #settled = 0;
+  /** Size changes on their way (hold()). */
+  #holds = 0;
   #observer: IntersectionObserver | null = null;
   #timer: ReturnType<typeof setTimeout> | undefined;
   readonly #onChange: (armed: boolean) => void;
+  readonly #onResize = (): void => {
+    this.#settled = performance.now() + RESIZE_SETTLE_MS;
+    this.#update();
+  };
 
-  constructor(target: Element, onChange: (armed: boolean) => void) {
+  constructor(
+    target: Element,
+    onChange: (armed: boolean) => void,
+    options: { resizes?: boolean } = {},
+  ) {
     this.#onChange = onChange;
     this.supported =
       typeof IntersectionObserverEntry !== 'undefined' &&
       'isVisible' in IntersectionObserverEntry.prototype;
     if (!this.supported) return;
-    const options = {
+    // Registered before any other resize listener of the page: the settle
+    // time is set before anything waiting for the new size runs.
+    if (options.resizes) addEventListener('resize', this.#onResize);
+    const init = {
       threshold: [0, 0.99, 1],
       trackVisibility: true,
       delay: 100,
@@ -65,27 +89,63 @@ export class VisibilityGuard {
         entry.isVisible === true &&
         entry.intersectionRatio >= 0.99,
       );
-      clearTimeout(this.#timer);
-      if (!visible) {
-        this.#since = null;
-        this.#onChange(false);
-        return;
-      }
-      this.#since ??= performance.now();
-      this.#timer = setTimeout(() => this.#onChange(this.armed), ARM_DELAY_MS + 20);
-    }, options);
+      if (visible) this.#since ??= performance.now();
+      else this.#since = null;
+      this.#update();
+    }, init);
     this.#observer.observe(target);
   }
 
-  /** Fully visible, long enough: a click now is the user's. */
+  /** Fully visible, long enough, size settled: a click now is the user's. */
   get armed(): boolean {
+    const now = performance.now();
     return (
-      this.supported && this.#since !== null && performance.now() - this.#since >= ARM_DELAY_MS
+      this.supported &&
+      this.#since !== null &&
+      this.#holds === 0 &&
+      now - this.#since >= ARM_DELAY_MS &&
+      now >= this.#settled
     );
+  }
+
+  /**
+   * Not armed for now because the frame is taking a new size (hold() or a
+   * resize event), which is nothing the page did: Chrome drops clicks then
+   * too. A click now is refused without warning the user.
+   */
+  get settling(): boolean {
+    return this.#holds > 0 || performance.now() < this.#settled;
+  }
+
+  /**
+   * The page is about to ask for another frame size: not armed until the
+   * returned function is called (once the frame has its new size).
+   */
+  hold(): () => void {
+    let held = true;
+    this.#holds += 1;
+    this.#update();
+    return () => {
+      if (!held) return;
+      held = false;
+      this.#holds -= 1;
+      this.#update();
+    };
   }
 
   disconnect(): void {
     this.#observer?.disconnect();
     clearTimeout(this.#timer);
+    removeEventListener('resize', this.#onResize);
+  }
+
+  /** Reports the state now and, while it may still arm, again when it can. */
+  #update(): void {
+    clearTimeout(this.#timer);
+    const armed = this.armed;
+    this.#onChange(armed);
+    if (armed || this.#since === null || this.#holds > 0) return;
+    const at = Math.max(this.#since + ARM_DELAY_MS, this.#settled);
+    this.#timer = setTimeout(() => this.#update(), Math.max(0, at - performance.now()) + 20);
   }
 }

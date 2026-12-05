@@ -8,6 +8,7 @@
  * picked in the menu, for this document (I3). The service worker decides
  * which page that is from `sender`, not from anything said here (I4).
  */
+import { menuHeightEstimate, parseMenuResize } from '../shared/menu-frame';
 import type {
   ContentCommand,
   ContentConfig,
@@ -220,7 +221,11 @@ class PageIntegration {
     const reply = await send<{ token: string }>({ kind: 'cs.menu', mode });
     if (!reply) return;
     this.#icons.setHidden(true);
-    this.#menu.open(field, reply.token, this.#config.labels.menu);
+    // Opened at the size the menu will have for these counts, so that it
+    // usually needs no resize once it has measured itself.
+    const { state, logins, totp } = this.#config;
+    const height = menuHeightEstimate(mode, state, mode === 'totp' ? totp : logins);
+    this.#menu.open(field, reply.token, this.#config.labels.menu, height);
   }
 
   readonly #onInput = (event: Event): void => {
@@ -359,6 +364,10 @@ class PageIntegration {
       case 'menu_close':
         this.#menu.close();
         return { ok: true };
+      case 'menu_resize': {
+        const resize = parseMenuResize(command);
+        return { height: resize ? this.#menu.resize(resize.token, resize.height) : null };
+      }
       case 'banner_show':
         if (window === window.top) this.#banner.show(command.position, this.#config.labels.banner);
         return { ok: true };

@@ -11,6 +11,7 @@
  * one entry's values go, at fill time, to the one document that asked (I3).
  */
 import type { LoginSummary } from '@haskp/core/vault';
+import { isMenuHeight, isMenuToken } from './menu-frame';
 import { ENTRY_LIMITS, matches, shapeOf } from './messages';
 import type { BannerPosition } from './settings';
 import type { CustomFields, SiteBehaviour } from './site-rules';
@@ -26,7 +27,7 @@ const nonEmpty =
   (value) =>
     typeof value === 'string' && value.length > 0 && value.length <= max;
 const isBoolean: Check = (value) => typeof value === 'boolean';
-const isToken: Check = (value) => typeof value === 'string' && /^[0-9a-f-]{36}$/.test(value);
+const isToken: Check = isMenuToken;
 const isEntryId: Check = nonEmpty(64);
 const isGroupId: Check = (value) =>
   value === null || (typeof value === 'string' && /^[A-Za-z0-9+/]{22}==$/.test(value));
@@ -151,6 +152,8 @@ export type ContentCommand =
   | { kind: 'fill_totp'; origin: string; code: string }
   | { kind: 'fill_password'; origin: string; password: string }
   | { kind: 'menu_close' }
+  /** The open menu (`token`) asks for this frame height (parseMenuResize). */
+  | { kind: 'menu_resize'; token: string; height: number }
   | { kind: 'banner_show'; position: BannerPosition }
   | { kind: 'banner_close' }
   /** Vault locked or unlocked, settings changed: ask `cs.hello` again. */
@@ -158,6 +161,9 @@ export type ContentCommand =
   | { kind: 'choose_fields' }
   | { kind: 'redetect' }
   | { kind: 'open_menu'; mode: MenuMode };
+
+/** Checked by the content script with parseMenuResize (menu-frame.ts). */
+export type MenuResize = Extract<ContentCommand, { kind: 'menu_resize' }>;
 
 // ----------------------------------------------------------------- menu
 
@@ -210,6 +216,8 @@ export type PageRequest =
   | { kind: 'menu.generated'; token: string; password: string; confirmed: boolean }
   | { kind: 'menu.deny'; token: string; entryId: string }
   | { kind: 'menu.close'; token: string }
+  /** The menu's content height (reply: the frame height applied, or null). */
+  | { kind: 'menu.resize'; token: string; height: number }
   | { kind: 'banner.data' }
   | {
       kind: 'banner.action';
@@ -241,6 +249,7 @@ const PAGE_SHAPES: Record<PageRequest['kind'], [PageKind, Record<string, Check>]
   ],
   'menu.deny': ['menu', { token: isToken, entryId: isEntryId }],
   'menu.close': ['menu', { token: isToken }],
+  'menu.resize': ['menu', { token: isToken, height: isMenuHeight }],
   'banner.data': ['banner', {}],
   'banner.action': [
     'banner',

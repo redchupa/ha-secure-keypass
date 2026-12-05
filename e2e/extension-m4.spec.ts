@@ -12,6 +12,9 @@
  * - HTTP authentication window; popup one-time code, delete; a site rule;
  *   access confirmation remembered in KeePassXC's Allow list; automatic
  *   one-time code filling stays off until turned on (I10)
+ * - the menu frame is as tall as its content, for one login or several
+ *   (M7 follow-up); a menu that changes height arms again only once its
+ *   frame has the new one, so tests wait for the content, then for `armed`
  *
  * Icons live in a closed shadow root that Playwright cannot query, so tests
  * click them at their drawn position (right edge of the field), as a user
@@ -73,6 +76,9 @@ let context: BrowserContext;
 let profile: string;
 let page: Page;
 let options: Page;
+/** The menu frame's height with the two shop logins listed, and one login's row. */
+let twoLogins = 0;
+let loginRow = 0;
 
 const extensionUrl = (path: string) => `chrome-extension://${EXTENSION_ID}/${path}`;
 
@@ -169,6 +175,33 @@ async function armed(frame: Frame): Promise<void> {
 }
 
 /**
+ * The menu frame's height once it fits the menu: the menu fills its frame
+ * exactly, with nothing below it and nothing scrolled out of sight.
+ */
+async function fittedMenuHeight(menu: Frame): Promise<number> {
+  let height = 0;
+  await expect
+    .poll(
+      async () => {
+        const size = await menu.evaluate(() => {
+          const app = document.querySelector('haskp-menu')!;
+          const main = app.shadowRoot!.querySelector('main')!;
+          return {
+            frame: innerHeight,
+            menu: app.getBoundingClientRect().height,
+            hidden: main.scrollHeight - main.clientHeight,
+          };
+        });
+        height = size.frame;
+        return Math.abs(size.frame - size.menu) <= 1 && size.hidden <= 0;
+      },
+      { timeout: 5_000 },
+    )
+    .toBe(true);
+  return height;
+}
+
+/**
  * Clicks the icon drawn at the right edge of a field (closed shadow root)
  * until its menu opens: the page script draws icons a moment after the page
  * changes, like a user who clicks once the icon is there.
@@ -203,8 +236,11 @@ async function setSettings(patch: Record<string, unknown>): Promise<void> {
 
 async function pickFirstLogin(target: Page): Promise<Frame> {
   const menu = await extensionFrame(target, '/menu.html');
+  const first = menu.locator('button.login').first();
+  // The list first: a frame that takes a new height for it arms again later.
+  await expect(first).toBeVisible();
   await armed(menu);
-  await menu.locator('button.login').first().click();
+  await first.click();
   return menu;
 }
 
@@ -286,6 +322,10 @@ test('single form: clicking the username field opens the menu and fills both fie
   const menu = await extensionFrame(page, '/menu.html');
   await expect(menu.locator('button.login')).toHaveCount(2);
   await expect(menu.locator('button.login').first()).toContainText('Shop vault login');
+  // The frame is as tall as the two logins, not a fixed 300 px.
+  twoLogins = await fittedMenuHeight(menu);
+  loginRow = Math.round((await menu.locator('ul li').first().boundingBox())!.height);
+  expect(twoLogins).toBeLessThan(300);
   // The page has no way to see the list: it lives in the extension's frame.
   expect(await page.content()).not.toContain('Shop vault login');
   await expectAccessible(menu, 'account menu');
@@ -338,6 +378,7 @@ test('same-origin iframe: filled without asking', async () => {
   const inner = page.frameLocator('#inner');
   await inner.locator('#username').click();
   const menu = await extensionFrame(page, '/menu.html');
+  await expect(menu.locator('button.login').first()).toBeVisible();
   await armed(menu);
   await expect(menu.locator('#confirm-frame')).toHaveCount(0);
   await menu.locator('button.login').first().click();
@@ -349,14 +390,20 @@ test("cross-origin iframe: the partner site's login, after confirming the frame"
   const sso = page.frameLocator('#sso');
   await sso.locator('#username').click();
   const menu = await extensionFrame(page, '/menu.html');
-  await armed(menu);
   // Matched against the frame's own address, not the page's.
   await expect(menu.locator('button.login')).toHaveCount(1);
   await expect(menu.locator('button.login')).toContainText('Partner sign-in');
   await expect(menu.getByText(/belongs to/)).toBeVisible();
+  // One login and the notice: the frame grew to fit both (inside the
+  // partner's 260 px frame) and the menu arms once it has.
+  await fittedMenuHeight(menu);
+  await armed(menu);
   await menu.locator('button.login').first().click();
   await expect(menu.locator('#confirm-frame')).toBeVisible();
   await expect(sso.locator('#username')).toHaveValue('');
+  // The question has its own height, and arms again once the frame has it.
+  await fittedMenuHeight(menu);
+  await armed(menu);
   await menu.locator('#confirm-frame button.primary').click();
   await expect(sso.locator('#username')).toHaveValue(SSO.userName);
   await expect(sso.locator('#password')).toHaveValue(SSO.password);
@@ -430,6 +477,8 @@ test('generator: a sign-up form gets the same new password twice', async () => {
   await page.goto(`${site.origin}/signup`);
   await clickIcon(page.locator('#confirm-password'));
   const menu = await extensionFrame(page, '/menu.html');
+  await expect(menu.locator('#generated')).toBeVisible();
+  await fittedMenuHeight(menu);
   await armed(menu);
   const generated = (await menu.locator('#generated').textContent())?.trim() ?? '';
   expect(generated.length).toBeGreaterThanOrEqual(16);
@@ -442,6 +491,11 @@ test('generator: a sign-up form gets the same new password twice', async () => {
 test('one-time code: the TOTP icon fills the current code', async () => {
   await page.goto(`${site.origin}/otp`);
   await clickIcon(page.locator('#otp'));
+  const menu = await extensionFrame(page, '/menu.html');
+  // One login has a one-time code: the frame is one row shorter than for two.
+  await expect(menu.locator('button.login')).toHaveCount(1);
+  expect(loginRow).toBeGreaterThan(0);
+  expect(await fittedMenuHeight(menu)).toBe(twoLogins - loginRow);
   await pickFirstLogin(page);
   const settings = parseTotpSettings(TOTP_URI)!;
   const now = Math.floor(Date.now() / 1000);
@@ -518,9 +572,15 @@ test('access confirmation: asked once, "Always allow" kept in KeePassXC\'s Allow
   await page.goto(`${site.origin}/login`);
   await page.locator('#username').click();
   const menu = await extensionFrame(page, '/menu.html');
+  const shop = menu.locator('button.login').filter({ hasText: 'Shop vault login' });
+  await expect(shop).toBeVisible();
   await armed(menu);
-  await menu.locator('button.login').filter({ hasText: 'Shop vault login' }).click();
+  await shop.click();
   await expect(menu.locator('#confirm-access')).toBeVisible();
+  // The question takes the full height whatever the login's title (the page
+  // can measure the frame) and arms again once the frame has it.
+  await expect.poll(() => menu.evaluate(() => innerHeight)).toBe(300);
+  await armed(menu);
   await menu.locator('#confirm-access button.primary').click();
   await expect(page.locator('#username')).toHaveValue(SHOP.userName);
   await expect
@@ -531,8 +591,10 @@ test('access confirmation: asked once, "Always allow" kept in KeePassXC\'s Allow
   await page.goto(`${site.origin}/login`);
   await page.locator('#username').click();
   const again = await extensionFrame(page, '/menu.html');
+  const remembered = again.locator('button.login').filter({ hasText: 'Shop vault login' });
+  await expect(remembered).toBeVisible();
   await armed(again);
-  await again.locator('button.login').filter({ hasText: 'Shop vault login' }).click();
+  await remembered.click();
   await expect(page.locator('#username')).toHaveValue(SHOP.userName);
   await setSettings({ accessConfirmation: false });
 });

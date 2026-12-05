@@ -6,6 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LoginSummary } from '@haskp/core/vault';
 import { countText } from '../src/background/badge';
+import { menuHeightEstimate, parseMenuResize } from '../src/shared/menu-frame';
 import { parseContentRequest, parsePageRequest } from '../src/shared/page-messages';
 import { DEFAULT_SETTINGS, sanitizeSettings } from '../src/shared/settings';
 import {
@@ -234,6 +235,162 @@ describe('page messages (I3, I4)', () => {
         'menu',
       ),
     ).toBeNull();
+  });
+});
+
+describe('menu frame size (M7 follow-up)', () => {
+  const token = '12345678-1234-1234-1234-123456789abc';
+  const frame = {
+    tabId: 7,
+    frameId: 0,
+    documentId: 'doc',
+    url: 'https://shop.example.com/login',
+    origin: 'https://shop.example.com',
+    topUrl: 'https://shop.example.com/login',
+  };
+
+  it('opens at the height of the list it will show, at most 300 px', () => {
+    // 2 px border, 45 px header, 8 px padding, then 46 px a login or 44 px a message.
+    expect(menuHeightEstimate('login', 'ready', 1)).toBe(101);
+    expect(menuHeightEstimate('login', 'ready', 2)).toBe(147);
+    expect(menuHeightEstimate('totp', 'ready', 5)).toBe(285);
+    expect(menuHeightEstimate('login', 'ready', 6)).toBe(300);
+    expect(menuHeightEstimate('login', 'ready', 0)).toBe(99);
+    expect(menuHeightEstimate('login', 'locked', 3)).toBe(99);
+    expect(menuHeightEstimate('generator', 'signed_out', 0)).toBe(99);
+    expect(menuHeightEstimate('generator', 'ready', 0)).toBe(185);
+  });
+
+  it('takes heights of an exact shape and range only', () => {
+    const resize = { kind: 'menu_resize', token, height: 147 };
+    expect(parseMenuResize(resize)).toEqual(resize);
+    for (const height of [63, 301, 147.5, '147', null, Number.NaN]) {
+      expect(parseMenuResize({ ...resize, height }), String(height)).toBeNull();
+    }
+    expect(parseMenuResize({ ...resize, token: 'guess' })).toBeNull();
+    expect(parseMenuResize({ ...resize, kind: 'menu_close' })).toBeNull();
+    expect(parseMenuResize({ ...resize, origin: 'https://x' })).toBeNull();
+    expect(parseMenuResize({ kind: 'menu_resize', token })).toBeNull();
+
+    const request = { to: 'background', kind: 'menu.resize', token, height: 300 };
+    expect(parsePageRequest(request, 'menu')).toEqual({ kind: 'menu.resize', token, height: 300 });
+    expect(parsePageRequest(request, 'banner')).toBeNull();
+    expect(parsePageRequest({ ...request, height: 5000 }, 'menu')).toBeNull();
+  });
+
+  it("passes the menu's height to the document that opened it, not to another tab", async () => {
+    const { handleMenu, openMenu } = await import('../src/background/page-integration');
+    const { token: opened } = await openMenu(frame, 'login');
+    const chromeFake = globalThis.chrome as unknown as {
+      tabs: { sendMessage: (...args: unknown[]) => Promise<unknown> };
+    };
+    chromeFake.tabs.sendMessage = async (...args: unknown[]) => {
+      sentToTabs.push(args);
+      return { height: 140 };
+    };
+    const reply = await handleMenu(
+      { kind: 'menu.resize', token: opened, height: 147 },
+      { tab: { id: 7 } as chrome.tabs.Tab },
+    );
+    expect(reply).toEqual({ height: 140 });
+    expect(sentToTabs).toEqual([
+      [7, { kind: 'menu_resize', token: opened, height: 147 }, { documentId: 'doc' }],
+    ]);
+    // Sizing the menu asks the engine nothing.
+    expect(engineCalls).toHaveLength(0);
+    // A document that answers anything else: the menu does not wait for a size.
+    chromeFake.tabs.sendMessage = async () => ({ height: '140' });
+    expect(
+      await handleMenu(
+        { kind: 'menu.resize', token: opened, height: 147 },
+        { tab: { id: 7 } as chrome.tabs.Tab },
+      ),
+    ).toEqual({ height: null });
+    // The menu session belongs to tab 7.
+    await expect(
+      handleMenu(
+        { kind: 'menu.resize', token: opened, height: 147 },
+        { tab: { id: 8 } as chrome.tabs.Tab },
+      ),
+    ).rejects.toThrow('menu_expired');
+  });
+
+  describe('clickjacking guard while the frame takes a new size', () => {
+    const listeners = new Map<string, () => void>();
+    let observe: ((entries: unknown[]) => void) | undefined;
+    const show = (visible: boolean): void =>
+      observe!([
+        { isIntersecting: visible, isVisible: visible, intersectionRatio: visible ? 1 : 0 },
+      ]);
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+      class Entry {}
+      Object.defineProperty(Entry.prototype, 'isVisible', { value: false });
+      vi.stubGlobal('IntersectionObserverEntry', Entry);
+      vi.stubGlobal(
+        'IntersectionObserver',
+        class {
+          constructor(callback: (entries: unknown[]) => void) {
+            observe = callback;
+          }
+          observe(): void {}
+          disconnect(): void {}
+        },
+      );
+      vi.stubGlobal('addEventListener', (type: string, listener: () => void) => {
+        listeners.set(type, listener);
+      });
+      vi.stubGlobal('removeEventListener', (type: string) => listeners.delete(type));
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+      listeners.clear();
+    });
+
+    it('is unarmed, without a warning, until the new size has settled', async () => {
+      const { ARM_DELAY_MS, RESIZE_SETTLE_MS, VisibilityGuard } =
+        await import('../src/shared/page-ui');
+      const states: boolean[] = [];
+      const guard = new VisibilityGuard({} as Element, (armed) => states.push(armed), {
+        resizes: true,
+      });
+      show(true);
+      vi.advanceTimersByTime(ARM_DELAY_MS - 50);
+      expect(guard.armed).toBe(false);
+      vi.advanceTimersByTime(100);
+      expect(guard.armed).toBe(true);
+
+      // The menu asks for another height: unarmed from that moment on.
+      const release = guard.hold();
+      expect([guard.armed, guard.settling, states.at(-1)]).toEqual([false, true, false]);
+      // The frame takes it (a resize event), then the menu lets go, once only.
+      vi.advanceTimersByTime(50);
+      listeners.get('resize')!();
+      release();
+      release();
+      vi.advanceTimersByTime(RESIZE_SETTLE_MS - 50);
+      expect([guard.armed, guard.settling]).toEqual([false, true]);
+      vi.advanceTimersByTime(100);
+      expect([guard.armed, guard.settling, states.at(-1)]).toEqual([true, false, true]);
+
+      // Hidden or covered by the page: unarmed and not settling (the menu warns).
+      show(false);
+      expect([guard.armed, guard.settling]).toEqual([false, false]);
+      guard.disconnect();
+      expect(listeners.has('resize')).toBe(false);
+    });
+
+    it('ignores resize events unless told the frame changes size (banner)', async () => {
+      const { ARM_DELAY_MS, VisibilityGuard } = await import('../src/shared/page-ui');
+      const guard = new VisibilityGuard({} as Element, () => undefined);
+      expect(listeners.has('resize')).toBe(false);
+      show(true);
+      vi.advanceTimersByTime(ARM_DELAY_MS + 50);
+      expect([guard.armed, guard.settling]).toEqual([true, false]);
+      guard.disconnect();
+    });
   });
 });
 

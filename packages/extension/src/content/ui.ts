@@ -11,13 +11,13 @@
  * banner check their own visibility before acting (clickjacking, see
  * menu/app.ts).
  */
+import { MENU_MAX_HEIGHT, MENU_MIN_HEIGHT } from '../shared/menu-frame';
 import type { IntegrationState, MenuMode } from '../shared/page-messages';
 import type { BannerPosition } from '../shared/settings';
 import { isVisible, OWN_ATTRIBUTE } from './fields';
 
 const Z = '2147483647';
 const MENU_WIDTH = 340;
-const MENU_HEIGHT = 300;
 const BANNER_HEIGHT = 76;
 
 /** A host element with a closed shadow root that page CSS cannot reach into. */
@@ -192,10 +192,21 @@ export class IconLayer {
   }
 }
 
-/** The login menu: an extension page in an iframe under the field. */
+/**
+ * The login menu: an extension page in an iframe under the field (above it
+ * when there is no room below). Its height is the menu's own: it opens at an
+ * estimate and the menu page asks for its measured height (`resize`).
+ */
 export class MenuFrame {
   #host: HTMLElement | null = null;
   #field: HTMLInputElement | null = null;
+  #token = '';
+  /** The height the menu wants (before the viewport limit). */
+  #height = MENU_MAX_HEIGHT;
+  /** The height the frame has. */
+  #applied = 0;
+  /** The side of the field the menu opened on, kept while it fits there. */
+  #above = false;
   #frame = 0;
   readonly #onClose: () => void;
   readonly #reposition = () => this.#schedule();
@@ -217,8 +228,12 @@ export class MenuFrame {
     return this.#host;
   }
 
-  open(field: HTMLInputElement, token: string, label: string): void {
+  /** Opens the menu `height` tall (menuHeightEstimate, menu-frame.ts). */
+  open(field: HTMLInputElement, token: string, label: string, height: number): void {
     this.close(false);
+    this.#token = token;
+    this.#height = height;
+    this.#above = false;
     // Small frames get a smaller menu (#place): it must fit entirely, or it
     // never counts as visible (clickjacking guard in the menu page).
     const { host, root } = makeHost('opacity: 1 !important; display: block !important;');
@@ -244,9 +259,22 @@ export class MenuFrame {
     this.#host.remove();
     this.#host = null;
     this.#field = null;
+    this.#token = '';
     removeEventListener('scroll', this.#reposition, { capture: true });
     removeEventListener('resize', this.#reposition);
     if (notify) this.#onClose();
+  }
+
+  /**
+   * The open menu (`token`) measured its content (`menu_resize`, already
+   * checked): the frame takes that height now. Returns the height applied
+   * (less when the viewport is smaller), or null for another menu.
+   */
+  resize(token: string, height: number): number | null {
+    if (!this.#host || !this.#token || token !== this.#token) return null;
+    this.#height = height;
+    this.#place();
+    return this.#host ? this.#applied : null;
   }
 
   #schedule(): void {
@@ -265,12 +293,21 @@ export class MenuFrame {
     }
     const rect = this.#field.getBoundingClientRect();
     const width = Math.max(160, Math.min(MENU_WIDTH, innerWidth - 8));
-    const height = Math.max(120, Math.min(MENU_HEIGHT, innerHeight - 8));
+    const height = Math.max(
+      MENU_MIN_HEIGHT,
+      Math.min(this.#height, MENU_MAX_HEIGHT, innerHeight - 8),
+    );
+    const fitsBelow = innerHeight - rect.bottom - 8 >= height;
+    const fitsAbove = rect.top - 8 >= height;
+    // A menu that grows or shrinks stays on its side while it fits there: it
+    // keeps its edge at the field instead of jumping across it.
+    this.#above = fitsAbove && (this.#above || !fitsBelow);
     let top: number;
-    if (innerHeight - rect.bottom - 8 >= height) top = rect.bottom + 4;
-    else if (rect.top - 8 >= height) top = rect.top - height - 4;
+    if (this.#above) top = rect.top - height - 4;
+    else if (fitsBelow) top = rect.bottom + 4;
     else top = innerHeight - height - 4; // no room either side: stay inside the view
     const left = Math.max(4, Math.min(rect.left, innerWidth - width - 4));
+    this.#applied = height;
     this.#host.style.setProperty('width', `${width}px`, 'important');
     this.#host.style.setProperty('height', `${height}px`, 'important');
     this.#host.style.setProperty('top', `${Math.max(4, top)}px`, 'important');

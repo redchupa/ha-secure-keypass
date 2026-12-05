@@ -445,7 +445,8 @@ async function handlePage(
   sender: chrome.runtime.MessageSender,
 ): Promise<unknown> {
   if (request.kind.startsWith('menu.')) {
-    await touch();
+    // The menu sizing itself is not the user doing something (auto-lock).
+    if (request.kind !== 'menu.resize') await touch();
     return handleMenu(request as Extract<PageRequest, { kind: `menu.${string}` }>, sender);
   }
   if (request.kind.startsWith('banner.')) {

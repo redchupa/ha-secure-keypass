@@ -291,6 +291,11 @@ the dashboard sees only their own vaults, and only after unlocking.
 - The breach check tells Have I Been Pwned your IP address, your Home
   Assistant address and five hex characters per checked password (see
   above). Published statistics are visible to every Home Assistant user.
+- A page can measure the account menu's frame while the menu is open on it.
+  The frame fits its content, so its height tells how many saved accounts
+  match the page (up to five) and which kind of screen the menu shows,
+  nothing more. Titles and user names stay inside the extension's frame, and
+  the content script still receives only the number of accounts.
 - Debug logging for Home Assistant's WebSocket API
   (`homeassistant.components.websocket_api`) makes Home Assistant itself
   write every message to its log. That includes vault and passkey names and
