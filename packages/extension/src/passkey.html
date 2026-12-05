@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="color-scheme" content="light dark" />
+    <title>HA Secure KeyPass</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: #ffffff;
+      }
+      @media (prefers-color-scheme: dark) {
+        html,
+        body {
+          background: #1d2024;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <haskp-passkey></haskp-passkey>
+    <script type="module" src="./passkey/index.ts"></script>
+  </body>
+</html>

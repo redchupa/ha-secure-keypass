@@ -5,7 +5,8 @@
  * M4 adds KeePassXC-Browser's page integration settings (background/page.js
  * `defaultSettings`). Everything that fills or submits on its own is off by
  * default (invariant I10). M7 adds its appearance settings (`colorTheme`,
- * compact mode, `useMonochromeToolbarIcon`).
+ * compact mode, `useMonochromeToolbarIcon`), M8 its passkey settings
+ * (`passkeys` off by default, `passkeysFallback`, `defaultPasskeyGroup`).
  */
 import { LANGUAGES as UI_LANGUAGES } from '@haskp/core/i18n';
 import {
@@ -96,6 +97,16 @@ export interface ExtensionSettings {
   /** Send right away when exactly one login matches (autoFillAndSend, I10: off). */
   autoFillAndSend: boolean;
 
+  // ------------------------------------------------------------ passkeys (M8)
+  /** Answer the pages' passkey requests from the vault (passkeys, off by default). */
+  passkeys: boolean;
+  /** Hand requests the vault cannot answer to the browser (passkeysFallback). */
+  passkeysFallback: boolean;
+  /** Group for new passkeys; null = the group for new logins (defaultPasskeyGroup). */
+  defaultPasskeyGroup: string | null;
+  /** Passkeys on http://localhost too (KeePassXC Browser_AllowLocalhostWithPasskeys). */
+  passkeysAllowLocalhost: boolean;
+
   // ------------------------------------------------------ site rules (M4)
   sitePreferences: SitePreference[];
   /** Login fields picked by hand, by page (origin + path). */
@@ -140,6 +151,10 @@ export const DEFAULT_SETTINGS: Readonly<ExtensionSettings> = Object.freeze({
   downloadFavicon: false,
   httpAuth: false,
   autoFillAndSend: false,
+  passkeys: false,
+  passkeysFallback: true,
+  defaultPasskeyGroup: null,
+  passkeysAllowLocalhost: false,
   sitePreferences: [],
   customFields: {},
   theme: 'system',
@@ -169,6 +184,9 @@ const BOOLEAN_SETTINGS = [
   'downloadFavicon',
   'httpAuth',
   'autoFillAndSend',
+  'passkeys',
+  'passkeysFallback',
+  'passkeysAllowLocalhost',
   'compact',
   'monochromeIcon',
 ] as const satisfies readonly (keyof ExtensionSettings)[];
@@ -236,6 +254,10 @@ export function sanitizeSettings(raw: unknown): ExtensionSettings {
     defaultGroup:
       typeof input.defaultGroup === 'string' && GROUP_ID.test(input.defaultGroup)
         ? input.defaultGroup
+        : null,
+    defaultPasskeyGroup:
+      typeof input.defaultPasskeyGroup === 'string' && GROUP_ID.test(input.defaultPasskeyGroup)
+        ? input.defaultPasskeyGroup
         : null,
     sitePreferences: sanitizeSitePreferences(input.sitePreferences),
     customFields: sanitizeCustomFields(input.customFields),

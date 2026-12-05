@@ -7,6 +7,7 @@
  */
 import { css, html, LitElement, nothing, type PropertyValues } from 'lit';
 import {
+  mdiAccountKeyOutline,
   mdiBookmarkPlusOutline,
   mdiClockOutline,
   mdiCloudCheckOutline,
@@ -60,6 +61,7 @@ import { formatSize } from './entry-editor';
 import './generator';
 import { iconGrid, itemIcon } from './icons';
 import './import-export';
+import './passkey-import';
 import { cssProps } from './css-props';
 import './reports';
 import { baseStyles, formatDate, formatDateTime, icon, onEnter, svgPath, type T } from './shared';
@@ -76,6 +78,7 @@ type Dialog =
   | 'reports'
   | 'vault-settings'
   | 'import'
+  | 'passkey-import'
   | 'export'
   | 'app-settings'
   | 'save-search'
@@ -1360,6 +1363,15 @@ export class VaultView extends LitElement {
             type="button"
             role="menuitem"
             tabindex="-1"
+            id="open-passkey-import"
+            @click=${() => (this.dialog = 'passkey-import')}
+          >
+            ${icon(mdiAccountKeyOutline)} ${t('passkeys.import_title')}
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            tabindex="-1"
             id="open-export"
             @click=${() => (this.dialog = 'export')}
           >
@@ -2438,6 +2450,13 @@ export class VaultView extends LitElement {
           .t=${t}
           @closed=${close}
         ></haskp-import>`;
+      case 'passkey-import':
+        return html`<haskp-passkey-import
+          .controller=${controller}
+          .state=${state}
+          .t=${t}
+          @closed=${close}
+        ></haskp-passkey-import>`;
       case 'export':
         return html`<haskp-export
           .controller=${controller}

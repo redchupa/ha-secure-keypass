@@ -1,7 +1,9 @@
 /**
  * Entry editor (KeePassXC EditEntryWidget): Entry, Advanced (attributes,
- * attachments, colours), Icon, TOTP, History and Properties. Nothing is
- * written until Save; the previous state then goes into the entry history.
+ * attachments, colours), Browser, Icon, TOTP, Passkey, History and
+ * Properties. Nothing is written until Save; the previous state then goes
+ * into the entry history. The Passkey tab (M8) works on the same unsaved
+ * attributes as the Advanced tab, so the two never disagree.
  *
  * Every vault string is rendered through Lit text or property bindings (I9).
  * Attachment previews use blob: URLs for images and plain text for text.
@@ -12,13 +14,34 @@ import {
   mdiDelete,
   mdiDice5,
   mdiDownload,
+  mdiExport,
   mdiEye,
   mdiEyeOff,
+  mdiImport,
   mdiPaperclip,
   mdiPlus,
   mdiRestore,
 } from '@mdi/js';
 import type { GeneratorPrefs } from '@haskp/core/frame-protocol';
+import {
+  credentialIdOf,
+  isPasskeyAttribute,
+  KPEX_PASSKEY_FLAG_BE,
+  KPEX_PASSKEY_FLAG_BS,
+  KPEX_PASSKEY_PRIVATE_KEY_PEM,
+  KPEX_PASSKEY_RELYING_PARTY,
+  KPEX_PASSKEY_USER_HANDLE,
+  PASSKEY_TAG,
+  passkeyAttributes,
+  passkeyFileFromAttributes,
+  passkeyFileName,
+  passkeyFromAttributes,
+  passkeyUsernameOf,
+  readPasskeyFiles,
+  serializePasskeyFile,
+  storedPasskeyFromFile,
+} from '@haskp/core/passkeys';
+import { ALG_EDDSA, ALG_ES256, importCredentialKey } from '@haskp/core/passkeys/keys';
 import {
   defaultTotp,
   generateTotp,
@@ -35,6 +58,7 @@ import type { FrameController, FrameState } from '../controller';
 import { generateFromPrefs } from './generator';
 import './generator';
 import { iconGrid, itemIcon } from './icons';
+import { passkeyFileError } from './passkey-import';
 import {
   baseStyles,
   formatDateTime,
@@ -47,7 +71,11 @@ import {
   type T,
 } from './shared';
 
-type Tab = 'entry' | 'advanced' | 'browser' | 'icon' | 'totp' | 'history' | 'properties';
+type Tab =
+  'entry' | 'advanced' | 'browser' | 'icon' | 'totp' | 'passkey' | 'history' | 'properties';
+
+/** What the Passkey tab says about the stored private key. */
+type KeyKind = 'ES256' | 'EdDSA' | 'RS256' | 'unreadable';
 
 interface NewAttachment {
   name: string;
@@ -130,6 +158,8 @@ export class EntryEditor extends LitElement {
     viewing: { state: true },
     preview: { state: true },
     saving: { state: true },
+    keyKind: { state: true },
+    passkeyNotice: { state: true },
   };
 
   declare controller: FrameController;
@@ -154,8 +184,13 @@ export class EntryEditor extends LitElement {
   declare viewing: { index: number; data: EntryData } | null;
   declare preview: Preview | null;
   declare saving: boolean;
+  /** null while the key is read, or when there is none. */
+  declare keyKind: KeyKind | null;
+  declare passkeyNotice: { text: string; tone: 'info' | 'error' } | null;
   #totpTimer: ReturnType<typeof setInterval> | undefined;
   #previewUrl: string | undefined;
+  /** The private key `keyKind` describes. */
+  #keyPem: string | undefined;
 
   constructor() {
     super();
@@ -175,6 +210,8 @@ export class EntryEditor extends LitElement {
     this.preview = null;
     this.saving = false;
     this.data = null;
+    this.keyKind = null;
+    this.passkeyNotice = null;
   }
 
   static override styles = [
@@ -313,6 +350,13 @@ export class EntryEditor extends LitElement {
         width: 48px;
         padding: 2px;
       }
+      .actions.start {
+        justify-content: flex-start;
+        margin-top: 8px;
+      }
+      .info {
+        color: var(--success);
+      }
     `,
   ];
 
@@ -336,6 +380,7 @@ export class EntryEditor extends LitElement {
 
   override updated(changed: PropertyValues<this>): void {
     if (changed.has('tab') && this.tab === 'totp') void this.#tickTotp();
+    if (this.tab === 'passkey') this.#readKeyKind();
   }
 
   #load(): void {
@@ -646,6 +691,98 @@ export class EntryEditor extends LitElement {
     this.#patch({ attributes: [...kept, ...change.set] });
     this.#syncTotpFromAttributes();
     void this.#tickTotp();
+  }
+
+  // ----------------------------------------------------------- passkey (M8)
+
+  #attribute(name: string): string | undefined {
+    return this.edit.attributes.find((attribute) => attribute.name === name)?.value;
+  }
+
+  #hasPasskey(): boolean {
+    return this.edit.attributes.some((attribute) => isPasskeyAttribute(attribute.name));
+  }
+
+  /** Which algorithm the stored key is for (read again when it changes). */
+  #readKeyKind(): void {
+    const pem = this.#attribute(KPEX_PASSKEY_PRIVATE_KEY_PEM) ?? '';
+    if (pem === this.#keyPem) return;
+    this.#keyPem = pem;
+    this.keyKind = null;
+    if (!pem) return;
+    void importCredentialKey(pem).then(
+      ({ alg }) => {
+        if (this.#keyPem !== pem) return;
+        this.keyKind = alg === ALG_ES256 ? 'ES256' : alg === ALG_EDDSA ? 'EdDSA' : 'RS256';
+      },
+      () => {
+        if (this.#keyPem === pem) this.keyKind = 'unreadable';
+      },
+    );
+  }
+
+  /** Puts a `.passkey` file on this entry (BrowserService::addPasskeyToEntry), unsaved. */
+  async #importPasskey(event: Event): Promise<void> {
+    const { t } = this;
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    const reads = readPasskeyFiles([
+      { name: file.name, bytes: new Uint8Array(await readFile(file)) },
+    ]);
+    const result = reads.length === 1 ? reads[0]!.result : null;
+    if (!result || !result.ok) {
+      this.passkeyNotice = {
+        text: result ? passkeyFileError(t, result) : t('passkeys.error_one_file'),
+        tone: 'error',
+      };
+      return;
+    }
+    if (
+      this.#hasPasskey() &&
+      !confirm(
+        t('passkeys.replace_confirm', {
+          title: this.edit.title,
+          username: passkeyUsernameOf((name) => this.#attribute(name)),
+        }),
+      )
+    ) {
+      return;
+    }
+    this.#patch({
+      attributes: [
+        ...this.edit.attributes.filter((attribute) => !isPasskeyAttribute(attribute.name)),
+        ...passkeyAttributes(storedPasskeyFromFile(result.file)),
+      ],
+      tags: this.edit.tags.includes(PASSKEY_TAG)
+        ? this.edit.tags
+        : [...this.edit.tags, PASSKEY_TAG],
+    });
+    this.passkeyNotice = { text: t('passkeys.imported_entry'), tone: 'info' };
+  }
+
+  /** Entry::removePasskey on the unsaved entry: the attributes and the tag. */
+  #removePasskey(): void {
+    const { t } = this;
+    if (!confirm(t('passkeys.remove_confirm'))) return;
+    // A Bitwarden import here tagged passkeys in the language of the moment.
+    const tags = new Set([PASSKEY_TAG, t('import.tag_passkey')]);
+    this.#patch({
+      attributes: this.edit.attributes.filter((attribute) => !isPasskeyAttribute(attribute.name)),
+      tags: this.edit.tags.filter((tag) => !tags.has(tag)),
+    });
+    this.passkeyNotice = { text: t('passkeys.removed_entry'), tone: 'info' };
+  }
+
+  /** The passkey as shown (unsaved changes included) as a KeePassXC `.passkey` file. */
+  #exportPasskey(): void {
+    const file = passkeyFileFromAttributes((name) => this.#attribute(name), this.edit.url);
+    if (!file || !confirm(this.t('passkeys.export_confirm'))) return;
+    this.controller.saveFile(
+      passkeyFileName(this.edit.title),
+      new TextEncoder().encode(serializePasskeyFile(file)),
+    );
   }
 
   // ----------------------------------------------------------- history
@@ -1186,6 +1323,101 @@ export class EntryEditor extends LitElement {
     `;
   }
 
+  #passkeyTab() {
+    const { t } = this;
+    const get = (name: string) => this.#attribute(name);
+    const has = this.#hasPasskey();
+    const complete = passkeyFromAttributes(get) !== null;
+    const yesNo = (name: string) => {
+      const value = get(name);
+      return value === undefined || value === '1' || value === 'true'
+        ? t('passkeys.yes')
+        : t('passkeys.no');
+    };
+    const keyText =
+      this.keyKind === null
+        ? get(KPEX_PASSKEY_PRIVATE_KEY_PEM)
+          ? '…'
+          : t('passkeys.key_missing')
+        : this.keyKind === 'unreadable'
+          ? t('passkeys.key_unreadable')
+          : this.keyKind;
+    return html`
+      <p class="hint">${t('passkeys.tab_hint')}</p>
+      ${
+        has
+          ? html`<dl class="props" id="passkey-info">
+                <dt>${t('passkeys.relying_party')}</dt>
+                <dd>${get(KPEX_PASSKEY_RELYING_PARTY) ?? ''}</dd>
+                <dt>${t('passkeys.username')}</dt>
+                <dd>${passkeyUsernameOf(get)}</dd>
+                <dt>${t('passkeys.credential_id')}</dt>
+                <dd class="mono">${credentialIdOf(get)}</dd>
+                <dt>${t('passkeys.algorithm')}</dt>
+                <dd id="passkey-algorithm">${keyText}</dd>
+                <dt>${t('passkeys.discoverable')}</dt>
+                <dd>${get(KPEX_PASSKEY_USER_HANDLE) ? t('passkeys.yes') : t('passkeys.no')}</dd>
+                <dt>${t('passkeys.backup_eligible')}</dt>
+                <dd>${yesNo(KPEX_PASSKEY_FLAG_BE)}</dd>
+                <dt>${t('passkeys.backed_up')}</dt>
+                <dd>${yesNo(KPEX_PASSKEY_FLAG_BS)}</dd>
+              </dl>
+              ${
+                complete
+                  ? nothing
+                  : html`<p class="error" id="passkey-incomplete">${t('passkeys.incomplete')}</p>`
+              }`
+          : html`<p class="hint" id="passkey-none">${t('passkeys.none')}</p>`
+      }
+      ${
+        this.passkeyNotice
+          ? html`<p
+              class=${this.passkeyNotice.tone === 'error' ? 'error' : 'info'}
+              role=${this.passkeyNotice.tone === 'error' ? 'alert' : 'status'}
+              id="passkey-notice"
+            >
+              ${this.passkeyNotice.text}
+            </p>`
+          : nothing
+      }
+      <div class="actions start">
+        <label class="outlined file-button">
+          ${icon(mdiImport)} ${has ? t('passkeys.replace') : t('passkeys.import_entry')}
+          <input
+            type="file"
+            id="passkey-file"
+            accept=".passkey,application/json"
+            @change=${(e: Event) => void this.#importPasskey(e)}
+          />
+        </label>
+        ${
+          get(KPEX_PASSKEY_PRIVATE_KEY_PEM)
+            ? html`<button
+                type="button"
+                class="outlined"
+                id="passkey-export"
+                @click=${() => this.#exportPasskey()}
+              >
+                ${icon(mdiExport)} ${t('passkeys.export')}
+              </button>`
+            : nothing
+        }
+        ${
+          has
+            ? html`<button
+                type="button"
+                class="outlined danger"
+                id="passkey-remove"
+                @click=${() => this.#removePasskey()}
+              >
+                ${icon(mdiDelete)} ${t('passkeys.remove')}
+              </button>`
+            : nothing
+        }
+      </div>
+    `;
+  }
+
   #historyTab() {
     const { t } = this;
     const viewing = this.viewing;
@@ -1306,6 +1538,9 @@ export class EntryEditor extends LitElement {
       case 'totp':
         body = this.#totpTab();
         break;
+      case 'passkey':
+        body = this.#passkeyTab();
+        break;
       case 'history':
         body = this.#historyTab();
         break;
@@ -1333,6 +1568,7 @@ export class EntryEditor extends LitElement {
             ['browser', t('entry.tab_browser')],
             ['icon', t('entry.tab_icon')],
             ['totp', t('entry.tab_totp')],
+            ['passkey', t('entry.tab_passkey')],
             ...(isNew
               ? []
               : ([

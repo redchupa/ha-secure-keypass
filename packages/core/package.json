@@ -29,7 +29,11 @@
     "./quickunlock/webauthn": "./src/quickunlock/webauthn.ts",
     "./quickunlock/format": "./src/quickunlock/format.ts",
     "./reports": "./src/reports/index.ts",
-    "./reports/hibp-range": "./src/reports/hibp-range.ts"
+    "./reports/hibp-range": "./src/reports/hibp-range.ts",
+    "./passkeys": "./src/passkeys/index.ts",
+    "./passkeys/bytes": "./src/passkeys/bytes.ts",
+    "./passkeys/keys": "./src/passkeys/keys.ts",
+    "./passkeys/rp": "./src/passkeys/rp.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"

@@ -11,6 +11,7 @@ export * from './browser';
 export * from './flags';
 export * from './health';
 export * from './hibp';
+export * from './passkeys';
 export * from './stats';
 export { hierarchy, liveEntries, liveGroups } from './walk';
 

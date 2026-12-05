@@ -107,7 +107,16 @@ async function auditVaultScreens(page: Page, f: FrameLocator, theme: string): Pr
 
   await row(f, 'Example Shop').getByRole('button', { name: 'Edit' }).click();
   const editor = f.locator('#entry-dialog');
-  for (const tab of ['entry', 'advanced', 'browser', 'icon', 'totp', 'history', 'properties']) {
+  for (const tab of [
+    'entry',
+    'advanced',
+    'browser',
+    'icon',
+    'totp',
+    'passkey',
+    'history',
+    'properties',
+  ]) {
     await editor.locator(`#tab-${tab}`).click();
     await check(`entry editor, ${tab} tab`);
   }
@@ -125,7 +134,7 @@ async function auditVaultScreens(page: Page, f: FrameLocator, theme: string): Pr
 
   await f.locator('#menu-tools').click();
   await f.locator('#open-reports').click();
-  for (const tab of ['health', 'hibp', 'stats', 'browser']) {
+  for (const tab of ['health', 'hibp', 'stats', 'browser', 'passkeys']) {
     await f.locator(`#reports-${tab}`).click();
     await check(`reports, ${tab}`);
   }
@@ -151,6 +160,7 @@ async function auditVaultScreens(page: Page, f: FrameLocator, theme: string): Pr
 
   for (const [opener, dialog] of [
     ['#open-import', '#import-dialog'],
+    ['#open-passkey-import', '#passkey-import-dialog'],
     ['#open-export', '#export-dialog'],
     ['#open-shortcuts', '#shortcuts-dialog'],
   ]) {
@@ -309,7 +319,7 @@ test.describe('accessibility (M7)', () => {
     await expect(f.locator('#reports')).toBeVisible();
     await tabTo(page, f.locator('#reports-health'));
     await page.keyboard.press('End');
-    await expect(f.locator('#reports-browser')).toHaveAttribute('aria-selected', 'true');
+    await expect(f.locator('#reports-passkeys')).toHaveAttribute('aria-selected', 'true');
     await page.keyboard.press('Escape');
     await expect(f.locator('#reports')).toHaveCount(0);
     expect(await isFocused(tools)).toBe(true);

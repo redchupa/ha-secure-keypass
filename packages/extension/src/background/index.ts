@@ -49,6 +49,7 @@ import {
   pagesEnabled,
   syncContentScripts,
 } from './page-integration';
+import { PASSKEY_PAGE, registerPasskeys } from './passkeys';
 import { clearPin, failedPinAttempt, loadPin, pinState, savePin } from './pin';
 import { chromeTabs, fillTab, fillTabTotp, readTab, tabLogins, type EngineApi } from './tabs';
 
@@ -66,6 +67,8 @@ const POPUP_URL = chrome.runtime.getURL('popup.html');
 const OPTIONS_URL = chrome.runtime.getURL('options.html');
 /** M5: WebAuthn quick unlock window (the toolbar popup closes when the OS dialog opens). */
 const QUICK_URL = chrome.runtime.getURL('quick-unlock.html');
+/** M8: the passkey consent window, which can unlock the vault too. */
+const PASSKEY_URL = chrome.runtime.getURL(PASSKEY_PAGE);
 const OFFSCREEN_URL = chrome.runtime.getURL('offscreen.html');
 
 const engine: EngineApi = {
@@ -522,7 +525,8 @@ function senderPage(
   if (
     sender.url.startsWith(POPUP_URL) ||
     sender.url.startsWith(OPTIONS_URL) ||
-    sender.url.startsWith(QUICK_URL)
+    sender.url.startsWith(QUICK_URL) ||
+    sender.url.startsWith(PASSKEY_URL)
   )
     return 'ui';
   const page = extensionPageOf(sender);
@@ -575,6 +579,9 @@ chrome.runtime.onStartup.addListener(() => {
   void refreshBadge();
   void syncContentScripts().catch(() => undefined);
 });
+
+// M8: passkey requests from pages (own listeners; scripts follow tier 2 and the setting).
+registerPasskeys();
 
 // M4: tier 2 and HTTP authentication follow the permissions the user grants.
 registerHttpAuth();

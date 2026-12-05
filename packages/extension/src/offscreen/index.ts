@@ -191,6 +191,18 @@ async function handle(request: EngineRequest): Promise<unknown> {
       return engine.pinSeal(request.pin);
     case 'pin_unlock':
       return engine.pinUnlock(request.vaultId, request.pin, request.bundle, request.lockSeq);
+    case 'passkey_candidates':
+      return engine.passkeyCandidates(request.rpId, request.allow);
+    case 'passkey_excluded':
+      return engine.passkeyExcluded(request.rpId, request.ids);
+    case 'passkey_same_user':
+      return engine.passkeySameUser(request.rpId, request.userHandle);
+    case 'passkey_register': {
+      const { op: _op, ...registration } = request;
+      return engine.passkeyRegister(registration);
+    }
+    case 'passkey_assert':
+      return engine.passkeyAssert(request.entryId, request.origin, request.rpId, request.challenge);
   }
 }
 

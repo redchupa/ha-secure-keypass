@@ -1,8 +1,8 @@
 /**
- * Reports (KeePassXC ReportsDialog, M6): Health check, Have I Been Pwned,
- * Statistics and Browser statistics of the open vault, with KeePassXC's row
- * actions (edit, exclude from reports, expire, delete, forget browser
- * decisions).
+ * Reports (KeePassXC ReportsDialog, M6 and M8): Health check, Have I Been
+ * Pwned, Statistics, Browser statistics and Passkeys of the open vault, with
+ * KeePassXC's row actions (edit, exclude from reports, expire, delete, forget
+ * browser decisions, export and import passkeys).
  *
  * Every vault string is rendered as text (I9). The HIBP check runs in the
  * controller; only hash prefixes leave the frame (`hibp_range`).
@@ -12,8 +12,10 @@ import {
   mdiAlertOutline,
   mdiCalendarRemove,
   mdiDelete,
+  mdiExport,
   mdiEyeOffOutline,
   mdiEyeOutline,
+  mdiImport,
   mdiPencil,
   mdiShieldSearch,
   mdiStop,
@@ -30,13 +32,15 @@ import {
   type HealthReason,
   type HealthReport,
   type HibpItem,
+  type PasskeyReportItem,
   type StatsWarnings,
   type VaultStats,
 } from '@haskp/core/reports';
 import type { FrameController, FrameState } from '../controller';
+import './passkey-import';
 import { baseStyles, formatDate, formatDateTime, icon, tabList, tabPanel, type T } from './shared';
 
-type Tab = 'health' | 'hibp' | 'stats' | 'browser';
+type Tab = 'health' | 'hibp' | 'stats' | 'browser' | 'passkeys';
 type StatsInfo = ReturnType<FrameController['statistics']>;
 
 interface Row {
@@ -56,6 +60,8 @@ export class ReportsDialog extends LitElement {
     hibpRows: { state: true },
     stats: { state: true },
     browser: { state: true },
+    passkeys: { state: true },
+    importing: { state: true },
     showExcluded: { state: true },
     showExpired: { state: true },
     browserOptions: { state: true },
@@ -72,6 +78,8 @@ export class ReportsDialog extends LitElement {
   declare hibpRows: HibpItem[];
   declare stats: StatsInfo | null;
   declare browser: BrowserStatsItem[] | null;
+  declare passkeys: PasskeyReportItem[] | null;
+  declare importing: boolean;
   declare showExcluded: boolean;
   declare showExpired: boolean;
   declare browserOptions: BrowserStatsOptions;
@@ -86,6 +94,8 @@ export class ReportsDialog extends LitElement {
     this.hibpRows = [];
     this.stats = null;
     this.browser = null;
+    this.passkeys = null;
+    this.importing = false;
     this.showExcluded = false;
     this.showExpired = false;
     this.browserOptions = { ...DEFAULT_BROWSER_STATS_OPTIONS };
@@ -270,6 +280,9 @@ export class ReportsDialog extends LitElement {
       case 'browser':
         this.browser = this.controller.browserStatistics();
         break;
+      case 'passkeys':
+        this.passkeys = this.controller.passkeyReport();
+        break;
     }
     this.#pruneSelection();
   }
@@ -308,6 +321,8 @@ export class ReportsDialog extends LitElement {
         return this.hibpRows.filter((row) => this.showExcluded || !row.excluded);
       case 'browser':
         return this.browser ? visibleBrowserItems(this.browser, this.browserOptions) : [];
+      case 'passkeys':
+        return this.#passkeyRows();
       default:
         return [];
     }
@@ -383,6 +398,7 @@ export class ReportsDialog extends LitElement {
     const chosen = rows.filter((row) => this.selected.has(row.id));
     const allExcluded = chosen.length > 0 && chosen.every((row) => row.excluded);
     const count = ids.length;
+    if (this.tab === 'passkeys') return this.#passkeyBulk(ids);
     return html`<div class="bulk" role="toolbar" aria-label=${t('reports.selected', { count })}>
       <span class="count">${t('reports.selected', { count })}</span>
       <button
@@ -813,6 +829,133 @@ export class ReportsDialog extends LitElement {
     `;
   }
 
+  // ------------------------------------------------------------ passkeys (M8)
+
+  /** KeePassXC hides expired entries unless "Show expired" is on. */
+  #passkeyRows(): (PasskeyReportItem & { excluded: boolean })[] {
+    return (this.passkeys ?? [])
+      .filter((item) => this.showExpired || !item.expired)
+      .map((item) => ({ ...item, excluded: false }));
+  }
+
+  #passkeyBulk(ids: string[]) {
+    const { t } = this;
+    const count = ids.length;
+    return html`<div class="bulk" role="toolbar" aria-label=${t('reports.selected', { count })}>
+      <span class="count">${t('reports.selected', { count })}</span>
+      <button
+        type="button"
+        class="outlined"
+        id="report-edit"
+        ?disabled=${count !== 1}
+        @click=${() => this.#edit(ids[0]!)}
+      >
+        ${icon(mdiPencil)} ${t('reports.edit')}
+      </button>
+      <button
+        type="button"
+        class="outlined"
+        id="report-export-passkeys"
+        @click=${() => {
+          // ReportsWidgetPasskeys::exportPasskey asks first.
+          if (!confirm(t('passkeys.export_confirm'))) return;
+          const written = this.controller.exportPasskeyFiles(ids);
+          this.message = t('passkeys.exported', { count: written });
+        }}
+      >
+        ${icon(mdiExport)} ${t('passkeys.export_selected')}
+      </button>
+      <button
+        type="button"
+        class="outlined danger"
+        id="report-delete"
+        @click=${() => {
+          if (confirm(t('reports.delete_confirm', { count }))) {
+            const { recycled, deleted } = this.controller.deleteEntries(ids);
+            this.#done(recycled + deleted);
+          }
+        }}
+      >
+        ${icon(mdiDelete)} ${t('common.delete')}
+      </button>
+    </div>`;
+  }
+
+  #passkeysTab() {
+    const { t } = this;
+    if (!this.passkeys) return nothing;
+    const rows = this.#passkeyRows();
+    return html`
+      <div class="options">
+        <label>
+          <input
+            type="checkbox"
+            id="passkeys-show-expired"
+            .checked=${this.showExpired}
+            @change=${(e: Event) => {
+              this.showExpired = (e.target as HTMLInputElement).checked;
+              this.#pruneSelection();
+            }}
+          />
+          ${t('reports.show_expired')}
+        </label>
+        <button
+          type="button"
+          class="outlined"
+          id="passkeys-import"
+          @click=${() => (this.importing = true)}
+        >
+          ${icon(mdiImport)} ${t('passkeys.import_title')}
+        </button>
+      </div>
+      ${this.#bulk(rows)}
+      ${
+        rows.length === 0
+          ? html`<p class="hint" id="passkeys-empty">${t('passkeys.report_empty')}</p>`
+          : html`<div class="table-wrap">
+              <table id="passkeys-table">
+                <thead>
+                  <tr>
+                    ${this.#selectAllHeader(rows)}
+                    <th>${t('table.title')}</th>
+                    <th>${t('reports.col_path')}</th>
+                    <th>${t('passkeys.username')}</th>
+                    <th>${t('passkeys.relying_party')}</th>
+                    <th>${t('reports.col_urls')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${rows.map(
+                    (row) =>
+                      html`<tr data-id=${row.id}>
+                        ${this.#checkboxCell(row)} ${this.#titleCell(row)}
+                        <td>${row.path}</td>
+                        <td>${row.username}</td>
+                        <td>${row.relyingParty}</td>
+                        <td>
+                          <ul class="urls">
+                            ${row.urls.map((url) => html`<li>${url}</li>`)}
+                          </ul>
+                        </td>
+                      </tr>`,
+                  )}
+                </tbody>
+              </table>
+            </div>`
+      }
+      ${
+        this.importing
+          ? html`<haskp-passkey-import
+              .controller=${this.controller}
+              .state=${this.state}
+              .t=${t}
+              @closed=${() => (this.importing = false)}
+            ></haskp-passkey-import>`
+          : nothing
+      }
+    `;
+  }
+
   // ------------------------------------------------------------ render
 
   override render() {
@@ -822,6 +965,7 @@ export class ReportsDialog extends LitElement {
       ['hibp', t('reports.tab_hibp')],
       ['stats', t('reports.tab_stats')],
       ['browser', t('reports.tab_browser')],
+      ['passkeys', t('reports.tab_passkeys')],
     ];
     let body;
     switch (this.tab) {
@@ -833,6 +977,9 @@ export class ReportsDialog extends LitElement {
         break;
       case 'browser':
         body = this.#browserTab();
+        break;
+      case 'passkeys':
+        body = this.#passkeysTab();
         break;
       default:
         body = this.#healthTab();

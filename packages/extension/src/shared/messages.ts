@@ -256,7 +256,27 @@ export type EngineRequest =
       pin: string;
       bundle: SealedBundle;
       lockSeq: number | null;
-    };
+    }
+  // M8 passkeys: the service worker has checked the request and computed the origin (I4).
+  | { op: 'passkey_candidates'; rpId: string; allow?: string[] }
+  | { op: 'passkey_excluded'; rpId: string; ids: string[] }
+  | { op: 'passkey_same_user'; rpId: string; userHandle: string }
+  | {
+      op: 'passkey_register';
+      origin: string;
+      rpId: string;
+      rpName: string;
+      userName: string;
+      userHandle: string;
+      challenge: string;
+      alg: number;
+      attachment: 'platform' | 'cross-platform';
+      credProps: boolean;
+      /** Overwrite the passkey of this entry, else make a new entry in `groupId`. */
+      entryId?: string;
+      groupId?: string | null;
+    }
+  | { op: 'passkey_assert'; entryId: string; origin: string; rpId: string; challenge: string };
 
 /** offscreen engine → service worker */
 export type EngineEvent =
@@ -304,6 +324,31 @@ const isPasskeyLabel: Check = nonEmpty(64);
 const isPin: Check = nonEmpty(64);
 const isLockSeq: Check = (value) =>
   value === null || (Number.isSafeInteger(value) && (value as number) >= 0);
+// M8 passkeys (limits as in passkey-messages.ts).
+const isBase64Url =
+  (min: number, max: number): Check =>
+  (value) =>
+    typeof value === 'string' &&
+    value.length >= min &&
+    value.length <= max &&
+    /^[A-Za-z0-9_-]*$/.test(value);
+const isRpId: Check = (value) =>
+  typeof value === 'string' && /^[a-z0-9.-]{1,253}$/.test(value) && !value.startsWith('.');
+const isPageOrigin: Check = (value) => {
+  if (typeof value !== 'string' || value.length > 2048) return false;
+  try {
+    const url = new URL(value);
+    return (url.protocol === 'https:' || url.protocol === 'http:') && url.origin === value;
+  } catch {
+    return false;
+  }
+};
+const isChallenge: Check = isBase64Url(16, 4096);
+const isUserHandle: Check = isBase64Url(1, 86);
+const isCredentialIds: Check = (value) =>
+  Array.isArray(value) && value.length <= 256 && value.every(isBase64Url(1, 1366));
+const isPasskeyAlg: Check = (value) => value === -7 || value === -8 || value === -257;
+const isAttachment: Check = (value) => value === 'platform' || value === 'cross-platform';
 
 /**
  * Largest key file accepted. KeePassXC takes any file as a key file; real
@@ -491,6 +536,26 @@ const ENGINE_SHAPES: Record<EngineRequest['op'], [Record<string, Check>, Record<
     quick_remove: [{ vaultId: isVaultId, credentialId: isCredentialId }],
     pin_seal: [{ pin: isPin }],
     pin_unlock: [{ vaultId: isVaultId, pin: isPin, bundle: isSealedBundle, lockSeq: isLockSeq }],
+    passkey_candidates: [{ rpId: isRpId }, { allow: isCredentialIds }],
+    passkey_excluded: [{ rpId: isRpId, ids: isCredentialIds }],
+    passkey_same_user: [{ rpId: isRpId, userHandle: isUserHandle }],
+    passkey_register: [
+      {
+        origin: isPageOrigin,
+        rpId: isRpId,
+        rpName: text(1024),
+        userName: text(1024),
+        userHandle: isUserHandle,
+        challenge: isChallenge,
+        alg: isPasskeyAlg,
+        attachment: isAttachment,
+        credProps: isBoolean,
+      },
+      { entryId: isEntryId, groupId: isGroupIdOrNull },
+    ],
+    passkey_assert: [
+      { entryId: isEntryId, origin: isPageOrigin, rpId: isRpId, challenge: isChallenge },
+    ],
   };
 
 /** Offscreen side: a well-formed engine request, else null. */

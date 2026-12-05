@@ -5,7 +5,8 @@
  * M5 security features (passkey quick unlock, rollback warnings across
  * sessions, emergency kit) and M6 reports (health check, HIBP, statistics,
  * browser statistics), statistics for Home Assistant sensors, custom icon
- * maintenance and the Lovelace card's read-only mode.
+ * maintenance, the Lovelace card's read-only mode, and M8 passkeys kept in
+ * entries (report, `.passkey` import and export).
  *
  * No DOM here, so it runs under Vitest with a fake shell port. Plaintext only
  * lives in the open kdbxweb database and in values returned to the frame UI;
@@ -40,6 +41,16 @@ import {
   type HtmlLabels,
   type ImportSummary,
 } from '@haskp/core/io';
+import {
+  groupOrDefault,
+  importedPasskeysGroup,
+  importPasskeyFile,
+  passkeyFileFromEntry,
+  passkeyFileName,
+  passkeyZip,
+  serializePasskeyFile,
+  type PasskeyFile,
+} from '@haskp/core/passkeys';
 import { resolvePlaceholders } from '@haskp/core/placeholders';
 import {
   browserStatistics,
@@ -50,6 +61,7 @@ import {
   hibpHashes,
   hibpItems,
   parseRange,
+  passkeyReport,
   removeBrowserSettings,
   statsWarnings,
   summaryOf,
@@ -58,6 +70,7 @@ import {
   type HealthOptions,
   type HealthReport,
   type HibpItem,
+  type PasskeyReportItem,
   type StatsWarnings,
   type VaultStats,
 } from '@haskp/core/reports';
@@ -1222,6 +1235,66 @@ export class FrameController {
     const changed = removeBrowserSettings(this.#db, ids);
     if (changed.length > 0) this.#changed(changed);
     return changed.length;
+  }
+
+  // ------------------------------------------------------------ passkeys in entries (M8)
+
+  /** KeePassXC's passkeys report: live entries that hold a passkey private key. */
+  passkeyReport(): PasskeyReportItem[] {
+    this.touch();
+    return passkeyReport(this.#db, this.#now());
+  }
+
+  /**
+   * Downloads the passkeys of these entries as KeePassXC `.passkey` files:
+   * one file for one entry, a zip for several. The card never exports.
+   * Returns how many passkeys were written.
+   */
+  exportPasskeyFiles(ids: string[]): number {
+    if (this.readOnly) return 0;
+    const db = this.#db;
+    const files: { title: string; file: PasskeyFile }[] = [];
+    for (const id of new Set(ids)) {
+      const entry = vault.findAnyEntry(db, id);
+      const file = entry ? passkeyFileFromEntry(entry) : null;
+      if (entry && file) files.push({ title: vault.fieldValue(entry, 'Title'), file });
+    }
+    if (files.length === 1) {
+      const [{ title, file }] = files as [{ title: string; file: PasskeyFile }];
+      this.saveFile(passkeyFileName(title), new TextEncoder().encode(serializePasskeyFile(file)));
+    } else if (files.length > 1) {
+      this.saveFile(
+        `${this.#labelOf(this.#requireSession().vaultId)} passkeys.zip`,
+        passkeyZip(files),
+      );
+    }
+    this.touch();
+    return files.length;
+  }
+
+  /**
+   * Imports `.passkey` files (PasskeyImporter): each as a new entry in the
+   * group (KeePassXC's "Imported Passkeys" group when none is chosen or it is
+   * gone), or a single file onto an existing live entry, keeping that
+   * entry's previous state in its history. Returns the entries changed.
+   */
+  importPasskeyFiles(
+    files: readonly PasskeyFile[],
+    target: { groupId: string | null } | { entryId: string },
+  ): string[] {
+    if (this.readOnly || files.length === 0) return [];
+    const db = this.#db;
+    let ids: string[];
+    if ('entryId' in target) {
+      const entry = vault.findEntryById(db, target.entryId);
+      if (!entry || files.length !== 1) return [];
+      ids = [importPasskeyFile(db, files[0]!, { entry })];
+    } else {
+      const group = groupOrDefault(db, target.groupId, () => importedPasskeysGroup(db));
+      ids = files.map((file) => importPasskeyFile(db, file, { group }));
+    }
+    this.#changed(ids);
+    return ids;
   }
 
   #setHibp(patch: Partial<HibpState>): void {

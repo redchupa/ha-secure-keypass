@@ -13,12 +13,13 @@
  * Copyright (C) KeePassXC Team. See NOTICE.
  */
 
-export const IGNORE_LEVELS = ['nothing', 'normal', 'autosubmit', 'full'] as const;
+export const IGNORE_LEVELS = ['nothing', 'normal', 'autosubmit', 'passkeys', 'full'] as const;
 /**
  * - nothing: everything on
  * - normal: no icons, menus, banners or automatic filling (fill from the toolbar still works)
  * - autosubmit: everything except automatic submit
- * - full: the content script does nothing at all on the page
+ * - passkeys: everything except passkeys (the browser answers them; M8, ignorePasskeys)
+ * - full: the content script does nothing at all on the page, passkeys included
  */
 export type IgnoreLevel = (typeof IGNORE_LEVELS)[number];
 

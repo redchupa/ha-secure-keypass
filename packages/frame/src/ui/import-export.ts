@@ -163,7 +163,11 @@ export class ImportDialog extends LitElement {
     const bytes = new Uint8Array(await readFile(file));
     this.file = { name: file.name, bytes };
     this.format = detectFormat(file.name, bytes);
-    this.error = this.format ? null : 'import.error_unknown_format';
+    this.error = this.format
+      ? null
+      : file.name.toLowerCase().endsWith('.passkey')
+        ? 'import.error_passkey_file'
+        : 'import.error_unknown_format';
     this.result = null;
     this.mode = 'group';
     if (this.format === 'csv') this.#parseCsv(true);

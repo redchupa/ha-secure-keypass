@@ -25,12 +25,28 @@ import {
   type KeyParts,
   type SealedBundle,
 } from '@haskp/core/quickunlock';
+import {
+  addPasskeyEntry,
+  assertPasskey,
+  findPasskeys,
+  groupOrDefault,
+  isPasskeyAlgorithm,
+  isPasskeyExcluded,
+  passkeyForSigning,
+  passkeysForUser,
+  registerPasskey,
+  setEntryPasskey,
+  type AssertionResponseJSON,
+  type PasskeyCandidate,
+  type RegistrationResponseJSON,
+} from '@haskp/core/passkeys';
 import { ServerRolledBackError, SyncClient, SyncConflictError } from '@haskp/core/sync';
 import { generateTotp, secondsRemaining } from '@haskp/core/totp';
 import {
   addLogin,
   entryMatchesPage,
   entryTotp,
+  ensureExtensionGroup,
   ErrorCodes,
   fillValues,
   findEntryById,
@@ -86,6 +102,21 @@ const RETRY_DELAYS_MS = [5_000, 15_000, 30_000, 60_000, 300_000];
 const LOCK_WAIT_MS = 10_000;
 /** Passkeys one vault may have for quick unlock in this browser. */
 export const MAX_PASSKEYS_PER_VAULT = 10;
+
+/** A passkey to make, as the service worker checked it (M8). */
+export interface PasskeyRegistration {
+  origin: string;
+  rpId: string;
+  rpName: string;
+  userName: string;
+  userHandle: string;
+  challenge: string;
+  alg: number;
+  attachment: 'platform' | 'cross-platform';
+  credProps: boolean;
+  entryId?: string;
+  groupId?: string | null;
+}
 
 export interface EventControl {
   start(): void;
@@ -840,6 +871,85 @@ export class VaultEngine {
       if (!updateLogin(db, entryId, fields)) throw new ExtensionError('not_found');
       return { entryId };
     });
+  }
+
+  // ---------------------------------------------------------- passkeys (M8)
+
+  /** This site's passkeys for a sign-in (no secrets). */
+  passkeyCandidates(rpId: string, allow?: string[]): PasskeyCandidate[] {
+    return findPasskeys(this.#require().client.db, rpId, allow);
+  }
+
+  /** Whether the vault holds one of the credentials a page excludes. */
+  passkeyExcluded(rpId: string, ids: string[]): { excluded: boolean } {
+    return { excluded: isPasskeyExcluded(this.#require().client.db, rpId, ids) };
+  }
+
+  /** Entries with a passkey of this site for the same user (to overwrite). */
+  passkeySameUser(rpId: string, userHandle: string): PasskeyCandidate[] {
+    return passkeysForUser(this.#require().client.db, rpId, userHandle);
+  }
+
+  /**
+   * Makes a passkey and keeps it: onto `entryId` (an entry holding this
+   * site's passkey for the same user) or in a new entry in `groupId` (the
+   * extension's group when none). The response goes back only after the
+   * vault holds the key, saved encrypted in this browser and queued for
+   * upload, so a site never gets a passkey the vault does not keep.
+   */
+  async passkeyRegister(request: PasskeyRegistration): Promise<RegistrationResponseJSON> {
+    this.#require();
+    if (!isPasskeyAlgorithm(request.alg)) throw new ExtensionError('invalid_request');
+    const created = await registerPasskey({
+      origin: request.origin,
+      rpId: request.rpId,
+      challenge: request.challenge,
+      alg: request.alg,
+      attachment: request.attachment,
+      credProps: request.credProps,
+    });
+    const passkey = {
+      rpId: request.rpId,
+      username: request.userName,
+      credentialId: created.credentialId,
+      userHandle: request.userHandle,
+      privateKeyPem: created.privateKeyPem,
+      backupEligible: true,
+      backupState: true,
+    };
+    await this.#mutate((db) => {
+      const entryId = request.entryId;
+      if (entryId) {
+        const sameUser = passkeysForUser(db, request.rpId, request.userHandle);
+        const entry = sameUser.some((item) => item.entryId === entryId)
+          ? findEntryById(db, entryId)
+          : undefined;
+        if (!entry) throw new ExtensionError('not_found');
+        setEntryPasskey(db, entry, passkey);
+        return { entryId };
+      }
+      const group = groupOrDefault(db, request.groupId, () => ensureExtensionGroup(db));
+      return {
+        entryId: addPasskeyEntry(db, group, {
+          url: request.origin,
+          rpName: request.rpName,
+          passkey,
+        }),
+      };
+    });
+    return created.response;
+  }
+
+  /** Signs a sign-in with an entry's passkey for this RP. */
+  async passkeyAssert(
+    entryId: string,
+    origin: string,
+    rpId: string,
+    challenge: string,
+  ): Promise<AssertionResponseJSON> {
+    const passkey = passkeyForSigning(this.#require().client.db, entryId, rpId);
+    if (!passkey) throw new ExtensionError('not_found');
+    return assertPasskey({ origin, rpId, challenge }, passkey);
   }
 
   #mutate<T extends { entryId: string; changed?: string[] }>(change: (db: Kdbx) => T): Promise<T> {

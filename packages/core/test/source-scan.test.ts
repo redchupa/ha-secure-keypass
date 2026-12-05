@@ -72,11 +72,16 @@ describe('source scan', () => {
     ['packages/core/src/totp/index.ts', 'RFC 6238: HMAC-SHA-1/256/512'],
     ['packages/core/src/io/bitwarden.ts', 'Bitwarden import: PBKDF2, HKDF, AES-CBC + HMAC'],
     ['packages/core/src/reports/hibp.ts', 'HIBP k-anonymity: SHA-1'],
+    ['packages/core/src/passkeys/bytes.ts', 'passkeys: SHA-256 of the RP ID and client data'],
+    ['packages/core/src/passkeys/keys.ts', 'passkeys: ECDSA P-256, RSASSA-PKCS1-v1_5, Ed25519'],
     ['packages/extension/src/shared/oauth.ts', 'OAuth PKCE: SHA-256'],
     ['packages/shell/src/frame-host.ts', 'upload checksum: SHA-256'],
   ]);
   const ALGORITHMS = new Set([
     'AES-GCM',
+    'ECDSA',
+    'Ed25519',
+    'RSASSA-PKCS1-v1_5',
     'AES-CBC',
     'HKDF',
     'HMAC',

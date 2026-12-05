@@ -1,7 +1,8 @@
 /**
  * Options for the M4 features (KeePassXC-Browser settings): page integration
  * (tier 2 permission), filling, saving, HTTP authentication, site rules,
- * chosen login fields, Chrome's own password saving and shortcuts.
+ * chosen login fields, Chrome's own password saving and shortcuts. M8 adds
+ * passkeys (KeePassXC-Browser `passkeys`, `passkeysFallback`).
  *
  * Permission requests run first thing in the click handler (Chrome requires
  * a user gesture).
@@ -397,6 +398,49 @@ export class IntegrationSettings extends LitElement {
           ${t('ext.options.http_auth_enable')}
         </label>
         ${this.#check('autoFillAndSend', t('ext.options.auto_send'), !s.httpAuth)}
+      </section>
+
+      <section aria-labelledby="passkeys-heading">
+        <h2 id="passkeys-heading">${t('ext.options.passkeys')}</h2>
+        <p class="small muted">${t('ext.options.passkeys_hint')}</p>
+        ${
+          pagesOn
+            ? nothing
+            : html`<p class="notice small" id="passkeys-needs-pages">
+                ${t('ext.options.passkeys_needs_pages')}
+              </p>`
+        }
+        ${this.#check('passkeys', t('ext.options.passkeys_enable'), !pagesOn)}
+        ${this.#check('passkeysFallback', t('ext.options.passkeys_fallback'), !s.passkeys)}
+        <label
+          >${t('ext.options.default_passkey_group')}
+          ${
+            this.groups
+              ? html`<select
+                  id="default-passkey-group"
+                  ?disabled=${!s.passkeys}
+                  @change=${(event: Event) =>
+                    void this.save({
+                      defaultPasskeyGroup: (event.target as HTMLSelectElement).value || null,
+                    })}
+                >
+                  <option value="" ?selected=${s.defaultPasskeyGroup === null}>
+                    ${t('ext.options.default_passkey_group_same')}
+                  </option>
+                  ${this.groups.map(
+                    (group) =>
+                      html`<option
+                        value=${group.id}
+                        ?selected=${group.id === s.defaultPasskeyGroup}
+                      >
+                        ${group.path || t('groups.root')}
+                      </option>`,
+                  )}
+                </select>`
+              : html`<span class="small muted">${t('ext.options.group_unknown')}</span>`
+          }
+        </label>
+        ${this.#check('passkeysAllowLocalhost', t('ext.options.passkeys_localhost'), !s.passkeys)}
       </section>
 
       <section aria-labelledby="rules-heading">

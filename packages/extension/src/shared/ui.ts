@@ -184,6 +184,7 @@ export const baseStyles = css`
     width: 100%;
   }
   input[type='checkbox'],
+  input[type='radio'],
   input[type='range'] {
     width: auto;
     min-height: 0;
