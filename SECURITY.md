@@ -13,8 +13,11 @@ dashboard card came in M6. What each of them reveals, and to whom, is listed
 under [Reports and the breach check](#reports-and-the-breach-check) and
 [Home Assistant side](#home-assistant-side). The extension can keep website
 passkeys in the vault since M8 (off by default, see
-[Website passkeys](#website-passkeys)). What the integration and the
-extension keep, and where, is in [PRIVACY.md](PRIVACY.md).
+[Website passkeys](#website-passkeys)). Since M9 several vaults can be open
+at once, and Home Assistant users can share a vault without sharing a
+password, see [Several vaults and shared vaults](#several-vaults-and-shared-vaults).
+What the integration and the extension keep, and where, is in
+[PRIVACY.md](PRIVACY.md).
 
 | Version | Supported |
 |---|---|
@@ -36,7 +39,7 @@ It never receives the master password, derived keys or plaintext. `PLAN.md`
 |---|---|---|
 | Browser extension | Its code comes from the store or a local build. It never runs code that Home Assistant sends. | A clean browser: no malware and no malicious extension with broad permissions. Memory while the vault is open. |
 | Panel (sandboxed vault frame) | The frame is isolated (`sandbox` without `allow-same-origin`, strict CSP), so other scripts on the Home Assistant page can't read it. | An unmodified Home Assistant server. A server that changes the frame HTML, or shows a fake frame, defeats it. **The extension is the strongest path.** |
-| Home Assistant server | Not trusted with secrets. It only keeps ciphertext. | Availability: it can delete or roll back files. Backups and rollback detection (below) cover that. |
+| Home Assistant server | Not trusted with secrets. It only keeps ciphertext, and for shared vaults public keys and vault keys sealed to them, which it can't open. | Availability: it can delete or roll back files. Backups and rollback detection (below) cover that. For shared vaults, people comparing key fingerprints once (below). |
 
 ## Threats and responses
 
@@ -51,6 +54,8 @@ It never receives the master password, derived keys or plaintext. `PLAN.md`
 | Leaked Home Assistant token | Download, overwrite or delete the ciphertext | Backup ring, revision checks, revoking browsers from the panel |
 | Server serves an older revision (rollback) | Deleted entries come back, recent changes disappear | KDBX integrity (HMAC) plus a comparison with the newest revision each browser has seen |
 | Lost device | Encrypted cache, Home Assistant token | The vault still needs the master password. Revoke the browser from the panel |
+| Server that swaps a sharing key | A shared vault's key, if the owner seals it to the server's key, or what a member saves in a vault the server made up | Five words per key to compare before adding someone. The vault remembers the keys it was sealed to and seals new vault keys to those again. Members remember the owner's key and are warned if it changes. The people list shows the keys the vault uses, not the server's listing |
+| Removed member of a shared vault | What they saw or copied while they had access | The server refuses them at once, and the owner's panel gives the vault a new key. Change the passwords that matter |
 | Curious breach-check service | Your IP, your Home Assistant address and five hex characters of each checked password's SHA-1 | k-anonymity with padded answers, and only when you start a check |
 
 ## Invariants
@@ -203,6 +208,66 @@ Home Assistant address and the master password, to fill in by hand. Store it
 like a passport. Nobody can recover a forgotten master password, not even
 Home Assistant.
 
+## Several vaults and shared vaults
+
+Since M9 a user can keep several vaults open together and share a vault with
+other people on the same Home Assistant.
+
+- **Several open vaults.** The panel shows each open vault in a tab. In the
+  extension, the vault you unlock also opens the vaults it links to (an
+  entry in its `AutoOpen` group holds the other vault's master password, as
+  in KeePassXC) and the vaults shared with you. They lock together. A linked
+  vault is as safe as the vault that holds its password.
+- **How sharing works.** Everyone who shares makes a sharing key (X25519) in
+  their browser. The private half is kept inside one of their own vaults,
+  which can't itself be shared; Home Assistant gets only the public half. A
+  shared vault is an ordinary KDBX 4 file whose master password is a random
+  256-bit vault key. The owner's browser seals that key to each person's
+  public key and hands Home Assistant the sealed copies. A copy opens only
+  for that person, that vault and that key generation, and only with the
+  private half. Home Assistant can't open any of them (I1).
+- **The cryptography is standard (I7).** Sealing is HPKE (RFC 9180) in its
+  authenticated mode, with the owner's sharing key as the sender:
+  DHKEM(X25519, HKDF-SHA256), HKDF-SHA256 and AES-128-GCM. It is built from
+  WebCrypto's X25519, HMAC-SHA-256 and AES-GCM exactly as the RFC defines it
+  and checked against the RFC's test vectors. Nothing new is designed here.
+- **The server is not trusted with keys.** Before you add someone, compare
+  the five words of their key: they read theirs from Vault settings ›
+  Sharing, you read the ones your panel shows. The vault remembers the keys
+  it was sealed to, and a later vault key is sealed to those remembered keys,
+  never to a key fetched from the server again. A member's own vault
+  remembers the owner's key the first time a shared vault opens. If a vault
+  later comes from another key, the panel warns and shows the old and new
+  words, and the extension refuses it. The people list shows the words of
+  the keys the vault really uses, not of whatever the server lists.
+- **Who can do what.** Everyone with access reads and changes the vault, and
+  changes merge as they do between your own devices. Only the owner adds or
+  removes people (up to ten besides the owner), gives the vault a new key or
+  deletes it. A member can leave.
+- **Removing someone.** Home Assistant refuses them at once and drops their
+  sealed copy; their browsers close the vault and delete their cached copy.
+  The owner's panel then gives the vault a new key (at once if the vault is
+  open there, otherwise the next time it opens), so later revisions don't
+  open with the old one. Whatever they saw or copied while they had access
+  stays with them, as with any shared password: change the passwords that
+  matter.
+- **What Home Assistant learns.** Who shares which vault with whom, when keys
+  change, the public keys and sealed copies, and the usual sizes and
+  revisions. Registering a sharing key puts your name in the list of people
+  others on this Home Assistant can share with. Diagnostics count shared
+  vaults, memberships and sharing keys, nothing more.
+- **What follows from the design.** Shared vaults have no quick unlock: they
+  open with your sharing key, through your own vault. Backups of a shared
+  vault from before its current key can't be restored, because nobody holds
+  a copy of that key any more.
+- **Group containers (KeeShare).** Exporting a group writes a separate
+  KDBX 4 file protected by the password you choose. Signed containers aren't
+  supported, so make sure of where a container came from before you merge it.
+- **Browser restriction (`BrowserRestrictKey`).** Limiting a group to one
+  connected browser keeps its logins out of page filling in the other
+  browsers. It is a filter, not a protection: every browser that opens the
+  vault still has all of it.
+
 ## Reports and the breach check
 
 The health check, statistics and browser statistics run inside the frame on
@@ -314,7 +379,9 @@ never share an open vault, because the key would have to pass through the
 Home Assistant page. A card can't edit, upload, change settings or run the
 breach check; the panel shell blocks those requests as well as the frame.
 Its configuration holds a title and a vault id, no secrets. Whoever opens
-the dashboard sees only their own vaults, and only after unlocking.
+the dashboard sees only their own vaults, and only after unlocking. A card
+showing a shared vault unlocks the vault keeping the sharing key inside the
+same frame.
 
 ## Supply chain
 
@@ -356,10 +423,19 @@ the dashboard sees only their own vaults, and only after unlocking.
   match the page (up to five) and which kind of screen the menu shows,
   nothing more. Titles and user names stay inside the extension's frame, and
   the content script still receives only the number of accounts.
+- A member who never compares words with the owner can't tell, the first
+  time, a vault the server made up from the real one. Compare them once.
+- A member can copy everything in a shared vault while they have access.
+  Removing them can't take that back.
+- After someone leaves a shared vault, uploads still use the old vault key
+  until the owner's panel gives it a new one (the extension leaves that to
+  the panel). Home Assistant already refuses the person who left, so this
+  matters only if they can also read the server's files.
 - Debug logging for Home Assistant's WebSocket API
   (`homeassistant.components.websocket_api`) makes Home Assistant itself
-  write every message to its log. That includes vault and passkey names and
-  the encrypted quick-unlock bundles. A bundle opens only with your
+  write every message to its log. That includes vault and passkey names,
+  the encrypted quick-unlock bundles and, for shared vaults, public keys and
+  sealed vault keys. A bundle opens only with your
   authenticator, and vault files never travel over WebSocket. Still, turn
   that logging off when you are done and read a log before you share it.
 

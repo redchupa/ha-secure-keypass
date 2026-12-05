@@ -1,6 +1,6 @@
 # 프로토콜 — HTTP API, WebSocket, 셸 ↔ 프레임
 
-M1–M6 기준 구현 명세. 설계 배경은 [PLAN.md](../PLAN.md) §4.5–§4.10, 불변식은 §4.3, 사용자용 보안 설명은 [SECURITY.md](../SECURITY.md).
+M1–M9 기준 구현 명세. 설계 배경은 [PLAN.md](../PLAN.md) §4.5–§4.10, 불변식은 §4.3, 사용자용 보안 설명은 [SECURITY.md](../SECURITY.md).
 서버 코드는 `custom_components/ha_secure_keypass/`, 메시지 스키마는 `packages/core/src/frame-protocol.ts`가 기준이다.
 
 원칙: 서버 API 어디에도 평문·마스터 비밀번호·파생 키를 담는 필드가 없다(I1). 금고 본문은 KDBX 바이트 그대로 오간다.
@@ -12,19 +12,19 @@ M1–M6 기준 구현 명세. 설계 배경은 [PLAN.md](../PLAN.md) §4.5–§4
 | 메서드 | 경로 | 요청 | 응답 |
 |---|---|---|---|
 | GET | `/api/ha_secure_keypass/info` | — | `api_version`, `version`, `min_client_version`, `limits{max_vault_bytes, max_vaults_per_user, writes_per_minute}`, `features` |
-| GET | `/api/ha_secure_keypass/vaults` | — | `{vaults: [레코드], lock_seq}` (내가 소유하거나 구성원인 금고. `lock_seq`는 M5 "모두 잠그기" 횟수, §7) |
-| POST | `/api/ha_secure_keypass/vaults` | 본문 = KDBX, `X-HASKP-Label`(퍼센트 인코딩 UTF-8), 선택 `X-HASKP-SHA256`·`X-HASKP-Client` | 201 + 레코드, `ETag: "1"` |
+| GET | `/api/ha_secure_keypass/vaults` | — | `{vaults: [레코드], lock_seq, user_id, identity}` (내가 소유하거나 구성원인 금고. `lock_seq`는 M5 "모두 잠그기" 횟수, §7. `user_id`와 `identity`(내 공유 키 기록 또는 null)는 M9, §11) |
+| POST | `/api/ha_secure_keypass/vaults` | 본문 = KDBX, `X-HASKP-Label`(퍼센트 인코딩 UTF-8), 선택 `X-HASKP-SHA256`·`X-HASKP-Client`, 새 공유 금고면 `X-HASKP-Vault-Id`·`X-HASKP-Envelopes`(M9, 둘 다 함께, §11) | 201 + 레코드, `ETag: "1"` |
 | GET | `/api/ha_secure_keypass/vaults/{id}/blob` | 선택 `If-None-Match: "N"` | 200 KDBX, `ETag`, `X-HASKP-Revision`, `X-HASKP-SHA256`, `Cache-Control: no-store` · 304 |
-| PUT | `/api/ha_secure_keypass/vaults/{id}/blob` | 본문 = KDBX, **`If-Match: "N"` 필수**, 선택 `X-HASKP-SHA256`·`X-HASKP-Client`·`X-HASKP-Credentials-Changed: 1`(M3, 마스터 키를 바꾼 업로드) | 200 + 레코드 · 412 `{code, current_revision}` · 428 |
+| PUT | `/api/ha_secure_keypass/vaults/{id}/blob` | 본문 = KDBX, **`If-Match: "N"` 필수**, 선택 `X-HASKP-SHA256`·`X-HASKP-Client`·`X-HASKP-Credentials-Changed: 1`(M3, 마스터 키를 바꾼 업로드)·`X-HASKP-Envelopes`(M9, 공유 금고의 새 금고 키. `Credentials-Changed`와 함께만, §11) | 200 + 레코드 · 412 `{code, current_revision}` · 428 |
 | GET | `/api/ha_secure_keypass/vaults/{id}/backups/{rev}/blob` | — | 200 KDBX |
 | POST | `/api/ha_secure_keypass/devices` | 본문 없음. `X-HASKP-Device-Name`(퍼센트 인코딩 UTF-8, 64자 이하), `X-HASKP-Client`, 선택 `X-HASKP-Client-Version` | 201 새 기기 · 200 같은 토큰의 기기 갱신(이름·버전). 기기 레코드(아래) |
 | GET | `/ha_secure_keypass/frame.html` | 인증 없음 | 단일 HTML, 응답마다 새 nonce와 CSP(§3), 압축 |
 | GET | `/ha_secure_keypass/static/shell.js` | 인증 없음 | 패널 셸 모듈(허용 목록 파일만) |
 | GET | `/ha_secure_keypass/static/card.js` | 인증 없음 | Lovelace 카드 모듈(M6, §8). 대시보드가 토큰 없이 불러온다 |
 
-**레코드**: `vault_id`(32자 hex, 서버가 만든다), `owner_user_id`, `label`, `color`, `icon`, `revision`, `sha256`, `size`, `created_at`, `updated_at`, `updated_by{client, device_id}`, `kdbx{version, cipher, kdf, kdf_memory, kdf_iterations, kdf_parallelism}`, `credentials_epoch`, `members`, `publish_stats`(M6, 소유자가 통계를 HA에 공개하는지).
+**레코드**: `vault_id`(32자 hex, 서버가 만든다), `owner_user_id`, `label`, `color`, `icon`, `revision`, `sha256`, `size`, `created_at`, `updated_at`, `updated_by{client, device_id}`, `kdbx{version, cipher, kdf, kdf_memory, kdf_iterations, kdf_parallelism}`, `credentials_epoch`, `members`, `publish_stats`(M6, 소유자가 통계를 HA에 공개하는지), `share`(M9, 공유 금고에서 보는 사람의 몫. 공유하지 않은 금고는 null, §11).
 서버가 저장한 통계(`stats`, §8)는 센서만 읽고 어떤 API 응답에도 넣지 않는다.
-`info.features`: `backups`, `restore_backup`, `devices`, `quick_unlock`, M6의 `stats`(`stats/report`를 받는다)와 `card`(카드 모듈이 빌드돼 있다).
+`info.features`: `backups`, `restore_backup`, `devices`, `quick_unlock`, M6의 `stats`(`stats/report`를 받는다)와 `card`(카드 모듈이 빌드돼 있다), M9의 `sharing`.
 `credentials_epoch`는 마스터 키가 바뀐 횟수다. `X-HASKP-Credentials-Changed: 1`을 단 업로드가 성공할 때 금고별 잠금 안에서 1 올린다(M3). 서버는 키를 모르므로 클라이언트의 말만 기록한다. M5 간편 잠금 묶음은 이 값이 바뀌면 버린다.
 `kdbx{}`는 서버가 KDBX **바깥 헤더**에서 읽는다(시그니처, 버전 3/4, 암호, KDF, KDBX 4는 헤더 SHA-256까지 검사). 백업 목록은 인덱스가 아니라 디스크의 `backups/` 폴더가 기준이다.
 
@@ -38,6 +38,7 @@ M1–M6 기준 구현 명세. 설계 배경은 [PLAN.md](../PLAN.md) §4.5–§4
 | 403 | `forbidden`, `quota_exceeded` | 다른 사용자의 금고, 금고 수 한도(기본 10) |
 | 404 | `not_found` | 없는 금고·백업, 형식이 틀린 id |
 | 412 | `revision_conflict` (+`current_revision`) | 기준 리비전이 최신이 아님 → 받아서 병합 후 재시도 |
+| 409 | `stale_epoch`, `shared_vault`, `vault_exists`, `no_identity`, `identity_exists`, `identity_vault`, `identity_mismatch`, `members_changed`, `envelopes_required`, `not_shared` | M5 간편 잠금 해제의 옛 키 세대, 그 밖은 공유 금고(M9, §11) |
 | 413 | `too_large` (+`max_bytes`) | 옵션의 최대 크기(기본 32 MiB) 초과. 본문은 스트리밍으로 읽으며 넘는 즉시 끊는다 |
 | 428 | `precondition_required` | `If-Match` 없음(덮어쓰기 금지) |
 | 429 | `rate_limited` | 사용자당 쓰기 분당 60회 초과 |
@@ -65,7 +66,8 @@ M1–M6 기준 구현 명세. 설계 배경은 [PLAN.md](../PLAN.md) §4.5–§4
 | `quick_unlock/put` | `vault_id`, `credential_id`(base64url, 16–1400자), `label`(64자 이하), `prf_salt`(base64 32바이트), `epoch`, `bundle`(base64, 2048자 이하) | 기록(같은 패스키면 바꾼다). 409 `stale_epoch`(+`credentials_epoch`) · 403 `quota_exceeded`(+`max_passkeys`, 사용자·금고당 10개) |
 | `quick_unlock/delete` | `vault_id`, `credential_id` | `{}`(없어도 오류 아님) |
 | `stats/report` | `vault_id`, `revision`, `entries`, `weak`, `reused`, `expired`(0–10,000,000 정수), `next_expiry`(시간대가 있는 ISO 8601 / null) | `{accepted}`(M6, §8). 개수와 시각만 받는다(I6). 공개 중이 아니면 403, 서버에 없는 리비전이나 `entries`보다 큰 개수는 400, 저장된 것보다 오래된 리비전은 `accepted: false` |
-| `subscribe` | — | 결과 다음 첫 이벤트는 `lock_state{lock_seq}`(M5, 지금의 "모두 잠그기" 횟수, §7). 그 뒤 이벤트 `vault_updated{vault_id, revision, client}`, `vault_deleted{vault_id}`, `lock_requested{lock_seq}`, `prefs_updated{prefs}`, `device_revoked{device_id}`(M2) — 금고 소유자·구성원에게만 |
+| `subscribe` | — | 결과 다음 첫 이벤트는 `lock_state{lock_seq}`(M5, 지금의 "모두 잠그기" 횟수, §7). 그 뒤 이벤트 `vault_updated{vault_id, revision, client}`(M9: 구성원·봉투만 바뀌면 `meta_only: true`), `vault_deleted{vault_id}`(M9: 공유 금고에서 빠진 사람에게도), `vault_added{vault_id}`(M9: 공유 금고에 추가됨), `lock_requested{lock_seq}`, `prefs_updated{prefs}`, `device_revoked{device_id}`(M2) — 금고 소유자·구성원에게만 |
+| M9 공유 | — | `sharing/identity/get`·`set`·`delete`, `sharing/directory`, `vaults/members/list`·`add`·`remove` — §11 |
 
 허용 필드 이름은 `tests/test_invariants.py`가 고정한다(M2에서 `device_id`, `name`, M5에서 `credential_id`, `prf_salt`, `epoch`, `bundle` 추가. 앞의 둘은 비밀처럼 보이는 이름이지만 공개 WebAuthn 값이라 정해진 base64 모양만 받는다. M6에서 `publish_stats`와 `stats/report`의 개수 필드 추가).
 HA 버스 이벤트에는 id만 들어간다(I6): `ha_secure_keypass_vault_updated{vault_id, revision, user_id, client}`, `ha_secure_keypass_device_registered{device_id, user_id, client}`, `ha_secure_keypass_device_revoked{device_id, user_id}`. 기기 이름은 넣지 않는다.
@@ -90,7 +92,7 @@ Content-Security-Policy: default-src 'none'; script-src 'nonce-N' 'wasm-unsafe-e
 
 **연결**
 1. 프레임 → 부모 창: `{type: 'haskp:ready', v: 1}`
-2. 셸: `event.source === iframe.contentWindow`, `event.origin === 'null'`을 확인하고 한 번만 `haskp:init` + `MessagePort`를 넘긴다. `init`에는 `language`, `theme{dark, vars}`(허용 목록 변수·색 값만), `vaults`(메타), `pending`(아래 보관본), 선택 `mode`(`panel` | `card`, 없으면 `panel`)·`vault_id`(카드가 보일 금고, M6 §8)가 들어간다.
+2. 셸: `event.source === iframe.contentWindow`, `event.origin === 'null'`을 확인하고 한 번만 `haskp:init` + `MessagePort`를 넘긴다. `init`에는 `language`, `theme{dark, vars}`(허용 목록 변수·색 값만), `vaults`(메타), `pending`(아래 보관본), 선택 `mode`(`panel` | `card`, 없으면 `panel`)·`vault_id`(카드가 보일 금고, M6 §8)·`user_id`(HA 사용자 id, M9: 봉투가 받는 사람의 id를 묶는다)가 들어간다.
 3. 이후 모든 통신은 포트로만. 양쪽 모두 아래 스키마로 검사해 맞지 않는 메시지(모르는 type, 남는 필드)를 버린다.
 
 **프레임 → 셸** (평문 없음, I2)
@@ -98,9 +100,9 @@ Content-Security-Policy: default-src 'none'; script-src 'nonce-N' 'wasm-unsafe-e
 | type | 필드 |
 |---|---|
 | `request_blob` | `req`, `vault_id` |
-| `upload` | `req`, `vault_id`, `if_match`, `last_synced_at`, `data`(KDBX `ArrayBuffer`, 전송), 선택 `credentials_changed`(M3: 셸이 `X-HASKP-Credentials-Changed: 1`을 단다) |
-| `create_vault` | `req`, `label`, `data` |
-| `ws_call` | `req`, `command` ∈ {`vaults/list`, `vaults/update`, `vaults/backups`, `vaults/restore_backup`, `prefs/get`, `prefs/set`, `lock_all`, `devices/list`, `devices/rename`, `devices/revoke`, `quick_unlock/list`, `quick_unlock/put`, `quick_unlock/delete`, `stats/report`}, 명령별로 검사한 `payload` |
+| `upload` | `req`, `vault_id`, `if_match`, `last_synced_at`, `data`(KDBX `ArrayBuffer`, 전송), 선택 `credentials_changed`(M3: 셸이 `X-HASKP-Credentials-Changed: 1`을 단다), `envelopes`(M9: `credentials_changed`와 함께만. 셸이 `X-HASKP-Envelopes`로 옮긴다) |
+| `create_vault` | `req`, `label`, `data`, 새 공유 금고면 `vault_id`·`envelopes`(M9, 둘 다 함께) |
+| `ws_call` | `req`, `command` ∈ {`vaults/list`, `vaults/update`, `vaults/backups`, `vaults/restore_backup`, `prefs/get`, `prefs/set`, `lock_all`, `devices/list`, `devices/rename`, `devices/revoke`, `quick_unlock/list`, `quick_unlock/put`, `quick_unlock/delete`, `stats/report`, M9 `sharing/identity/get`, `sharing/identity/set`, `sharing/identity/delete`, `sharing/directory`, `vaults/members/list`, `vaults/members/add`, `vaults/members/remove`}, 명령별로 검사한 `payload` |
 | `webauthn_create` | `req`, `name`(금고 이름), `label`(패스키 이름) (M5). 셸이 PRF 패스키를 만든다(§7) |
 | `webauthn_get` | `req`, `passkeys: [{credential_id, prf_salt}]`(1–10개) (M5). 셸이 PRF 출력을 받는다(§7) |
 | `accept_revision` | `vault_id`, `revision` (M5). 사용자가 서버의 이전 버전을 받아들였다. 셸이 이 브라우저가 본 최신 리비전을 그 값으로 낮춘다 |
@@ -427,3 +429,67 @@ offscreen 문서에는 `chrome.runtime`의 메시지 기능만 있다(`getURL`·
 개인 키는 엔진 밖으로 나가지 않는다. 서비스워커·중계·페이지가 받는 것은 사이트가 원래 받는 공개 데이터(자격 증명 id, 공개 키가 든 증명 객체, 서명, 사용자 핸들)뿐이다(I3). 형식은 KeePassXC와 같다(clientDataJSON 순서, authData 플래그 UP·UV·BE·BS·AT, 서명 횟수 0, `none` 증명). AAGUID만 다르다: KeePassXC는 자기 AAGUID를 넣고, 이 확장은 0 16바이트(익명)를 넣는다.
 
 **`.passkey` 파일**(패널): KeePassXC JSON `{credentialId, privateKey, relyingParty, url, userHandle, username}`(키 정렬, 네 칸 들여쓰기, 끝 줄바꿈). 가져오기는 64 KiB 이하의 파일, 또는 그 파일들을 담은 zip(안의 `.passkey`만, 1000개까지)을 받는다. 내보내기는 하나면 `<제목>.passkey`, 여러 개면 `<금고 이름> passkeys.zip`이고, 프레임 안에서 내려받는다(셸 메시지에는 개인 키가 없다, I2).
+
+## 11. 여러 금고와 공유 금고 (M9)
+
+코드: 서버 `sharing.py`(공유 키·디렉터리·구성원)·`envelopes.py`(봉투 모양과 검사), core `packages/core/src/sharing/`(`hpke.ts` RFC 9180, `envelope.ts` 모양, `index.ts` 공유 키·지문·고정), `vault/autoopen.ts`(연결 금고), `io/keeshare.ts`(그룹 컨테이너), `vault/browser-options.ts`(키 제한), 패널 `frame/src/controller.ts`·`ui/sharing-panel.ts`, 확장 `offscreen/engine.ts`. 설계 결정은 PLAN M9 구현 메모.
+
+**공유 키**: 사용자마다 X25519 키 쌍 하나. 사용자의 브라우저(프레임, 확장 엔진)가 만들고, 개인 키는 그 사용자의 공유하지 않은 금고(보관 금고) meta 사용자 데이터 `HASKP_IDENTITY` = `{v: 1, key_id, private_key, public_key, created}`(키는 패딩 없는 base64url)에 둔다. 서버에는 공개 키만 간다(I1).
+
+- `key_id` = SHA-256("haskp-key-id-v1" ‖ 공개 키)의 앞 8바이트(hex 16자). 서버도 다시 계산해 맞지 않으면 거부한다
+- 지문 = SHA-256("haskp-fingerprint-v1" ‖ 사용자 id ‖ 0x00 ‖ 공개 키)의 앞 10바이트를 7776진수로 읽은 EFF 큰 목록 다섯 단어. 사람을 추가하기 전에 서로 비교한다
+
+**봉투**: `{key_id, sender_key_id, sender_public_key, epoch, enc, ct}`. 금고 키(무작위 32바이트)를 받는 사람의 공유 키로 봉한 것이다.
+
+- HPKE(RFC 9180) 인증 모드(0x02), KEM DHKEM(X25519, HKDF-SHA256), KDF HKDF-SHA256, AEAD AES-128-GCM, 한 번만 봉함(순번 0). 보내는 사람 키 = 소유자의 공유 키
+- `info` = `haskp-vault-key/v1`, 금고 id, 세대(10진수), 받는 사람 사용자 id, `key_id`를 NUL로 이은 UTF-8. AAD는 비어 있다. 봉투는 그 금고·세대·사람·키에서만 열린다
+- `enc` 32바이트(43자), `ct` 48바이트 = 키 32 + 태그 16(64자). WebCrypto의 X25519·HMAC-SHA-256·AES-GCM으로 RFC의 구성을 그대로 만들었고, 부록 A.1 시험 벡터로 단계마다 검사한다(I7)
+- 공유 금고의 마스터 비밀번호 = 금고 키의 base64url(43자). 키 파일은 없다
+- 서버가 저장할 때 `created_at`을 더하고, 클라이언트에는 빼고 보낸다
+
+**금고 안의 고정 기록**(서버를 키의 출처로 믿지 않기 위해)
+
+| 이름 | 있는 곳 | 내용 |
+|---|---|---|
+| `HASKP_SHARE` | 공유 금고 meta 사용자 데이터 | `{v: 1, vault_id, owner: {user_id, key_id, public_key}, members: {사용자 id: {key_id, public_key}}}`. 소유자가 쓴다. 사람을 추가할 때 그 키를 고정하고, 금고 키를 바꿀 때는 서버의 새 키가 아니라 여기 고정한 키로 봉한다(고정이 없는 구성원이 있으면 키를 바꾸지 않는다). KDBX 4.1의 사용자 데이터 시각으로 소유자의 새 기록이 병합에서 이긴다 |
+| `HASKP_TRUST` | 구성원의 보관 금고 | `{v: 1, keys: {소유자 id: {key_id, public_key}}}`. 처음 연 공유 금고 소유자의 키(처음 사용 시 신뢰). 다른 키가 오면 패널이 경고하고 단어를 비교한 뒤 그 키만 받는다. 확장은 바뀐 소유자 키를 받지 않는다 |
+
+**HTTP**
+
+- `GET /vaults`: `user_id`, `identity`(`{key_id, public_key, vault_id, created_at}` 또는 null). 레코드의 `share` = `{role: "owner" | "member", envelope(보는 사람 자신의 것, 공개 칸 6개) 또는 null, rotation_needed}`. 다른 사람의 봉투, `rotation_needed`의 근거, `epoch_revision`은 API 응답에 넣지 않는다
+- 새 공유 금고: `POST /vaults` + `X-HASKP-Vault-Id`(소유자 브라우저가 고른 32자 hex. 봉투가 금고 id를 묶으므로) + `X-HASKP-Envelopes`(base64url JSON `{사용자 id: 봉투}`, 8190자 이하). 소유자 하나, 세대 0, 소유자의 지금 공유 키여야 한다. 이미 쓰는 id면 409 `vault_exists`
+- 금고 키 바꾸기: `PUT …/blob` + `X-HASKP-Credentials-Changed: 1` + `X-HASKP-Envelopes`. 소유자만(구성원은 403). 봉투는 소유자와 지금 구성원에게 정확히 하나씩(아니면 409 `members_changed` + `members`), 모두 세대+1(`stale_epoch`), 모두 소유자의 지금 키에서(`identity_mismatch`), 소유자 봉투는 소유자의 지금 키로, 구성원 봉투는 그 사람의 이전 봉투와 같은 `key_id`로. 성공하면 세대가 오르고, 봉투를 바꾸고, `rotation_needed`를 끄고, 그 금고의 간편 잠금 해제 묶음을 지운다
+- 공유하지 않은 금고에 봉투를 붙여 키를 바꾸면 공유가 시작된다(보관 금고는 409 `identity_vault`). 구성원이 없는 소유자가 봉투 없이 키를 바꾸면 공유를 그만둔다. 구성원이 있으면 봉투가 필요하다(409 `envelopes_required`). 봉투만 따로 보낼 수는 없다(400)
+- 공유 금고의 백업 되돌리기는 지금 세대의 첫 리비전(`epoch_revision`)부터만 된다(그보다 오래된 백업은 409 `stale_epoch`. 그 키의 봉투가 없어 아무도 열 수 없다)
+- `quick_unlock/put`은 공유 금고에 409 `shared_vault`. 공유 금고는 공유 키로 열린다
+
+**WebSocket**
+
+| 명령 | 필드 | 결과 |
+|---|---|---|
+| `sharing/identity/get` | — | `{identity}`(위와 같음, 없으면 null) |
+| `sharing/identity/set` | `key_id`, `public_key`, `vault_id`(개인 키를 둔 내 금고), 선택 `replace` | `{identity}`. 같은 키면 보관 금고만 바꾼다. 다른 키는 `replace`가 있어야 한다(409 `identity_exists` + `key_id`. 그 키로 봉한 봉투는 더 열리지 않고 소유자들이 바뀐 키를 본다). 공유 금고에는 둘 수 없다(409 `identity_vault`). 보관 금고를 지우면 기록도 지운다 |
+| `sharing/identity/delete` | — | `{}`. 디렉터리에서 빠진다 |
+| `sharing/directory` | — | `{users: [{user_id, name, key_id, public_key}]}`. 공유 키를 등록한 활성 사용자(시스템 사용자와 나 제외), 이름순. 키를 등록하는 것이 이 목록에 이름을 올리는 것이다 |
+| `vaults/members/list` | `vault_id` | `{vault_id, owner, members, credentials_epoch, rotation_needed, max_members}`. 사람마다 `{user_id, name, key_id(봉투가 봉해진 키), sealed_at, identity(지금 등록한 키 또는 null)}`. 둘이 다르면 "다시 봉하기"가 필요하다. 소유자·구성원만 |
+| `vaults/members/add` | `vault_id`, `user_id`, `envelope` | `members/list`와 같음. 소유자만. 받는 사람이 등록한 키, 소유자의 지금 키(`identity_mismatch`), 지금 세대(`stale_epoch`)여야 한다. 키가 없으면 409 `no_identity`, 없는 사용자 404, 구성원은 10명까지(403 `quota_exceeded` + `max_members`). 이미 구성원이면 그 사람의 봉투만 바꾼다(새 키로 다시 봉하기) |
+| `vaults/members/remove` | `vault_id`, `user_id` | `{vault_id, rotation_needed: true}`. 소유자가 구성원을 빼거나 구성원이 스스로 나간다(그 밖은 403). 그 자리에서 봉투와 그 사람의 간편 잠금 해제 묶음을 지우고 이후 요청을 거부한다(403) |
+
+**이벤트**: 추가된 사람은 `vault_added{vault_id}`, 빠진 사람은 `vault_deleted{vault_id}`(그 사람에게 금고는 사라졌다), 나머지는 `vault_updated{vault_id, revision, meta_only: true}`. 공유 금고를 지우면 모두 `vault_deleted`. HA 버스 이벤트는 더하지 않았다.
+
+**키 바꾸기(회전)**: 구성원이 빠지면 `rotation_needed`가 켜진다. 소유자의 패널이 그 금고를 열어 두었으면 곧바로, 아니면 다음에 열 때 새 금고 키(세대 +1)로 다시 암호화해 위의 PUT으로 올린다. 실패하면 알리고 다음에 열 때 다시 한다. 확장은 키를 바꾸지 않는다(패널에서. 확장의 업로드는 그동안 옛 키로 올라가지만 빠진 사람은 이미 서버에서 거부된다). 남은 사람의 패널·확장은 최신본이 지금 키로 열리지 않으면 `GET /vaults`의 새 봉투로 한 번 다시 연다.
+
+**패널**: 금고마다 탭. 공유 금고의 잠금 해제 화면은 보관 금고가 열려 있으면 비밀번호 없이, 아니면 보관 금고의 비밀번호로 둘을 함께 연다. 금고 설정 › 공유에서 공유 키 만들기·지문 보기·사람 추가·제거·나가기·새 금고 키. 사람 목록의 단어는 `members/list`의 키가 아니라 그 금고가 쓰는 키에서 만든다(소유자 자리 = 소유자 자신에게는 자기 키, 구성원에게는 `HASKP_TRUST`의 키 또는 봉투의 `sender_public_key`. 구성원 자리 = `HASKP_SHARE`의 키. 새 키를 등록한 구성원만 그 새 키). 카드는 `sharing/identity/get`만 더 쓸 수 있다(공유 금고를 그 보관 금고로 연다). 사람 관리·업로드는 패널만.
+
+**확장**
+
+- 엔진은 사용자 자신의 금고 하나를 열면(비밀번호·패스키·PIN) 그 금고의 연결 금고를 열고, 열린 금고 중 하나가 보관 금고(공유 키)면 이 사용자의 봉투가 있는 공유 금고를 뒤에서 함께 연다. 보관 금고가 닫혀 있으면 그 이름으로 알린다. 상태의 `openVaultIds`는 처음 연 금고가 맨 앞이다. 공유 금고는 직접 열지 않는다
+- 항목 참조는 `<vault id>:<uuid>`(`entryRef`·`parseEntryRef`). 두 금고에 같은 uuid가 있을 수 있다. `vault.rollback`·`vault.export_pending`·`vault.discard_pending`·`notice.dismiss`와 엔진의 해당 작업은 선택 `vaultId`를 받는다
+- `configure.searchAll`(설정 `searchAllVaults`, 기본 켬): 페이지 로그인·검색을 열린 모든 금고에서. 끄면 처음 연 금고만
+- 진단에 "열린 금고 수"(개수만, I6)
+
+**연결 금고(AutoOpen)**: 루트 아래 `AutoOpen` 그룹의 항목 중 URL이 `haskp://vault/<vault_id>`인 것. 비밀번호 = 그 금고의 마스터 비밀번호, 사용자 이름 = 키 파일 경로(열 수 없어 알림만), `IfDevice`는 무시, KeePassXC의 `kdbx://` 항목은 건너뛴다. 자리표시자를 풀고, 연 금고가 다시 이름 붙인 금고도 중복 없이 연다. 대상이 공유 금고면 공유 키로 연다. 금고 설정 › 일반이 그 금고의 주소를 보인다(`vaultUrl`).
+
+**그룹 컨테이너(KeeShare)**: 서버와 상관없는 파일. 내보내기 = 그 그룹을 루트로 한 새 KDBX 4(비밀번호, 서명 없음, 그룹 밖 참조는 값으로, 휴지통 제외). 가져오기 = `.kdbx` 또는 `.kdbx.share` zip 안의 `container.share.kdbx`(서명 파일은 무시), UUID로 그 그룹에 병합(동기화 방식).
+
+**키 제한(`BrowserRestrictKey`)**: 그룹의 사용자 데이터. 값 = HA가 그 브라우저에 준 기기 id(`devices/list`). 가장 가까운 그룹의 값이 이긴다. 확장은 자기 기기 id와 다르면 그 그룹의 항목을 페이지 로그인·검색·입력에서 뺀다.

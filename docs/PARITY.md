@@ -40,8 +40,8 @@
 | 원격 데이터베이스 동기화(명령 실행) | `src/gui/remote/` | 🔁 | M1 | Home Assistant가 동기화 서버 역할 · `docs/PROTOCOL.md` §4 |
 | 안전 저장(원자적 쓰기) | `Config::UseAtomicSaves` | 🔁 | M1 | 서버의 임시 파일 + `fsync` + 교체 · `tests/test_blob_store.py` |
 | 저장 전 백업 | `Config::BackupBeforeSave` | 🔁 | M1 | 서버 백업 링(최근 20 + 날짜별 30일) · `tests/test_http_api.py` |
-| 여러 데이터베이스 동시 열기 | `src/gui/DatabaseTabWidget` | ✅ | M9 | 금고 전환기 |
-| AutoOpen(연결 DB 자동 열기) | `docs/topics/DatabaseOperations.adoc` | 🔁 | M9 | URL `haskp://vault/<vault_id>` |
+| 여러 데이터베이스 동시 열기 | `src/gui/DatabaseTabWidget` | ✅ | M9 | 패널: 금고마다 탭, 잠금 해제 화면의 "다른 금고 열기", 보이지 않는 금고도 서버 변경을 받음. 확장: 처음 연 금고가 연결·공유 금고를 함께 연다. 잠금은 늘 함께 · `packages/frame/test/controller-m9.test.ts`, `packages/extension/test/engine.test.ts`, `e2e/panel-m9.spec.ts`, `e2e/extension-m9.spec.ts` |
+| AutoOpen(연결 DB 자동 열기) | `docs/topics/DatabaseOperations.adoc` | 🔁 | M9 | 루트 `AutoOpen` 그룹, URL `haskp://vault/<vault_id>`, 비밀번호 = 그 금고의 마스터 비밀번호(KeePassXC `processAutoOpen` 규칙: 자리표시자, 연쇄, 비밀번호·사용자 이름 없으면 건너뜀). 사용자 이름(키 파일 경로)은 열 수 없어 알림, `IfDevice`는 무시, `kdbx://`는 건너뜀, 공유 금고는 공유 키로. 금고 설정 › 일반이 그 금고의 주소를 보인다 · `packages/core/test/keeshare-autoopen.test.ts`, `packages/frame/test/controller-m9.test.ts`, `e2e/panel-m9.spec.ts`, `e2e/extension-m9.spec.ts` |
 | 데이터베이스 병합 | `src/core/Merger` | 🔁 | M2, M3 | 동기화 충돌 병합(M2, 같은 초 변경은 실제로 고친 쪽이 이김) · `packages/core/test/s6-merge.test.ts`, `e2e/extension.spec.ts`. 다른 KDBX는 하위 그룹으로 가져오기(M3) |
 
 ## B. 항목과 그룹
@@ -64,12 +64,12 @@
 | 항목 참조 `{REF:…}` | 같음 | ✅ | M3 | `packages/core/test/search-placeholders.test.ts` |
 | 텍스트 변환 `{T-CONV}`, `{T-REPLACE-RX}` | 같음 | ✅ | M3 | `packages/core/test/search-placeholders.test.ts` |
 | URL 스킴 `cmd://` | `docs/topics/DatabaseOperations.adoc` | ❌ | — | 브라우저에서 명령 실행 불가 |
-| URL 스킴 `kdbx://` | 같음 | 🔁 | M9 | `haskp://vault/<vault_id>` |
+| URL 스킴 `kdbx://` | 같음 | 🔁 | M9 | `haskp://vault/<vault_id>`: 누르면 그 금고로 간다(열려 있으면 보이고, 아니면 잠금 해제 화면에서 고른 상태로) · `packages/frame/test/controller-m9.test.ts` |
 | Auto-Type 설정(항목·그룹) | `src/core/AutoTypeAssociations` | ❌ | — | 데이터는 그대로 보존 |
 | 자주 쓰는 사용자명 자동완성 | `Config::AutocompleteSuggestions` | ✅ | M3 | `packages/core/test/vault-model.test.ts` |
 | 새 항목에 비밀번호 자동 생성 | `Config::AutoGeneratePasswordForNewEntries` | ✅ | M3 | 기본 켬(KeePassXC는 끔) |
 | 그룹 중첩, 이름·메모·아이콘·만료, 검색 포함 상속 | `src/core/Group`, `src/gui/group/` | ✅ | M3 | 그룹을 고르면 하위 그룹 항목까지 보인다 · `packages/core/test/vault-model.test.ts`, `e2e/panel-m3.spec.ts` |
-| 그룹 브라우저 옵션(숨김, 자동 제출 건너뛰기, HTTP 인증 전용·제외, `www.` 무시, 키 제한) | `src/browser/BrowserService` | ✅ | M4 | 패널 그룹 편집 › 브라우저 연동(상속·켬·끔, KeePassXC와 같은 키). 키 제한(`BrowserRestrictKey`)은 기기 묶음을 다루는 M9에서 · `packages/core/test/vault-model.test.ts`, `e2e/panel-m3.spec.ts` |
+| 그룹 브라우저 옵션(숨김, 자동 제출 건너뛰기, HTTP 인증 전용·제외, `www.` 무시, 키 제한) | `src/browser/BrowserService` | ✅ | M4 | 패널 그룹 편집 › 브라우저 연동(상속·켬·끔, KeePassXC와 같은 키). 키 제한(`BrowserRestrictKey`)은 M9: 값은 HA가 그 브라우저에 준 기기 id(연결된 브라우저 목록에서 고름), 가장 가까운 그룹의 값을 물려받음. KeePassXC의 명시적 "끔"(빈 값)은 kdbxweb이 빈 사용자 데이터를 버려 지킬 수 없다 · `packages/core/test/vault-model.test.ts`, `packages/core/test/logins.test.ts`, `e2e/panel-m3.spec.ts`, `e2e/panel-m9.spec.ts`, `e2e/extension-m9.spec.ts` |
 | 리포트에서 제외 | `Entry::setExcludeFromReports` | ✅ | M6 | KDBX 4.1은 `QualityCheck`, 그 전 형식은 `KnownBad`(KeePassXC와 같은 키) · `packages/core/test/reports.test.ts`, `packages/frame/test/controller-m6.test.ts` |
 
 ## C. 검색과 보기
@@ -163,7 +163,7 @@
 | 만료된 계정 허용 | `Config::Browser_AllowExpiredCredentials` | ✅ | M4 | 옵션(기본 꺼짐) · `packages/core/test/urlmatch.test.ts` |
 | 항상 접근 허용·항상 갱신 허용 | `Config::Browser_AlwaysAllow*` | 🔁 | M4 | 접근 확인을 끄면 항상 허용(기본값). 갱신은 저장 제안 막대에서 사용자가 누를 때만 하므로 따로 두지 않는다 |
 | HTTP 인증 | `Config::Browser_HttpAuthPermission` | ✅ | M4 | `webRequestAuthProvider`(선택 권한), 확장 창에서 고르기 · `e2e/extension-m4.spec.ts` |
-| 모든 데이터베이스에서 검색 | `Config::Browser_SearchInAllDatabases` | ✅ | M9 | |
+| 모든 데이터베이스에서 검색 | `Config::Browser_SearchInAllDatabases` | ✅ | M9 | 옵션 "열린 모든 금고에서 찾기". KeePassXC와 달리 기본 켬(다른 금고는 사용자 자신의 금고를 통해서만 열린다). 다른 금고의 로그인에는 금고 이름을 붙인다 · `packages/extension/test/engine.test.ts`, `e2e/extension-m9.spec.ts` |
 | `KPH: ` 추가 필드 | `Config::Browser_SupportKphFields` | ✅ | M4 | 직접 고른 칸의 "다른 칸"에 이름 순서로 넣는다 · `packages/core/test/logins.test.ts` |
 | 항목별 설정(추가 URL·와일드카드, 숨김, 자동 제출 건너뛰기, HTTP 인증 전용·제외) | `src/gui/entry/EntryURLModel`, `BrowserService` | ✅ | M4 | 패널 항목 편집 › 브라우저 탭(추가 주소는 `KP2A_URL*` 속성) · `packages/core/test/vault-model.test.ts`, `e2e/panel-m3.spec.ts`, `e2e/extension-m4.spec.ts`(HTTP 인증 전용·제외) |
 | URL 매칭·정렬 규칙 | `BrowserService::handleURL`, `sortPriority` | ✅ | M2 | `packages/core/src/urlmatch`(tldts, 사설 접미사 포함) · `packages/core/test/urlmatch.test.ts`(TestBrowser·TestUrlTools 사례 164개) |
@@ -255,9 +255,9 @@
 
 | 기능 | 원본 위치 | 처리 | M | 비고 |
 |---|---|---|---|---|
-| 그룹 공유(가져오기·내보내기·동기화) | `src/keeshare/` | 🔁 | M9 | Home Assistant 사용자 간 공유 금고 |
-| 공유 컨테이너(비밀번호 있는 KDBX) | `ShareExport`, `ShareImport` | ✅ | M9 | 그룹을 별도 KDBX로 내보내기·가져오기 |
-| 서명 인증서 | `KeeShareSettings` | ❌ | — | 원본에서도 폐기 예정 |
+| 그룹 공유(가져오기·내보내기·동기화) | `src/keeshare/` | 🔁 | M9 | Home Assistant 사용자 간 공유 금고: 금고 키를 사람마다 HPKE(RFC 9180)로 봉해 서버에 둔다. 지문 다섯 단어, 키 고정, 제거하면 새 금고 키. 파일 경로를 지켜보는 자동 동기화는 없다(파일 시스템 없음) · `packages/core/test/sharing.test.ts`, `tests/test_m9_server.py`, `packages/frame/test/controller-m9.test.ts`, `e2e/panel-m9.spec.ts`, `e2e/extension-m9.spec.ts` |
+| 공유 컨테이너(비밀번호 있는 KDBX) | `ShareExport`, `ShareImport` | ✅ | M9 | 그룹 편집 › 컨테이너: 그룹을 루트로 한 KDBX 4 내보내기(그룹 밖 참조는 값으로, 휴지통 제외), `.kdbx`·`.kdbx.share`(안의 `container.share.kdbx`) 병합(`Merger` 동기화 방식) · `packages/core/test/keeshare-autoopen.test.ts`, `packages/frame/test/controller-m9.test.ts`, `e2e/panel-m9.spec.ts` |
+| 서명 인증서 | `KeeShareSettings` | ❌ | — | 원본에서도 폐기 예정. 서명된 컨테이너의 서명은 KeePassXC처럼 무시하고 데이터베이스만 읽는다 |
 
 ## L. 명령줄 도구
 
