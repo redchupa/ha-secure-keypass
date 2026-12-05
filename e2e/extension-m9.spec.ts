@@ -113,6 +113,19 @@ async function openPopup(): Promise<Page> {
 const siteLogins = () => popup.locator('#site-logins li');
 const siteLogin = (title: string) => siteLogins().filter({ hasText: title });
 
+/**
+ * Opens the popup afresh until `check` passes. The popup draws the shop's
+ * logins after it has asked the engine, after its load event, so a count
+ * taken right after opening it can come too early (on the CI runner it
+ * never saw the change in 20 seconds). Each try waits for the list instead.
+ */
+async function expectInPopup(check: () => Promise<void>): Promise<void> {
+  await expect(async () => {
+    await openPopup();
+    await check();
+  }).toPass({ timeout: 20_000 });
+}
+
 // ---------------------------------------------------------------- seeding
 
 function newVault(name: string, password: string): kdbxweb.Kdbx {
@@ -360,12 +373,11 @@ test('a change the owner saves reaches this browser', async () => {
     'Stream-Pass-1',
   );
   fake.putVault(IDS.family, await familyDb.save());
-  await expect
-    .poll(async () => {
-      await openPopup();
-      return siteLogin('Family streaming login').count();
-    })
-    .toBe(1);
+  await expectInPopup(() =>
+    expect(popup.locator('#site-logins')).toContainText('Family streaming login', {
+      timeout: 2_000,
+    }),
+  );
 });
 
 test('"every open vault" off: only the unlocked vault is offered', async () => {
@@ -373,21 +385,11 @@ test('"every open vault" off: only the unlocked vault is offered', async () => {
   const searchAll = options.locator('#search-all-vaults');
   await expect(searchAll).toBeChecked();
   await searchAll.uncheck();
-  await expect
-    .poll(async () => {
-      await openPopup();
-      return siteLogins().count();
-    })
-    .toBe(1);
+  await expectInPopup(() => expect(siteLogins()).toHaveCount(1, { timeout: 2_000 }));
   await expect(siteLogin('Personal shop login')).toHaveCount(1);
   await options.reload();
   await options.locator('#search-all-vaults').check();
-  await expect
-    .poll(async () => {
-      await openPopup();
-      return siteLogins().count();
-    })
-    .toBe(5);
+  await expectInPopup(() => expect(siteLogins()).toHaveCount(5, { timeout: 2_000 }));
 });
 
 test('taken out of Family: it closes, its logins go, and Home Assistant refuses it', async () => {
