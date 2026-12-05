@@ -35,6 +35,7 @@ import {
   writeShare,
 } from '../packages/core/src/sharing/index';
 import { expectAccessible } from './a11y';
+import { PageLog, saveDiagnostics } from './diagnostics';
 import { FakeHomeAssistant, OTHER_USER, TEST_USER } from './fake-ha.mjs';
 import { startSite } from './site.mjs';
 
@@ -82,6 +83,7 @@ let options: Page;
 let popup: Page;
 let shop: Page;
 let shopTabId = 0;
+const pageLog = new PageLog();
 /** The shared vault as its owner keeps it (the owner's later change is made here). */
 let familyDb: kdbxweb.Kdbx;
 let ownerKey: { key_id: string; public_key: string };
@@ -264,12 +266,18 @@ test.beforeAll(async () => {
   options = await context.newPage();
   shop = await context.newPage();
   popup = await context.newPage();
+  for (const [name, page] of Object.entries({ options, popup, shop })) pageLog.watch(name, page);
   if (process.env.HASKP_E2E_DEBUG) {
     for (const [name, p] of Object.entries({ options, popup, shop })) {
       p.on('console', (message) => console.log(`[${name}] ${message.type()}: ${message.text()}`));
     }
   }
   await options.goto(extensionUrl('options.html'));
+});
+
+// A failure on the CI runner leaves what each page showed and the fake's log.
+test.afterEach(async ({}, testInfo) => {
+  await saveDiagnostics(testInfo, { options, popup, shop }, pageLog, fake?.recent ?? []);
 });
 
 test.afterAll(async () => {

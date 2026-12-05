@@ -218,6 +218,12 @@ export class FakeHomeAssistant {
     /** "Lock all" requests counted per user, like the integration's `lock_seq` (M5). */
     this.lockSeqs = new Map();
     this.sockets = new Set();
+    /**
+     * Last requests and WebSocket messages, for a failed test's report
+     * (e2e/diagnostics.ts): method, path, status, client and message type
+     * only, never tokens or bodies.
+     */
+    this.recent = [];
     // The panel harness signs in with a long-lived token of the same user.
     const panelRefresh = this.#issueRefresh(
       TEST_USER.id,
@@ -248,11 +254,13 @@ export class FakeHomeAssistant {
     await new Promise((done) => this.server.listen(port, '127.0.0.1', done));
     this.port = this.server.address().port;
     this.origin = `http://127.0.0.1:${this.port}`;
+    this.#note('server started');
     return this;
   }
 
   /** "Turn Home Assistant off": refuse everything until start() again. */
   async stop() {
+    this.#note('server stopping');
     for (const session of this.sessions) session.conn.destroy();
     this.sessions.clear();
     for (const socket of this.sockets) socket.destroy();
@@ -297,6 +305,18 @@ export class FakeHomeAssistant {
   refreshById(id) {
     for (const record of this.refreshTokens.values()) if (record.id === id) return record;
     return undefined;
+  }
+
+  #note(line) {
+    this.recent.push(`${new Date().toISOString().slice(11, 23)} ${line}`);
+    if (this.recent.length > 400) this.recent.shift();
+  }
+
+  /** Who sent a request, for the log: the client of its bearer token, if any. */
+  #sender(request) {
+    const header = request.headers.authorization ?? '';
+    const auth = header.startsWith('Bearer ') ? this.#authenticate(header.slice(7)) : null;
+    return auth ? this.#clientOf(auth.refresh.id) : '-';
   }
 
   /** 'extension' for tokens issued to the chromiumapp.org client, else 'panel'. */
@@ -560,6 +580,14 @@ export class FakeHomeAssistant {
   async #handle(request, response) {
     const url = new URL(request.url ?? '/', 'http://localhost');
     const path = url.pathname;
+    const what = `${request.method} ${path} (${this.#sender(request)})`;
+    const started = Date.now();
+    this.#note(`→ ${what}`);
+    response.on('close', () =>
+      this.#note(
+        `${response.writableFinished ? `← ${response.statusCode}` : '✕ dropped'} ${what} ${Date.now() - started} ms`,
+      ),
+    );
 
     if (path === '/auth/authorize' && request.method === 'GET')
       return this.#authorizePage(url, response);
@@ -934,10 +962,15 @@ export class FakeHomeAssistant {
         `Sec-WebSocket-Accept: ${wsAccept(key)}\r\n\r\n`,
     );
     const session = { conn: null, userId: null, refreshId: null, subscriptions: new Set() };
+    const who = () => (session.refreshId ? this.#clientOf(session.refreshId) : '-');
+    this.#note('ws open');
     session.conn = new WsConnection(
       socket,
       (text) => this.#wsMessage(session, text),
-      () => this.sessions.delete(session),
+      () => {
+        this.#note(`ws closed (${who()})`);
+        this.sessions.delete(session);
+      },
     );
     session.conn.send({ type: 'auth_required', ha_version: HA_VERSION });
   }
@@ -952,6 +985,7 @@ export class FakeHomeAssistant {
     if (!session.userId) {
       const auth = message.type === 'auth' ? this.#authenticate(message.access_token) : null;
       if (!auth || this.offlineClients.has(this.#clientOf(auth.refresh.id))) {
+        this.#note('ws auth_invalid');
         session.conn.send({ type: 'auth_invalid', message: 'Invalid access token or password' });
         session.conn.close();
         return;
@@ -959,10 +993,12 @@ export class FakeHomeAssistant {
       session.userId = auth.user.id;
       session.refreshId = auth.refresh.id;
       this.sessions.add(session);
+      this.#note(`ws auth_ok (${this.#clientOf(auth.refresh.id)})`);
       session.conn.send({ type: 'auth_ok', ha_version: HA_VERSION });
       return;
     }
     const { id, type } = message;
+    this.#note(`ws ${type} (${this.#clientOf(session.refreshId)})`);
     const ok = (result = null) => session.conn.send({ id, type: 'result', success: true, result });
     const fail = (code) =>
       session.conn.send({ id, type: 'result', success: false, error: { code, message: code } });

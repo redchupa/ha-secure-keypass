@@ -33,6 +33,7 @@ import {
 import { argon2d, argon2id } from 'hash-wasm';
 import * as kdbxweb from 'kdbxweb';
 import { expectAccessible } from './a11y';
+import { PageLog, saveDiagnostics } from './diagnostics';
 import { FakeHomeAssistant, TEST_USER } from './fake-ha.mjs';
 import { startSite } from './site.mjs';
 
@@ -78,6 +79,7 @@ let shop: Page;
 let popup: Page;
 let options: Page;
 let shopTabId = -1;
+const pageLog = new PageLog();
 
 const extensionUrl = (path: string) => `chrome-extension://${EXTENSION_ID}/${path}`;
 const frame = (page: Page): FrameLocator => page.frameLocator('ha-secure-keypass-panel iframe');
@@ -197,6 +199,9 @@ test.beforeAll(async () => {
   shop = await context.newPage();
   popup = await context.newPage();
   options = await context.newPage();
+  for (const [name, page] of Object.entries({ panel, shop, popup, options })) {
+    pageLog.watch(name, page);
+  }
   if (process.env.HASKP_E2E_DEBUG) {
     for (const [name, page] of Object.entries({ panel, shop, popup, options })) {
       page.on('console', (message) =>
@@ -207,6 +212,11 @@ test.beforeAll(async () => {
     context.on('serviceworker', (worker) => console.log(`[sw] ${worker.url()}`));
   }
   await options.goto(extensionUrl('options.html'));
+});
+
+// A failure on the CI runner leaves what each page showed and the fake's log.
+test.afterEach(async ({}, testInfo) => {
+  await saveDiagnostics(testInfo, { panel, popup, options, shop }, pageLog, fake?.recent ?? []);
 });
 
 test.afterAll(async () => {
