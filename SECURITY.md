@@ -159,9 +159,10 @@ page integration (permission for all sites).
   "No passkeys" and autofill-style passkey prompts (conditional UI). With
   "Let the browser handle requests the vault cannot answer" on, the default,
   Chrome also answers for frames from another origin, a signed-out
-  extension, algorithms the extension doesn't support, sites with no passkey
-  in the vault, and when you choose "Use another device" (a phone or a
-  security key). With it off, the extension refuses those instead.
+  extension, algorithms the extension doesn't support and sign-ins on sites
+  with no passkey in the open vault, and the window offers "Use another
+  device" (a phone or a security key). With it off, the extension refuses
+  those requests and the window has no "Use another device".
 - **What sites see:** "none" attestation with an all-zero AAGUID, so the
   passkey shows up as an anonymous authenticator (KeePassXC puts its own
   AAGUID there). The backup flags (BE, BS) say the passkey is backed up,
