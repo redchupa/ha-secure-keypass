@@ -342,6 +342,8 @@ describe('menu frame size (M7 follow-up)', () => {
         listeners.set(type, listener);
       });
       vi.stubGlobal('removeEventListener', (type: string) => listeners.delete(type));
+      vi.stubGlobal('innerWidth', 340);
+      vi.stubGlobal('innerHeight', 147);
     });
 
     afterEach(() => {
@@ -380,6 +382,35 @@ describe('menu frame size (M7 follow-up)', () => {
       expect([guard.armed, guard.settling]).toEqual([false, false]);
       guard.disconnect();
       expect(listeners.has('resize')).toBe(false);
+    });
+
+    it('stays unarmed while the frame has a size its resize event has not reported', async () => {
+      const { ARM_DELAY_MS, RESIZE_SETTLE_MS, VisibilityGuard } =
+        await import('../src/shared/page-ui');
+      const states: boolean[] = [];
+      const guard = new VisibilityGuard({} as Element, (armed) => states.push(armed), {
+        resizes: true,
+      });
+      show(true);
+      vi.advanceTimersByTime(ARM_DELAY_MS + 50);
+      expect(guard.armed).toBe(true);
+
+      // The frame has its new height before the reply to the menu comes back,
+      // and its resize event runs a few frames later (a click in between was
+      // refused once the event came: seen in CI).
+      const release = guard.hold();
+      vi.stubGlobal('innerHeight', 300);
+      release();
+      expect([guard.armed, guard.settling, states.at(-1)]).toEqual([false, true, false]);
+      vi.advanceTimersByTime(RESIZE_SETTLE_MS * 2);
+      expect([guard.armed, states.at(-1)]).toEqual([false, false]);
+      // The event: the settle time starts there.
+      listeners.get('resize')!();
+      vi.advanceTimersByTime(RESIZE_SETTLE_MS - 50);
+      expect([guard.armed, guard.settling]).toEqual([false, true]);
+      vi.advanceTimersByTime(100);
+      expect([guard.armed, guard.settling, states.at(-1)]).toEqual([true, false, true]);
+      guard.disconnect();
     });
 
     it('ignores resize events unless told the frame changes size (banner)', async () => {

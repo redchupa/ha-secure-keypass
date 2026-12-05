@@ -40,16 +40,21 @@ interface VisibilityEntry extends IntersectionObserverEntry {
 export const ARM_DELAY_MS = 400;
 
 /**
- * Chrome drops clicks in a frame that tracks its visibility (as these pages
- * do) for 500 ms after the frame changes size or moves, so that a frame moved
- * under the pointer cannot be clicked. A guard told about size changes
- * (`resizes`) stays unarmed a little longer than that after each one: it is
- * armed only when a click would really reach the page.
+ * A frame that has just taken a new size (asked for by the page in it, or
+ * forced on it by the page around it) has just changed what is under the
+ * pointer. A guard told about size changes (`resizes`) is not armed while the
+ * frame has a size that no resize event has reported yet, nor for this long
+ * after that event.
  */
 export const RESIZE_SETTLE_MS = 600;
 
 export class VisibilityGuard {
   readonly supported: boolean;
+  /** Told about size changes. */
+  readonly #resizes: boolean;
+  /** The frame size at its last resize event (`resizes`). */
+  #width = 0;
+  #height = 0;
   #since: number | null = null;
   /** Not armed before this time (performance.now()): the frame changed size. */
   #settled = 0;
@@ -59,6 +64,8 @@ export class VisibilityGuard {
   #timer: ReturnType<typeof setTimeout> | undefined;
   readonly #onChange: (armed: boolean) => void;
   readonly #onResize = (): void => {
+    this.#width = innerWidth;
+    this.#height = innerHeight;
     this.#settled = performance.now() + RESIZE_SETTLE_MS;
     this.#update();
   };
@@ -72,10 +79,15 @@ export class VisibilityGuard {
     this.supported =
       typeof IntersectionObserverEntry !== 'undefined' &&
       'isVisible' in IntersectionObserverEntry.prototype;
+    this.#resizes = this.supported && options.resizes === true;
     if (!this.supported) return;
-    // Registered before any other resize listener of the page: the settle
-    // time is set before anything waiting for the new size runs.
-    if (options.resizes) addEventListener('resize', this.#onResize);
+    if (this.#resizes) {
+      this.#width = innerWidth;
+      this.#height = innerHeight;
+      // Registered before any other resize listener of the page: the settle
+      // time is set before anything waiting for the new size runs.
+      addEventListener('resize', this.#onResize);
+    }
     const init = {
       threshold: [0, 0.99, 1],
       trackVisibility: true,
@@ -104,17 +116,18 @@ export class VisibilityGuard {
       this.#since !== null &&
       this.#holds === 0 &&
       now - this.#since >= ARM_DELAY_MS &&
-      now >= this.#settled
+      now >= this.#settled &&
+      !this.#resizePending()
     );
   }
 
   /**
-   * Not armed for now because the frame is taking a new size (hold() or a
-   * resize event), which is nothing the page did: Chrome drops clicks then
-   * too. A click now is refused without warning the user.
+   * Not armed for now because the frame is taking a new size (hold(), a size
+   * not reported yet, a recent resize event). A click now is refused without
+   * the warning, which is for a page that hides or covers the frame.
    */
   get settling(): boolean {
-    return this.#holds > 0 || performance.now() < this.#settled;
+    return this.#holds > 0 || performance.now() < this.#settled || this.#resizePending();
   }
 
   /**
@@ -139,12 +152,22 @@ export class VisibilityGuard {
     removeEventListener('resize', this.#onResize);
   }
 
+  /**
+   * The frame already has another size than at its last resize event: that
+   * event, which starts the settle time, is still to come (the new size shows
+   * in innerHeight up to a few frames earlier).
+   */
+  #resizePending(): boolean {
+    return this.#resizes && (innerWidth !== this.#width || innerHeight !== this.#height);
+  }
+
   /** Reports the state now and, while it may still arm, again when it can. */
   #update(): void {
     clearTimeout(this.#timer);
     const armed = this.armed;
     this.#onChange(armed);
-    if (armed || this.#since === null || this.#holds > 0) return;
+    // A size not reported yet arms through its resize event (#onResize).
+    if (armed || this.#since === null || this.#holds > 0 || this.#resizePending()) return;
     const at = Math.max(this.#since + ARM_DELAY_MS, this.#settled);
     this.#timer = setTimeout(() => this.#update(), Math.max(0, at - performance.now()) + 20);
   }

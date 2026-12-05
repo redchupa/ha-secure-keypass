@@ -14,8 +14,8 @@
  *
  * The frame opens at menuHeightEstimate(), the menu's exact height for a
  * list of logins or a one-line message (MENU_LAYOUT is the menu's own CSS),
- * so that most menus are never resized: Chrome ignores clicks in a frame
- * that tracks its visibility for 500 ms after the frame changes size.
+ * so that most menus are never resized: a menu that is resized takes no
+ * click until its new size has settled (VisibilityGuard, page-ui.ts).
  *
  * The page can measure the frame. Its height tells how many logins are
  * listed (up to five fit) and which view is shown, never any vault text:
