@@ -714,6 +714,49 @@ ha-secure-keypass/
 
 **수락**: 공개 WebAuthn 데모 사이트에서 등록·로그인, KeePassXC가 만든 패스키 항목으로 로그인.
 
+**구현 메모** (2026-12-05, 사용자 위임으로 결정)
+- 흐름: 페이지 MAIN 월드 스크립트(`passkeys-page.js`)가 `navigator.credentials.create/get`을 감싸고, 같은 문서의 격리 월드 중계 스크립트(`passkeys-relay.js`)가 요청을 서비스워커로 보낸다. 둘 다 `document_start`, 모든 프레임이고, 2단계 권한과 "패스키" 설정이 함께 켜져 있을 때만 등록한다. 서비스워커는 출처를 `sender`로 계산하고(I4) RP ID·보안 컨텍스트·사이트 규칙을 검사한 뒤 확인 창을 연다. 요청마다 확장 포트 하나(`haskp-passkey`)를 연다: 페이지가 요청을 취소하거나 떠나면 포트가 끊겨 서비스워커가 확인 창을 닫고(`AbortError`), 확장이 업데이트돼 연결할 수 없으면 기본 동작으로 넘긴다. 키 생성과 서명은 금고가 열린 offscreen 엔진이 한다. 개인 키는 엔진 밖으로 나가지 않고, 페이지에는 결과 자격 증명(사이트가 원래 받는 공개 데이터)만 간다(I3)
+- 확인 창: 페이지가 덮거나 대신 누를 수 없는 별도 확장 창(`passkey.html`, HTTP 인증·빠른 잠금 해제와 같은 방식). 출처는 서비스워커가 계산한 값을 보이고, RP 이름·사용자 이름은 페이지가 준 값이라 글자로만 그린다(I9). 금고가 잠겨 있으면 창에서 바로 연다(마스터 비밀번호·키 파일·세션 PIN). 창을 닫으면 취소
+- 형식은 KeePassXC `BrowserPasskeys`·`PasskeyUtils`·`BrowserCbor`를 옮겼다(GPL 표기, `packages/core/src/passkeys/`): clientDataJSON 직렬화 순서, authData(rpIdHash, 플래그 UP·UV·BE·BS·AT, 서명 횟수 0), `none` 증명, COSE 키(ES256 EC2·RS256 RSA·EdDSA OKP), 서명 대상 `authData ‖ SHA-256(clientDataJSON)`, ES256 서명은 DER. CBOR 인코더·디코더는 직접 만든다(부록 C). 키는 WebCrypto로 만들고 서명한다(I7). 새 키는 PKCS#8 PEM으로 저장하는데 Botan `PEM_encode`와 같이 64자마다 줄을 바꾼다. 읽을 때는 줄바꿈 없는 PEM도 받고, 알고리즘은 PKCS#8 안의 OID로 고른다. 알고리즘은 페이지 목록에서 지원하는 첫 번째, 목록이 비면 ES256. EdDSA는 WebCrypto Ed25519가 있는 크롬에서만 쓰고, 없으면 지원 목록에서 뺀다
+- AAGUID는 0 16바이트("none" 증명의 익명 값)다. KeePassXC의 AAGUID를 쓰면 사이트가 "KeePassXC"로 표시하고, 이 확장만의 AAGUID는 사용자를 가려내는 표지가 된다
+- 저장은 KeePassXC와 같다: `KPEX_PASSKEY_USERNAME`, `_CREDENTIAL_ID`·`_PRIVATE_KEY_PEM`·`_USER_HANDLE`(보호), `_RELYING_PARTY`, `_FLAG_BE`=`1`, `_FLAG_BS`=`1`, 태그 `Passkey`, 새 항목 제목 `<RP 이름> (Passkey)`, 사용자 이름, URL = 출처. 그룹은 "패스키 기본 그룹" 설정(KeePassXC-Browser `defaultPasskeyGroup`, 로그인 기본 그룹처럼 그룹 id)이고, 비어 있으면 로그인을 저장하는 그룹이다. 확인 창에서 그룹을 바꿀 수 있다. 읽을 때는 StrongBox 호환 `KPEX_PASSKEY_GENERATED_USER_ID`·`KPXC_PASSKEY_USERNAME`을 먼저 보고, BE·BS 속성이 없으면 켠 것으로 본다(KeePassXC와 같음). 같은 RP에 같은 사용자 핸들이 있으면 새 항목과 덮어쓰기 중에 고른다. 휴지통 항목은 쓰지 않는다
+- KeePassXC와 일부러 다르게 한 것:
+  - 등록 응답의 `getAuthenticatorData()`는 증명 객체 안의 전체 authData를 준다(KeePassXC는 짧은 판을 준다)
+  - 확장은 `credProps`(`{rk:true}`)만 지원한다. `uvm`·`prf`는 지원하지 않아 authData에 확장 출력이 없고 ED 플래그는 꺼져 있다
+  - `excludeCredentials`에 걸리면 사용자가 확인한 뒤 `InvalidStateError`(명세)를 낸다
+  - 다른 출처 iframe은 처리하지 않고 기본 동작으로 넘긴다. 같은 출처인 하위 프레임은 처리한다
+  - 관련 출처 요청(WebAuthn L3, KeePassXC-Browser `getPasskeysRelatedOrigins`)은 RP ID가 출처의 등록 가능한 접미사가 아닐 때만 `https://<RP ID>/.well-known/webauthn`을 받아(쿠키·리퍼러·리디렉션 없음, 5초) 명세대로 확인한다(레이블 5개)
+- 기본 동작으로 넘기기(`passkeysFallback`, 기본 켬, KeePassXC-Browser와 같음)는 다음 경우 원래 `navigator.credentials`를 부른다. 끄면 `NotAllowedError`를 낸다
+  - 이 사이트의 패스키가 없을 때(허용 목록과 맞는 것이 없을 때 포함)
+  - 사용자가 확인 창에서 "다른 기기 사용"을 고를 때
+  - 확장이 처리할 수 없을 때(로그아웃, 다른 출처 프레임, 지원하지 않는 알고리즘)
+
+  조건부 UI(`mediation: 'conditional'`)는 늘 원래 함수로 넘긴다. 확장이 처리하는 페이지에서 `isConditionalMediationAvailable`은 false, `isUserVerifyingPlatformAuthenticatorAvailable`은 true로 둔다(KeePassXC-Browser와 같음). `getClientCapabilities()`(WebAuthn L3)도 같은 뜻으로 `conditionalCreate`·`conditionalGet`을 false, `passkeyPlatformAuthenticator`·`userVerifyingPlatformAuthenticator`를 true로 덧씌운다(처리 여부는 2초 동안 기억). UV 플래그는 늘 켠다: 마스터 키로 연 금고에서 사용자가 확인 창의 버튼을 눌러야만 서명한다
+
+  확인 창 뒤에 기본 동작으로 넘길 때는 서비스워커가 그 탭에 포커스를 돌려주고, 페이지 스크립트는 문서가 포커스를 받을 때까지(최대 3초) 기다린 뒤 원래 함수를 부른다. 크롬 자체의 패스키 창은 포커스된 문서에서만 열린다
+- 설정은 확장에만 있고 설정 파일로 옮길 수 있다:
+  - `passkeys`(기본 꺼짐, KeePassXC-Browser와 같음, I10)
+  - `passkeysFallback`(기본 켬)
+  - `defaultPasskeyGroup`
+  - `passkeysAllowLocalhost`(기본 꺼짐, KeePassXC `Browser_AllowLocalhostWithPasskeys`)
+  - 사이트 규칙 수준 "패스키 무시"(KeePassXC-Browser `ignorePasskeys`)
+- 패널(`.passkey`는 KeePassXC JSON: 키 정렬, 네 칸 들여쓰기, 끝 줄바꿈):
+  - 항목 편집기의 패스키 탭: RP·사용자·자격 증명 id·키 종류(PKCS#8에서 읽음)·아이디 없이 로그인 여부·BE·BS. `.passkey`로 가져오기, 바꾸기(묻고), 지우기(묻고), 내보내기(개인 키가 암호화되지 않는다고 경고한 뒤)
+  - 이 탭은 저장 전 편집 내용(고급 탭과 같은 속성 목록과 태그)을 고친다. 저장하면 그 목록이 항목의 속성 전체가 되므로 두 탭이 어긋나지 않고, 취소하면 그대로다. 내보내기도 편집 중인 제목·URL을 쓴다. 지우기는 태그 `Passkey`와, M3 Bitwarden 가져오기가 그때 언어로 붙인 패스키 태그도 뗀다
+  - 더 보기 › 패스키 가져오기(KeePassXC `PasskeyImportDialog`): KeePassXC는 한 번에 한 파일이지만, 여기서는 여러 개를 zip 하나로 내보내므로 여러 `.passkey` 파일과 그 zip을 한 번에 받는다(zip 안의 `.passkey`만, 파일당 64 KiB, 1000개까지). 파일마다 고른 그룹에 새 항목이 생기고, 그룹을 고르지 않거나 휴지통 안이면 KeePassXC의 `Imported Passkeys` 그룹이다. 읽을 수 있는 파일이 하나면 고른 그룹의 기존 항목에 넣을 수 있다(이전 상태는 히스토리). 읽을 수 없는 파일은 이유와 함께 목록에 남고 건너뛴다. 가져오기 마법사에 `.passkey` 파일을 넣으면 이 창으로 안내한다
+  - 리포트 › 패스키(KeePassXC `ReportsWidgetPasskeys`): 개인 키가 있는 휴지통 밖 항목. 만료된 항목은 "만료된 것도 보기"일 때만. 고른 항목 편집, 내보내기(경고 뒤, 하나는 `.passkey`, 여러 개는 zip 하나), 삭제, 여기서 가져오기
+  - 카드(읽기 전용)는 가져오지도 내보내지도 않는다. 내보내기는 프레임 안의 내려받기이고 셸 메시지에는 개인 키가 없다(I2)
+- 시험:
+  - KeePassXC `TestPasskeys` 벡터: 같은 입력이면 같은 증명 객체 바이트, RSA 서명이 같고, EC 서명은 검증된다
+  - e2e 신뢰 당사자(`e2e/site-m8.mjs`, 검증은 core와 따로 `node:crypto`로): ES256·EdDSA·RS256 등록과 로그인, 제외 목록, 같은 사용자 덮어쓰기, 취소·창 닫기·페이지 취소, 사이트 규칙, 기본 동작으로 넘기기(CDP 가상 인증기), 잠긴 금고
+  - KeePassXC가 쓴 항목: KeePassXC-Browser와 같은 속성으로 항목을 만들어 XML로 넘기고 `keepassxc-cli import`로 KeePassXC가 KDBX를 직접 쓰게 한 뒤(`TestPasskeys`의 EC 키와 자격 증명 id), 그 금고를 확장에서 열어 신뢰 당사자에 로그인한다(BE·BS 플래그까지). keepassxc-cli가 있는 CI에서 돈다(`HASKP_REQUIRE_KEEPASSXC=1`이면 건너뛰지 않는다)
+  - 패널 e2e: 편집기 탭(가져오기·내보내기·바꾸기·지우기, 저장된 금고를 열어 KeePassXC 속성과 보호 여부 확인), 가져오기 창(여러 파일, zip, 기존 항목), 리포트 › 패스키(목록, 경고 뒤 zip 내보내기, 삭제), 가져오기 마법사 안내, 새 화면의 접근성 검사
+  - 실제 크롬으로 webauthn.io에서 등록하고 로그인한다
+- 실제 크롬 확인(2026-12-05, 브랜드 크롬 158 + 개발용 HA 2026.11.3, 공개 데모 `webauthn.io`, 무작위 시험용 아이디, [docs/MANUAL_CHECKS.md](docs/MANUAL_CHECKS.md) 39–41): 패스키 기본 꺼짐·넘기기 기본 켬·localhost 기본 꺼짐, 켜면 두 스크립트 등록. 등록(잠긴 금고를 확인 창에서 열고 이어 감, 사이트 검증 `verified: true`, 운영체제 창 없음), 아이디로 로그인, 아이디 없이 로그인, 제외 목록(사이트가 "previously registered"로 거부) 통과. HA에 올라간 금고를 열어 KeePassXC 모양(보호 속성, BE·BS, 태그, 제목·URL)과 Ed25519 키를 확인했다(webauthn.io는 `[-8, -7, -257]`을 주고 알고리즘 선택이 없어 EdDSA만 실제 사이트로 봤다)
+  - 발견: 확인 창의 "새 항목으로" 라디오가 창 너비로 늘어났다. 공용 입력 스타일(`shared/ui.ts`의 `width: 100%`·`min-height`)이 라디오에도 걸렸다. 체크박스·슬라이더처럼 빼고 e2e에 크기 검사를 넣었다. e2e의 접근성 검사는 이름·역할·대비만 보므로 모양 문제는 잡지 못했다
+  - 환경: "다른 기기 사용"은 창을 닫고 탭에 포커스를 돌려주지만, 자동화한 크롬에서는 크롬 자체 패스키 창이 뜨지 않고 약 1초 뒤 `NotAllowedError`가 났다. 확장의 패스키를 끄고 같은 요청을 보내도 같아서(Windows 보안 창 없음) 사람 확인(40번)으로 남겼다. 확장은 확인 창을 440×600으로 요청하지만, 이 크롬에서는 드라이버가 준 `--window-size=1280,900` 크기로 열렸다. 그래서 CDP로 440×600에 맞춰 화면을 봤다
+  - `chrome.runtime.reload()`는 CDP로 로드한 압축 해제 확장을 꺼진 상태로 남긴다. 고친 빌드는 제거한 뒤 다시 로드했다(시험 방법의 문제, 확장 코드와 무관)
+
 ### M9 — 여러 금고와 가족 공유
 
 - 사용자당 여러 금고, `AutoOpen` 연결 금고 자동 열기

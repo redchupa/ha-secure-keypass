@@ -120,7 +120,7 @@
 | 유출 확인(오프라인 파일) | `src/core/HibpOffline` | ⏳ | M10 | |
 | 통계 | `src/core/DatabaseStats`, `ReportsWidgetStatistics` | ✅ | M6 | 소유자가 켜면 개수와 다음 만료를 HA 센서로(N) · `packages/core/test/reports.test.ts`, `packages/frame/test/controller-m6.test.ts`, `e2e/panel-m6.spec.ts` |
 | 브라우저 통계 | `ReportsWidgetBrowserStatistics` | ✅ | M6 | 기억한 허용·거부 지우기 포함 · `packages/core/test/reports.test.ts`, `packages/frame/test/controller-m6.test.ts` |
-| 패스키 목록 | `ReportsWidgetPasskeys` | ✅ | M8 | |
+| 패스키 목록 | `ReportsWidgetPasskeys` | ✅ | M8 | 리포트 › 패스키: 제목·경로·사용자·RP·주소, 만료된 항목은 "만료된 것도 보기"일 때만. 고른 항목 편집, `.passkey` 내보내기(경고 뒤, 여러 개는 zip 하나), 삭제, 여기서 가져오기 · `packages/core/test/passkeys.test.ts`, `packages/frame/test/controller-m8.test.ts`, `e2e/panel-m8.spec.ts` |
 | 리포트에서 편집·제외 | `src/gui/reports/` | ✅ | M6 | 항목 열기, 제외·포함, 지금 만료(`GuiTools::expireEntries`) · `packages/core/test/reports.test.ts`, `packages/frame/test/controller-m6.test.ts` |
 
 ## F. 가져오기·내보내기·백업
@@ -197,10 +197,10 @@
 | 2단계 로그인에서 이동 후에도 계정 유지 | `background/page.js` `redirectAllowance`(3) | ✅ | M4 | 저장 대기 60초·페이지 이동 3번, 1단계 아이디를 같은 출처의 비밀번호 단계와 합친다 · `packages/extension/test/page-integration.test.ts`, `e2e/extension-m4.spec.ts` |
 | SPA·동적 폼 감지 | `content/observer-helper.js`, `useObserver` | ✅ | M4 | MutationObserver, 처음 보는 칸을 누르면 바로 다시 찾기 · `e2e/extension-m4.spec.ts` |
 | 사전 정의 사이트(필드 감지 예외 목록) | `common/sites.js`, `usePredefinedSites` | ✅ | M4 | 두 목록(2단계 로그인, 개선된 칸 찾기)을 옮김(GPL 표기, NOTICE). 사이트별 예외 코드는 옮기지 않음 · `packages/extension/test/page-integration.test.ts` |
-| 사이트별 설정: 무시(없음·일반·전체·자동 제출·패스키), 사용자명만, 개선된 필드 감지, iframe 허용 | `options/options.js` `sitePreferences`, `common/global.js` `IGNORE_*` | ✅ | M4 | 옵션 › 사이트 규칙. "이 사이트 안 함" = 일반 무시. 패스키 무시는 M8 · `packages/extension/test/page-integration.test.ts`, `e2e/extension-m4.spec.ts` |
+| 사이트별 설정: 무시(없음·일반·전체·자동 제출·패스키), 사용자명만, 개선된 필드 감지, iframe 허용 | `options/options.js` `sitePreferences`, `common/global.js` `IGNORE_*` | ✅ | M4 | 옵션 › 사이트 규칙. "이 사이트 안 함" = 일반 무시. 패스키 무시(M8)와 전체 무시는 그 사이트의 패스키 요청을 브라우저에 넘긴다 · `packages/extension/test/page-integration.test.ts`, `e2e/extension-m4.spec.ts`, `packages/extension/test/passkeys.test.ts`, `e2e/extension-m8.spec.ts` |
 | TOTP 필드 입력·아이콘·자동완성 | `content/totp-field.js`, `content/totp-autocomplete.js`, `showOTPIcon`, `autoFillSingleTotp` | ✅ | M4 | `one-time-code`와 KeePassXC-Browser 규칙, 나뉜 코드 칸, 자동 입력은 기본 꺼짐 · `e2e/extension-m4.spec.ts` |
 | HTTP 기본 인증(계정 선택 창, 자동 입력·전송) | `background/httpauth.js`, `popups/popup_httpauth.*`, `autoFillAndSend` | ✅ | M4 | 자동 전송 기본 꺼짐 · `e2e/extension-m4.spec.ts` |
-| 패스키 사용, 브라우저 기본 동작으로 넘기기, 기본 패스키 그룹 | `content/passkeys*.js`, `passkeys`, `passkeysFallback`, `defaultPasskeyGroup` | ✅ | M8 | |
+| 패스키 사용, 브라우저 기본 동작으로 넘기기, 기본 패스키 그룹 | `content/passkeys*.js`, `passkeys`, `passkeysFallback`, `defaultPasskeyGroup` | ✅ | M8 | 옵션 › 패스키(기본 꺼짐, I10). 넘기기(기본 켬): 이 사이트의 패스키가 없을 때, 확인 창에서 "다른 기기 사용"을 고를 때, 확장이 처리할 수 없을 때(로그아웃, 다른 출처 프레임, 지원하지 않는 알고리즘) 원래 `navigator.credentials`를 부른다. 조건부 UI는 늘 브라우저로. 기본 그룹은 로그인 기본 그룹과 같은 방식(비면 로그인을 저장하는 그룹)이고 확인 창에서 바꿀 수 있다 · `packages/extension/test/passkeys.test.ts`, `e2e/extension-m8.spec.ts` |
 | 기본 비밀번호 관리자로 설정(브라우저 저장 끄기) | `defaultPasswordManager`, `common/global_ui.js`(`privacy.services.passwordSavingEnabled`) | ✅ | M4 | 옵션 › 크롬 비밀번호 저장, 선택 권한 `privacy` · 사람 확인([MANUAL_CHECKS](MANUAL_CHECKS.md)) |
 | 가져온 계정 메모리 정리 시간 | `clearCredentialsTimeout`(10초) | 🔁 | M2 | 자동 잠금(확장을 안 쓴 지 N분, 화면 잠금)으로 대신한다. 엔진은 값을 입력할 때만 한 항목을 꺼낸다 |
 | 알림, 시작 가이드, 문제 해결 가이드 | `showNotifications`, `options/getting_started.*` | ✅ | M2, M7 | M2: 옵션 화면 안내 문구와 오류 문구. M7: 옵션의 시작 가이드(주소·접근 허용·로그인·금고·잠금 해제 5단계, 두 단계 권한 설명, 다 하면 접힘) · `e2e/extension.spec.ts` |
@@ -215,13 +215,13 @@
 
 | 기능 | 원본 위치 | 처리 | M | 비고 |
 |---|---|---|---|---|
-| 패스키 등록(확인 화면) | `src/browser/BrowserPasskeys`, `BrowserPasskeysConfirmationDialog` | ✅ | M8 | |
-| 패스키로 로그인 | 같음 | ✅ | M8 | |
-| 사이트당 여러 패스키, 기존 패스키 갱신 | `docs/topics/Passkeys.adoc` | ✅ | M8 | |
-| 알고리즘 ES256·EdDSA·RS256 | `BrowserPasskeys` | ✅ | M8 | |
-| 저장 속성 `KPEX_PASSKEY_*` | `src/core/EntryAttributes` | ✅ | M8 | KeePassXC와 호환 |
-| `.passkey` 내보내기·가져오기 | `src/gui/passkeys/` | ✅ | M8 | |
-| localhost 허용 | `Config::Browser_AllowLocalhostWithPasskeys` | ✅ | M8 | |
+| 패스키 등록(확인 화면) | `src/browser/BrowserPasskeys`, `BrowserPasskeysConfirmationDialog` | ✅ | M8 | 페이지 MAIN 월드에서 `navigator.credentials.create`를 감싸고, 페이지가 덮을 수 없는 확장 창에서 확인한다(출처는 서비스워커가 `sender`로 계산, RP·사용자 이름은 글자로만). 잠겨 있으면 그 창에서 연다. 키는 offscreen 엔진이 만들고 개인 키는 엔진 밖으로 나가지 않는다 · `packages/core/test/passkeys.test.ts`, `packages/extension/test/passkeys.test.ts`, `e2e/extension-m8.spec.ts`, 실제 크롬·webauthn.io는 [MANUAL_CHECKS.md](MANUAL_CHECKS.md) |
+| 패스키로 로그인 | 같음 | ✅ | M8 | 허용 목록·RP ID로 찾고(휴지통·숨긴 항목 제외), 확인 창에서 고른 하나로 엔진이 서명한다. 잠겨 있으면 창에서 열고 이어서 로그인 · `packages/core/test/passkeys.test.ts`(KeePassXC `testGet`), `packages/extension/test/passkeys.test.ts`, `e2e/extension-m8.spec.ts` |
+| 사이트당 여러 패스키, 기존 패스키 갱신 | `docs/topics/Passkeys.adoc` | ✅ | M8 | 같은 RP·사용자 핸들이면 새 항목과 그 항목 덮어쓰기 중에 고른다(이전 상태는 히스토리). `excludeCredentials`에 걸리면 알린 뒤 `InvalidStateError` · `packages/extension/test/passkeys.test.ts`, `e2e/extension-m8.spec.ts` |
+| 알고리즘 ES256·EdDSA·RS256 | `BrowserPasskeys` | ✅ | M8 | WebCrypto(I7). EdDSA는 WebCrypto Ed25519가 있는 크롬에서만. KeePassXC `TestPasskeys` 벡터와 같은 증명 객체·RSA 서명 · `packages/core/test/passkeys.test.ts`, `e2e/extension-m8.spec.ts`(신뢰 당사자가 따로 검증) |
+| 저장 속성 `KPEX_PASSKEY_*` | `src/core/EntryAttributes` | ✅ | M8 | KeePassXC와 호환(자격 증명 id·개인 키·사용자 핸들 보호, BE·BS `1`, 태그 `Passkey`). StrongBox 이름을 먼저 읽고, BE·BS가 없으면 켠 것으로 본다. KeePassXC CLI가 쓴 항목으로 로그인(CI) · `packages/core/test/passkeys.test.ts`, `e2e/extension-m8.spec.ts`, `e2e/panel-m8.spec.ts` |
+| `.passkey` 내보내기·가져오기 | `src/gui/passkeys/` | ✅ | M8 | KeePassXC JSON(키 정렬, 네 칸 들여쓰기). 패널: 항목 편집기 › 패스키(저장 전 편집 내용에서 가져오기·바꾸기·지우기·내보내기), 더 보기 › 패스키 가져오기(여러 파일과 여기서 내보낸 zip, 기본 그룹 `Imported Passkeys` 또는 그 그룹의 기존 항목), 리포트 › 패스키에서 내보내기(여러 개는 zip) · `packages/core/test/passkeys.test.ts`, `packages/frame/test/controller-m8.test.ts`, `e2e/panel-m8.spec.ts` |
+| localhost 허용 | `Config::Browser_AllowLocalhostWithPasskeys` | ✅ | M8 | 옵션 › 패스키 › localhost 허용(기본 꺼짐). HTTP는 `localhost`·`*.localhost`만 · `packages/core/test/passkeys.test.ts`(`testAllowLocalhostWithPasskeys`), `packages/extension/test/passkeys.test.ts` |
 
 ## I. 잠금과 보안 설정
 

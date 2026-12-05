@@ -364,3 +364,66 @@ offscreen 문서에는 `chrome.runtime`의 메시지 기능만 있다(`getURL`·
 - **확장 진단 정보**: 버전, 상태, 바뀐 스위치·고정 선택지만(주소·이름·id·사이트·항목 수 없음, I6, `shared/diagnostics.ts`). 옵션에서 복사한다
 - **`engine.scheme`** (offscreen → 서비스워커): `{dark}`. 서비스워커는 `prefers-color-scheme`을 볼 수 없어 offscreen 문서가 알려 주고, 모노크롬 툴바 아이콘(검정·흰색)을 고른다
 - **릴리스 파일**: `scripts/make-release.mjs`가 `ha_secure_keypass.zip`(통합, zip 루트 = 통합 폴더 내용), `ha-secure-keypass-extension-<버전>.zip`(manifest `key` 포함), `…-chrome-web-store.zip`(`key` 제외), `SHA256SUMS.txt`를 만든다. 절차는 [PUBLISHING.md](PUBLISHING.md)
+
+## 10. 패스키 (M8)
+
+코드: `packages/core/src/passkeys/`(CBOR, 키, WebAuthn 응답, RP ID 검사, 저장 속성, `.passkey`), 확장 `passkeys/`(`page.ts` → `passkeys-page.js`, `relay.ts` → `passkeys-relay.js`, 모양은 `wire.ts`·`convert.ts`), `background/passkeys.ts`, 확인 창 `passkey/`(`passkey.html`), 서비스워커의 검사는 `shared/passkey-messages.ts`, 패널 `frame/src/ui/entry-editor.ts`·`passkey-import.ts`·`reports.ts`.
+
+**스크립트 등록**: 2단계 권한과 `passkeys` 설정이 함께 켜져 있을 때만 서비스워커가 두 스크립트를 `chrome.scripting.registerContentScripts`(모든 프레임, `document_start`)로 등록한다. `passkeys-page.js`는 페이지 자신의 세계(MAIN), `passkeys-relay.js`는 확장의 격리 세계에서 돈다. 둘 중 하나라도 꺼지면 등록을 지운다(설치·시작·권한·설정이 바뀔 때 다시 맞춘다).
+
+**페이지 스크립트**: `CredentialsContainer.prototype.create`·`get`을 바꾼다. `publicKey`만 있고 `mediation`이 `optional`·`required`인 요청을 중계로 보내고, 그 밖의 요청(조건부 UI, 비밀번호·연합 자격 증명, 이미 취소된 신호, 옮길 수 없는 옵션)은 원래 함수로 간다. 쓰는 내장 함수(`JSON`, `dispatchEvent`, `CustomEvent`, `DOMException`, 프로토타입 등)는 페이지의 스크립트보다 먼저 잡아 둔다. 이 스크립트는 페이지 권한으로 돌고 비밀이 없다: 요청은 페이지 자신의 것이고 답은 페이지가 어차피 받는 공개 자격 증명이다. 페이지가 이 스크립트를 건드려도 자기 요청만 바뀐다.
+
+**페이지 ↔ 중계**(같은 문서 `document`의 `CustomEvent`, `detail`은 JSON 문자열, 1,000,000자 이하)
+
+| 방향 | 이벤트 | 내용 |
+|---|---|---|
+| 페이지 → 중계 | `haskp-passkeys-request` | `{id, kind: 'status'}` · `{id, kind: 'create', options}` · `{id, kind: 'get', options}` · `{id, kind: 'abort'}`. `id`는 페이지 스크립트가 만든 무작위 값, 이진 값은 base64url |
+| 중계 → 페이지 | `haskp-passkeys-response` | 곧바로 `{id, ack: true}`, 그 뒤 `{id, status: {handled}}` 또는 `{id, reply}` |
+
+1초 안에 `ack`가 없으면(중계가 없음) 원래 함수로 간다. `reply`는 셋 중 하나다: `{result: 'credential', credential}`(등록·로그인 응답 JSON. 페이지 스크립트가 원래 프로토타입으로 `PublicKeyCredential`을 만든다), `{result: 'fallback'}`(문서가 포커스를 받을 때까지 최대 3초 기다린 뒤 원래 함수), `{result: 'error', name}`(`NotAllowedError`·`InvalidStateError`·`SecurityError`·`NotSupportedError`·`AbortError`의 `DOMException`, 또는 `TypeError`). 페이지의 `AbortSignal`이 울리면 `abort`를 보내고 신호의 이유로 거부한다.
+
+**중계 → 서비스워커**: `pk.status`는 메시지(`sendMessage`)이고 답은 `{handled}`다. `pk.create{sameOriginWithAncestors, options}`·`pk.get{…}`은 요청마다 새 포트 `haskp-passkey`의 첫 메시지이고, 서비스워커가 같은 포트로 `reply` 하나를 보낸 뒤 끝난다. `sameOriginWithAncestors`(위의 모든 프레임이 같은 출처인지)는 중계가 직접 계산한다. 포트를 열 수 없거나(확장이 업데이트됨) 답 없이 끊기면 중계가 `fallback`을 돌려준다. `abort`가 오면 중계가 포트를 끊고, 서비스워커는 그 요청을 `AbortError`로 끝내며 확인 창을 닫는다.
+
+**서비스워커의 판단**(출처는 `sender`의 프레임에서, I4)
+
+| 경우 | 결과 |
+|---|---|
+| 설정 꺼짐, 사이트 규칙 "패스키 무시"·"아무것도 안 함", 패스키를 쓸 수 없는 출처(HTTP. 단 "localhost 허용"이면 `localhost`·`*.localhost`) | `fallback`(설정과 상관없이 브라우저가 답한다) |
+| 로그아웃, 다른 출처 프레임(`sameOriginWithAncestors`가 거짓이거나 탭 페이지와 출처가 다름) | 넘기기가 켜져 있으면 `fallback`, 아니면 `NotAllowedError` |
+| 같은 탭에 이미 열린 확인 창 | `NotAllowedError` |
+| 챌린지(16바이트 이상)·사용자 핸들(1–64바이트)이 맞지 않음 | `TypeError` |
+| RP ID가 출처의 등록 가능한 접미사가 아니고 관련 출처 문서(`https://<RP ID>/.well-known/webauthn`)에도 없음 | `SecurityError` |
+| 지원하는 알고리즘이 없음(create) | 넘기기가 켜져 있으면 `fallback`, 아니면 `NotSupportedError` |
+| 허용 목록에 금고가 답할 수 있는 것이 없음(get: `public-key`가 아니거나, 전송 방식에 `internal`·`usb`·`nfc`가 없음. KeePassXC와 같다) | 넘기기가 켜져 있으면 `fallback`, 아니면 `NotAllowedError` |
+| 넘기기가 켜져 있고 금고가 열려 있는데 이 사이트의 패스키가 없음(get) | `fallback` |
+| 그 밖 | 확인 창을 연다. 제한 시간은 페이지의 `timeout`을 30–270초로 자른 값(없거나 0이면 270초). 시간이 다 되면 `NotAllowedError` |
+
+`pk.status`의 `handled`는 위 표에서 확인 창까지 갈 수 있는 프레임(설정·사이트 규칙·출처·로그인)인지다. 페이지 스크립트는 이 값을 2초 동안 기억하고, 참이면 `isUserVerifyingPlatformAuthenticatorAvailable()`은 true, `isConditionalMediationAvailable()`은 false, `getClientCapabilities()`는 `conditionalCreate`·`conditionalGet` false, `passkeyPlatformAuthenticator`·`userVerifyingPlatformAuthenticator` true로 답한다.
+
+**확인 창**(`passkey.html#<요청 id>`, 440×600 팝업 창, `passkey.html`에서 온 메시지만 받는다)
+
+| 종류 | 답 |
+|---|---|
+| `passkey.data{id}` | `PasskeyPrompt`: `kind`, `origin`(서비스워커가 계산), `rpId`, `rpName`·`userName`·`userDisplayName`(페이지가 준 값, 글자로만 그린다 I9), `state`(`signed_out`/`locked`/`ready`), `fallback`, `candidates`(get: 이 사이트의 패스키 `{entryId, title, username, groupName}`), `excluded`·`sameUser`·`groups`·`groupId`(create), `expiresIn`. 잠겨 있으면 창이 그 자리에서 금고를 열고 다시 묻는다 |
+| `passkey.ping{id}` | `{expiresIn}` |
+| `passkey.sign{id, entryId}` | 엔진이 서명하고 페이지에 `credential`을 보낸 뒤 `{ok}` |
+| `passkey.save{id, groupId, entryId}` | 엔진이 키를 만들어 저장하고(`entryId`가 있으면 그 항목을 덮어씀, 아니면 `groupId` 그룹에 새 항목) 페이지에 `credential`을 보낸 뒤 `{ok}` |
+| `passkey.fallback{id}` | 넘기기가 켜져 있을 때만. 페이지에 `fallback` |
+| `passkey.excluded{id}` | 제외 목록에 걸렸다고 알린 뒤. 페이지에 `InvalidStateError` |
+| `passkey.cancel{id}` | 페이지에 `NotAllowedError`. 창을 닫아도 같다(서명·저장 중이면 그것이 먼저 끝난다). 페이지의 탭이 닫히면 요청도 끝난다 |
+
+답을 보낼 때(`fallback` 포함) 서비스워커는 그 탭과 창에 포커스를 돌려준다. 크롬 자체의 패스키 창은 포커스된 문서에서만 열린다.
+
+**엔진 작업**(서비스워커 → offscreen, 서비스워커가 검사하고 출처를 계산한 뒤)
+
+| `op` | 내용 | 답 |
+|---|---|---|
+| `passkey_candidates` | `rpId`, 선택 `allow`(자격 증명 id 목록) | 휴지통 밖 이 RP의 패스키 `PasskeyChoice[]`(비밀 없음). 허용 목록이 없으면(아이디 없이 로그인) 사용자 핸들이 있는 것만 |
+| `passkey_excluded` | `rpId`, `ids` | `{excluded}` |
+| `passkey_same_user` | `rpId`, `userHandle` | 같은 사용자 핸들의 `PasskeyChoice[]` |
+| `passkey_register` | `origin`, `rpId`, `rpName`, `userName`, `userHandle`, `challenge`, `alg`, `attachment`, `credProps`, `entryId` 또는 `groupId` | 키를 만들고 항목에 `KPEX_PASSKEY_*`로 저장(업로드는 다른 편집과 같다) → 등록 응답 JSON |
+| `passkey_assert` | `entryId`, `origin`, `rpId`, `challenge` | 그 항목의 키로 서명 → 로그인 응답 JSON. 휴지통 밖 이 RP의 패스키 항목이 아니면 `not_found` |
+
+개인 키는 엔진 밖으로 나가지 않는다. 서비스워커·중계·페이지가 받는 것은 사이트가 원래 받는 공개 데이터(자격 증명 id, 공개 키가 든 증명 객체, 서명, 사용자 핸들)뿐이다(I3). 형식은 KeePassXC와 같다(clientDataJSON 순서, authData 플래그 UP·UV·BE·BS·AT, 서명 횟수 0, `none` 증명). AAGUID만 다르다: KeePassXC는 자기 AAGUID를 넣고, 이 확장은 0 16바이트(익명)를 넣는다.
+
+**`.passkey` 파일**(패널): KeePassXC JSON `{credentialId, privateKey, relyingParty, url, userHandle, username}`(키 정렬, 네 칸 들여쓰기, 끝 줄바꿈). 가져오기는 64 KiB 이하의 파일, 또는 그 파일들을 담은 zip(안의 `.passkey`만, 1000개까지)을 받는다. 내보내기는 하나면 `<제목>.passkey`, 여러 개면 `<금고 이름> passkeys.zip`이고, 프레임 안에서 내려받는다(셸 메시지에는 개인 키가 없다, I2).

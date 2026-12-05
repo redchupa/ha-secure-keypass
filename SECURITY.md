@@ -11,7 +11,9 @@ KDBX 4 and open in KeePassXC.
 Reports with a breach check, optional statistics sensors, diagnostics and a
 dashboard card came in M6. What each of them reveals, and to whom, is listed
 under [Reports and the breach check](#reports-and-the-breach-check) and
-[Home Assistant side](#home-assistant-side). What the integration and the
+[Home Assistant side](#home-assistant-side). The extension can keep website
+passkeys in the vault since M8 (off by default, see
+[Website passkeys](#website-passkeys)). What the integration and the
 extension keep, and where, is in [PRIVACY.md](PRIVACY.md).
 
 | Version | Supported |
@@ -45,6 +47,7 @@ It never receives the master password, derived keys or plaintext. `PLAN.md`
 | Malicious frontend card or add-on | The Home Assistant token | Plaintext and key input exist only inside the frame. (Panel quick unlock is the exception, see below) |
 | Network attacker on the LAN | Over HTTP: tokens, ciphertext, injected panel code | The panel refuses to start over plain HTTP. The extension warns on HTTP |
 | Malicious web page | Misused autofill, clickjacking, forged messages | Origins come from the browser, never from the page. Fill only on a user action. Menus in extension-origin iframes, checked for visibility |
+| Phishing page asking for a passkey | A passkey signature to use on the real site | The origin comes from the browser and must match the site's relying party ID, and every signature needs a click in an extension window the page can't cover |
 | Leaked Home Assistant token | Download, overwrite or delete the ciphertext | Backup ring, revision checks, revoking browsers from the panel |
 | Server serves an older revision (rollback) | Deleted entries come back, recent changes disappear | KDBX integrity (HMAC) plus a comparison with the newest revision each browser has seen |
 | Lost device | Encrypted cache, Home Assistant token | The vault still needs the master password. Revoke the browser from the panel |
@@ -121,6 +124,55 @@ the extension refuses the PIN and deletes it. The five-try limit is enforced
 by the extension. Code that can already read the extension's memory could try
 every short PIN offline. A PIN protects against someone at the keyboard, not
 against malware on the computer.
+
+## Website passkeys
+
+The extension can create passkeys for websites, sign in with them and keep
+them in the vault, the way KeePassXC does. This is not the same thing as
+[unlocking the vault with a passkey](#passkey-webauthn-prf). It is off until
+you turn on "Use the vault for passkeys" in the options, and it also needs
+page integration (permission for all sites).
+
+- **The private key stays in the vault.** The extension's vault engine makes
+  and uses it with WebCrypto (ES256, EdDSA or RS256) and saves it as a
+  protected attribute of an entry, in KeePassXC's format, so the same entry
+  works in KeePassXC. The service worker, the content scripts and the page get
+  only what a site always gets: the credential id, the public key, the
+  signature and the user handle (I3).
+- **The script on the page holds nothing secret.** A small script in the
+  page's own JavaScript world answers `navigator.credentials.create()` and
+  `get()`. It has no key and no vault data. A page that tampers with it
+  changes only its own requests.
+- **The origin comes from Chrome** (`sender`, I4), never from the page. The
+  relying party ID must belong to that origin, as browsers require (or be
+  listed at `https://<RP ID>/.well-known/webauthn` for related origins), and
+  the signed client data carries that origin. A phishing site can't get a
+  signature that works on the real site.
+- **Nothing is created or signed without your click** in an extension window
+  that the page can't cover or click into. It shows the site as Chrome
+  reports it, the account and where the passkey goes. Names that come from
+  the page are shown as plain text (I9). A tab can have one such window at a
+  time. It closes when the page cancels or the page's time limit (270 seconds
+  at most) runs out. A locked vault is unlocked in the same window.
+- **Chrome answers** every request while passkeys are off, and always for
+  plain HTTP sites (`localhost` only if you allow it), sites with the rule
+  "No passkeys" and autofill-style passkey prompts (conditional UI). With
+  "Let the browser handle requests the vault cannot answer" on, the default,
+  Chrome also answers for frames from another origin, a signed-out
+  extension, algorithms the extension doesn't support, sites with no passkey
+  in the vault, and when you choose "Use another device" (a phone or a
+  security key). With it off, the extension refuses those instead.
+- **What sites see:** "none" attestation with an all-zero AAGUID, so the
+  passkey shows up as an anonymous authenticator (KeePassXC puts its own
+  AAGUID there). The backup flags (BE, BS) say the passkey is backed up,
+  because it lives in a synced vault. The user-verified flag is always set:
+  the vault was opened with its master key or a quick unlock, and you
+  confirmed in the window, as with KeePassXC. Sites that accept only certain
+  hardware authenticators refuse it.
+- **`.passkey` files** hold the private key unencrypted, in KeePassXC's
+  format. The panel warns before exporting one (or a zip of several), and
+  makes the file inside the vault frame (I2). Delete it once it has been
+  imported.
 
 ## Rollback detection
 
@@ -291,6 +343,13 @@ the dashboard sees only their own vaults, and only after unlocking.
 - The breach check tells Have I Been Pwned your IP address, your Home
   Assistant address and five hex characters per checked password (see
   above). Published statistics are visible to every Home Assistant user.
+- A passkey in the vault is a key that can be copied, unlike one locked in a
+  security key or in the operating system: whoever has the vault file and
+  its master key has your passkeys. The same holds for passkeys in KeePassXC
+  and other password managers.
+- A page can tell that the extension handles passkeys on it, because the
+  extension answers the page's capability checks (a platform authenticator,
+  no conditional UI).
 - A page can measure the account menu's frame while the menu is open on it.
   The frame fits its content, so its height tells how many saved accounts
   match the page (up to five) and which kind of screen the menu shows,
