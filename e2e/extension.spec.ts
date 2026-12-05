@@ -35,6 +35,7 @@ import * as kdbxweb from 'kdbxweb';
 import { expectAccessible } from './a11y';
 import { PageLog, saveDiagnostics } from './diagnostics';
 import { FakeHomeAssistant, TEST_USER } from './fake-ha.mjs';
+import { unlockPanel } from './panel-frame';
 import { startSite } from './site.mjs';
 
 const REPO = resolve(import.meta.dirname, '..');
@@ -512,8 +513,7 @@ test('revoking the browser in the panel locks its open vault at once', async () 
   // The panel's connection died with the server restart: reload and unlock.
   await panel.reload();
   const f = frame(panel);
-  await f.locator('#password').fill(MASTER);
-  await f.getByRole('button', { name: 'Unlock' }).click();
+  await unlockPanel(f, MASTER);
   await f.getByRole('button', { name: 'Settings' }).click();
   panel.once('dialog', (dialog) => void dialog.accept());
   await f.locator('button.revoke').click();
@@ -558,8 +558,7 @@ test('a key file added in the panel: the popup asks for it and can remember it',
   // The panel adds a key file to the master key (current password re-checked).
   await panel.reload();
   const f = frame(panel);
-  await f.locator('#password').fill(MASTER);
-  await f.getByRole('button', { name: 'Unlock' }).click();
+  await unlockPanel(f, MASTER);
   await f.locator('#menu-tools').click();
   await f.locator('#open-vault-settings').click();
   await f.locator('#vs-master').click();

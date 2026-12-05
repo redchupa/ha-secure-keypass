@@ -27,6 +27,7 @@ import { argon2d, argon2id } from 'hash-wasm';
 import * as kdbxweb from 'kdbxweb';
 import { expectAccessible } from './a11y';
 import { FakeHomeAssistant, PANEL_TOKEN, TEST_USER } from './fake-ha.mjs';
+import { unlockPanel } from './panel-frame';
 
 const REPO = resolve(import.meta.dirname, '..');
 const EXTENSION_DIR = resolve(REPO, 'packages', 'extension');
@@ -336,8 +337,7 @@ test('M5 acceptance: a new master key set in the panel voids the passkey and the
   const panel = await context.newPage();
   await panel.goto(`${fake.origin}/panel/`);
   const f = frame(panel);
-  await f.locator('#password').fill(MASTER);
-  await f.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await unlockPanel(f, MASTER);
   await f.locator('#menu-tools').click();
   await f.locator('#open-vault-settings').click();
   await f.locator('#vs-master').click();
