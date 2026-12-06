@@ -27,7 +27,8 @@
     "release": "node scripts/make-release.mjs",
     "screenshots": "node scripts/make-screenshots.mjs",
     "verify:ha": "node scripts/verify-dev-ha.mjs",
-    "verify:ha-extension": "npm run build && node scripts/verify-dev-ha-extension.mjs"
+    "verify:ha-extension": "npm run build && node scripts/verify-dev-ha-extension.mjs",
+    "verify:ha-cli": "node scripts/verify-dev-ha-cli.mjs"
   },
   "devDependencies": {
     "@playwright/test": "1.65.1",
