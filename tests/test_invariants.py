@@ -111,6 +111,9 @@ ALLOWED_WS_FIELDS = {
     "sender_public_key",
     "enc",
     "ct",
+    # M10: which program restores a backup (panel, extension or cli), recorded
+    # as the new revision's `updated_by` client.
+    "client",
 }
 SECRET_LOOKING = re.compile(
     r"pass|secret|key|plain|master|token|seed|salt|otp|cred|hash", re.IGNORECASE

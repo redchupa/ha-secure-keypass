@@ -337,7 +337,13 @@ class VaultManager:
                 raise VaultError(ERR_ENVELOPES_REQUIRED, 409)
 
     async def restore_backup(
-        self, user_id: str, vault_id: str, revision: int, base_revision: int
+        self,
+        user_id: str,
+        vault_id: str,
+        revision: int,
+        base_revision: int,
+        *,
+        client: str = "panel",
     ) -> VaultRecord:
         """Make a backup the newest revision (the current file is backed up)."""
         record = self.get_owned_record(user_id, vault_id)
@@ -355,7 +361,7 @@ class VaultManager:
                 raise VaultError(
                     ERR_STALE_EPOCH, 409, credentials_epoch=record.credentials_epoch
                 )
-            await self._write_new_revision(record, data, header, "panel")
+            await self._write_new_revision(record, data, header, client)
         self._notify_updated(record, user_id)
         return record
 

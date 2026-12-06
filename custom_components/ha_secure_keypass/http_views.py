@@ -189,6 +189,8 @@ def info_payload(data: HaSecureKeyPassData) -> dict[str, Any]:
         "features": {
             "backups": True,
             "restore_backup": True,
+            # M10: vaults/restore_backup records the client that asks.
+            "restore_client": True,
             "devices": True,
             "quick_unlock": True,
             "stats": True,

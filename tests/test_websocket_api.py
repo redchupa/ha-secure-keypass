@@ -159,11 +159,31 @@ async def test_backups_and_restore(ws: Ws, http: TestClient) -> None:
     )
     assert restored["success"], restored
     assert restored["result"]["revision"] == 3
+    assert restored["result"]["updated_by"]["client"] == "panel"
     download = await http.get(f"{API_BASE}/vaults/{vault_id}/blob")
     assert await download.read() == VAULT_A
     # Revision 2 was backed up before the restore replaced it (I8).
     backup = await http.get(f"{API_BASE}/vaults/{vault_id}/backups/2/blob")
     assert await backup.read() == VAULT_B
+
+    # M10: the command line tool names itself; only known clients are taken.
+    by_cli = await ws.call(
+        "vaults/restore_backup",
+        vault_id=vault_id,
+        revision=2,
+        base_revision=3,
+        client="cli",
+    )
+    assert by_cli["result"]["updated_by"]["client"] == "cli"
+    for odd in ("unknown", "someone"):
+        refused = await ws.call(
+            "vaults/restore_backup",
+            vault_id=vault_id,
+            revision=1,
+            base_revision=4,
+            client=odd,
+        )
+        assert refused["error"]["code"] == "invalid_format", odd
 
 
 async def test_delete_moves_to_trash(

@@ -128,7 +128,8 @@ HEADER_ENVELOPES: Final = "X-HASKP-Envelopes"
 # can name the vault they open (only with HEADER_ENVELOPES).
 HEADER_VAULT_ID: Final = "X-HASKP-Vault-Id"
 
-KNOWN_CLIENTS: Final = frozenset({"panel", "extension", "unknown"})
+# "cli" is the command line tool in the repository (cli/haskp.py, M10).
+KNOWN_CLIENTS: Final = frozenset({"panel", "extension", "cli", "unknown"})
 
 # Bus events (ids and revisions only, never secrets or names: invariant I6).
 EVENT_VAULT_UPDATED: Final = f"{DOMAIN}_vault_updated"

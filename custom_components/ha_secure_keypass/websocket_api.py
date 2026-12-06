@@ -20,6 +20,7 @@ from .const import (
     CREDENTIAL_ID_RE,
     DOMAIN,
     ERR_NOT_LOADED,
+    KNOWN_CLIENTS,
     MAX_STAT_COUNT,
     PRF_SALT_RE,
     QUICK_UNLOCK_BUNDLE_RE,
@@ -335,6 +336,11 @@ async def ws_vaults_backups(
         vol.Required("vault_id"): VAULT_ID,
         vol.Required("revision"): REVISION,
         vol.Required("base_revision"): REVISION,
+        # Recorded as the new revision's ``updated_by`` client (M10: the
+        # command line tool restores too).
+        vol.Optional("client", default="panel"): vol.In(
+            sorted(KNOWN_CLIENTS - {"unknown"})
+        ),
     }
 )
 @websocket_api.async_response
@@ -353,6 +359,7 @@ async def ws_vaults_restore_backup(
             msg["vault_id"],
             msg["revision"],
             msg["base_revision"],
+            client=msg["client"],
         )
     except VaultError as err:
         _send_vault_error(connection, msg["id"], err)
