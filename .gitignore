@@ -47,6 +47,7 @@ __pycache__/
 # Tooling
 .playwright-mcp/
 /e2e/test-results/
+/e2e/test-results-firefox/
 /e2e/playwright-report/
 .DS_Store
 Thumbs.db

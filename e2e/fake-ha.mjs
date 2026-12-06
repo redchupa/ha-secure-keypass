@@ -319,10 +319,15 @@ export class FakeHomeAssistant {
     return auth ? this.#clientOf(auth.refresh.id) : '-';
   }
 
-  /** 'extension' for tokens issued to the chromiumapp.org client, else 'panel'. */
+  /**
+   * 'extension' for tokens issued to the extension's client (Chrome:
+   * chromiumapp.org, Firefox: extensions.allizom.org), else 'panel'.
+   */
   #clientOf(refreshId) {
-    const record = this.refreshById(refreshId);
-    return record?.clientId?.endsWith('.chromiumapp.org/') ? 'extension' : 'panel';
+    const clientId = this.refreshById(refreshId)?.clientId ?? '';
+    return /\.(chromiumapp\.org|extensions\.allizom\.org)\/$/.test(clientId)
+      ? 'extension'
+      : 'panel';
   }
 
   #authenticate(token) {

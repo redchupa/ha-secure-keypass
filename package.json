@@ -23,6 +23,7 @@
     "spike:s6": "vitest run packages/core/test/s6-merge.test.ts",
     "fixtures": "node scripts/make-fixtures.mjs",
     "e2e": "playwright test -c e2e/playwright.config.ts",
+    "e2e:firefox": "playwright test -c e2e/playwright.firefox.config.ts",
     "release": "node scripts/make-release.mjs",
     "screenshots": "node scripts/make-screenshots.mjs",
     "verify:ha": "node scripts/verify-dev-ha.mjs",
