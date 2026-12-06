@@ -35,6 +35,7 @@ import {
   writeShare,
 } from '../packages/core/src/sharing/index';
 import { expectAccessible } from './a11y';
+import { EXTENSION_CHANNEL } from './browser-channel';
 import { PageLog, saveDiagnostics } from './diagnostics';
 import { FakeHomeAssistant, OTHER_USER, TEST_USER } from './fake-ha.mjs';
 import { startSite } from './site.mjs';
@@ -252,7 +253,7 @@ test.beforeAll(async () => {
   execFileSync(process.execPath, [vite, 'build'], { cwd: EXTENSION_DIR, env, stdio: 'ignore' });
   profile = mkdtempSync(join(tmpdir(), 'haskp-e2e-m9-'));
   context = await chromium.launchPersistentContext(profile, {
-    channel: 'chromium',
+    channel: EXTENSION_CHANNEL,
     headless: true,
     locale: 'en-US',
     viewport: { width: 1280, height: 900 },

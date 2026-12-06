@@ -33,6 +33,7 @@ import {
 import { argon2d, argon2id } from 'hash-wasm';
 import * as kdbxweb from 'kdbxweb';
 import { expectAccessible } from './a11y';
+import { EXTENSION_CHANNEL } from './browser-channel';
 import { PageLog, saveDiagnostics } from './diagnostics';
 import { FakeHomeAssistant, TEST_USER } from './fake-ha.mjs';
 import { unlockPanel } from './panel-frame';
@@ -184,7 +185,7 @@ test.beforeAll(async () => {
   );
   profile = mkdtempSync(join(tmpdir(), 'haskp-e2e-'));
   context = await chromium.launchPersistentContext(profile, {
-    channel: 'chromium',
+    channel: EXTENSION_CHANNEL,
     headless: true,
     // Text selectors are English; the extension follows the browser language.
     locale: 'en-US',

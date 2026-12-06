@@ -31,6 +31,7 @@ import { argon2d, argon2id } from 'hash-wasm';
 import * as kdbxweb from 'kdbxweb';
 import { PEM_BEGIN, PEM_END } from '../packages/core/src/passkeys/keys';
 import { expectAccessible } from './a11y';
+import { EXTENSION_CHANNEL } from './browser-channel';
 import { FakeHomeAssistant, PANEL_TOKEN, TEST_USER } from './fake-ha.mjs';
 import { startRelyingParty } from './site-m8.mjs';
 
@@ -486,7 +487,7 @@ test.beforeAll(async () => {
   build('-c', 'vite.passkeys.config.ts', '--mode', 'relay');
   profile = mkdtempSync(join(tmpdir(), 'haskp-e2e-m8-'));
   context = await chromium.launchPersistentContext(profile, {
-    channel: 'chromium',
+    channel: EXTENSION_CHANNEL,
     headless: true,
     locale: 'en-US',
     viewport: { width: 1280, height: 900 },

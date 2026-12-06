@@ -26,6 +26,7 @@ import {
 import { argon2d, argon2id } from 'hash-wasm';
 import * as kdbxweb from 'kdbxweb';
 import { expectAccessible } from './a11y';
+import { EXTENSION_CHANNEL } from './browser-channel';
 import { FakeHomeAssistant, PANEL_TOKEN, TEST_USER } from './fake-ha.mjs';
 import { unlockPanel } from './panel-frame';
 
@@ -163,7 +164,7 @@ test.beforeAll(async () => {
   execFileSync(process.execPath, [vite, 'build'], { cwd: EXTENSION_DIR, env, stdio: 'ignore' });
   profile = mkdtempSync(join(tmpdir(), 'haskp-e2e-m5-'));
   context = await chromium.launchPersistentContext(profile, {
-    channel: 'chromium',
+    channel: EXTENSION_CHANNEL,
     headless: true,
     locale: 'en-US',
     viewport: { width: 1280, height: 900 },

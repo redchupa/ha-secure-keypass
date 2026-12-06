@@ -37,6 +37,7 @@ import { argon2d, argon2id } from 'hash-wasm';
 import * as kdbxweb from 'kdbxweb';
 import { generateTotp, parseTotpSettings } from '../packages/core/src/totp/index';
 import { expectAccessible } from './a11y';
+import { EXTENSION_CHANNEL } from './browser-channel';
 import { FakeHomeAssistant, PANEL_TOKEN, TEST_USER } from './fake-ha.mjs';
 import { startSite } from './site-m4.mjs';
 
@@ -263,7 +264,7 @@ test.beforeAll(async () => {
   });
   profile = mkdtempSync(join(tmpdir(), 'haskp-e2e-m4-'));
   context = await chromium.launchPersistentContext(profile, {
-    channel: 'chromium',
+    channel: EXTENSION_CHANNEL,
     headless: true,
     locale: 'en-US',
     viewport: { width: 1280, height: 900 },
