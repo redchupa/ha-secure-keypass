@@ -152,24 +152,12 @@ export class QuickSettings extends LitElement {
     }, 'ext.quick.pin_cleared');
   }
 
-  override render(): TemplateResult {
-    const vaultId = this.vaultId;
-    const passkeys = this.passkeys.filter((passkey) => passkey.vaultId === vaultId);
-    const pinHere = this.pin !== null && this.pin.vaultId === vaultId;
-    return html`<section aria-labelledby="quick-heading" id="quick-section">
-      <h2 id="quick-heading">${t('ext.quick.title')}</h2>
-      <p class="small muted">${t('ext.quick.hint')}</p>
-      ${this.error ? html`<p class="notice error" role="alert">${t(this.error)}</p>` : nothing}
-      ${this.message ? html`<p class="notice info" role="status">${this.message}</p>` : nothing}
-      ${
-        this.unlocked
-          ? nothing
-          : html`<p class="notice warning small" id="quick-needs-unlock">
-              ${t('ext.quick.needs_unlock')}
-            </p>`
-      }
-
-      <h3>${icon(mdiFingerprint)} ${t('ext.quick.passkeys')}</h3>
+  /**
+   * Passkeys with the PRF extension (Chrome build only: Firefox's extension
+   * pages are not a WebAuthn origin the vault could rely on, M10).
+   */
+  #passkeySection(passkeys: QuickPasskey[]): TemplateResult {
+    return html`<h3>${icon(mdiFingerprint)} ${t('ext.quick.passkeys')}</h3>
       ${
         passkeys.length === 0
           ? html`<p class="small muted" id="passkeys-none">${t('ext.quick.none')}</p>`
@@ -206,12 +194,33 @@ export class QuickSettings extends LitElement {
         <button
           class="outlined"
           id="passkey-register"
-          ?disabled=${this.busy || !this.unlocked || !vaultId}
+          ?disabled=${this.busy || !this.unlocked || !this.vaultId}
           @click=${() => void this.#register()}
         >
           ${t('ext.quick.register')}
         </button>
-      </div>
+      </div>`;
+  }
+
+  override render(): TemplateResult {
+    const vaultId = this.vaultId;
+    const passkeys = this.passkeys.filter((passkey) => passkey.vaultId === vaultId);
+    const pinHere = this.pin !== null && this.pin.vaultId === vaultId;
+    return html`<section aria-labelledby="quick-heading" id="quick-section">
+      <h2 id="quick-heading">${t('ext.quick.title')}</h2>
+      <p class="small muted">
+        ${t(__HASKP_FIREFOX__ ? 'ext.quick.hint_pin_only' : 'ext.quick.hint')}
+      </p>
+      ${this.error ? html`<p class="notice error" role="alert">${t(this.error)}</p>` : nothing}
+      ${this.message ? html`<p class="notice info" role="status">${this.message}</p>` : nothing}
+      ${
+        this.unlocked
+          ? nothing
+          : html`<p class="notice warning small" id="quick-needs-unlock">
+              ${t('ext.quick.needs_unlock')}
+            </p>`
+      }
+      ${__HASKP_FIREFOX__ ? nothing : this.#passkeySection(passkeys)}
 
       <h3>${icon(mdiDialpad)} ${t('ext.quick.pin_title')}</h3>
       <p class="small muted">${t('ext.quick.pin_hint')}</p>

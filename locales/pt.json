@@ -511,6 +511,7 @@
       "key_file_saved": "Arquivo de chave lembrado. Ele será verificado no próximo desbloqueio.",
       "pages": "Integração com páginas",
       "pages_hint": "Ícones e um menu de logins nos formulários de login, uma oferta para salvar logins depois que você entra, códigos de uso único e o gerador na página. O Chrome pede acesso aos sites que você visita; os logins nunca saem da extensão, a página recebe apenas os valores que você escolher.",
+      "firefox_pages": "No Firefox nada é exibido dentro das páginas web: sem ícones nos campos, menu de login, oferta para salvar, ícones de códigos de uso único ou chaves de acesso (o Firefox não tem a verificação de visibilidade de que eles precisam contra clickjacking). Preencha pela janela da barra de ferramentas, pelo menu de contexto ou por um atalho, e salve um login digitado com \"Obter desta página\" na janela.",
       "pages_on": "Ativada",
       "pages_off": "Desativada: preencha pelo botão da barra de ferramentas, pelo menu de contexto ou por um atalho.",
       "pages_enable": "Ativar",
@@ -739,6 +740,7 @@
     "quick": {
       "title": "Desbloqueio rápido",
       "hint": "Abra o cofre neste navegador com o Windows Hello, o Touch ID ou uma chave de segurança (uma chave de acesso com a extensão PRF), ou com um PIN até o navegador fechar. Os dois são configurados com o cofre aberto e deixam de funcionar quando a chave mestra muda.",
+      "hint_pin_only": "Abra o cofre neste navegador com um PIN até o navegador ser fechado. Configure-o com o cofre aberto; ele deixa de funcionar quando a chave mestra muda.",
       "needs_unlock": "Desbloqueie este cofre primeiro para configurar o desbloqueio rápido.",
       "passkeys": "Chaves de acesso",
       "none": "Nenhuma chave de acesso registrada para este cofre neste navegador.",

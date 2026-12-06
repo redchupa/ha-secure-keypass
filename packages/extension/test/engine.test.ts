@@ -613,8 +613,8 @@ describe('filling and copying (I3, I4)', () => {
     engines.push(h.engine);
     await h.engine.unlock(VAULT_ID, PASSWORD);
     const [shop] = h.engine.search('shop');
-    h.engine.copy(shop!.id, 'Password', 10);
-    h.engine.copy(shop!.id, 'UserName', 10);
+    await h.engine.copy(shop!.id, 'Password', 10);
+    await h.engine.copy(shop!.id, 'UserName', 10);
     expect(h.copied).toEqual([
       { text: 'shop-pass-0', seconds: 10 },
       { text: 'user@example.com', seconds: 0 },
@@ -695,9 +695,9 @@ describe('filling and copying (I3, I4)', () => {
     expect(h.engine.revealField(wifi!.id, 'Password')).toBe('wifi-pass-0');
     expect(() => h.engine.revealField(shop!.id, 'Password')).toThrow(/not_found/);
     expect(() => h.engine.revealField(card!.id, 'identity_ssn')).toThrow(/not_found/);
-    h.engine.copyField(card!.id, 'card_number', 10);
-    h.engine.copyField(card!.id, 'card_cardholderName', 10);
-    h.engine.copyField(wifi!.id, 'Password', 10);
+    await h.engine.copyField(card!.id, 'card_number', 10);
+    await h.engine.copyField(card!.id, 'card_cardholderName', 10);
+    await h.engine.copyField(wifi!.id, 'Password', 10);
     expect(h.copied).toEqual([
       { text: '4111 1111 1111 1111', seconds: 10 },
       { text: 'Test User', seconds: 0 },

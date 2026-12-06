@@ -4,6 +4,8 @@
  * client_id  = https://<extension id>.chromiumapp.org/
  * redirect   = https://<extension id>.chromiumapp.org/cb
  * HA accepts the redirect because it shares scheme and host with client_id.
+ * Firefox (M10): https://<hash of the add-on id>.extensions.allizom.org/, the
+ * same way (`clientIdForRedirect`).
  * PKCE (S256) is sent on every login (supported by HA since 2026.10).
  *
  * Pure functions on top of fetch + WebCrypto so they run in the service
@@ -45,6 +47,27 @@ export function clientIdFor(extensionId: string): string {
 
 export function redirectUriFor(extensionId: string): string {
   return `https://${extensionId}.chromiumapp.org/cb`;
+}
+
+/**
+ * The client id for the browser's own redirect address
+ * (`identity.getRedirectURL`): its origin, so the two share scheme and host.
+ * Chrome: the same as `clientIdFor`; Firefox: the allizom.org address.
+ */
+export function clientIdForRedirect(redirectUri: string): string {
+  const url = new URL(redirectUri);
+  if (url.protocol !== 'https:') throw new Error('The redirect address must use https');
+  return `${url.origin}/`;
+}
+
+/**
+ * The host permission pattern for a Home Assistant address. Chrome keeps the
+ * port (`http://host:8123/*`); Firefox's match patterns take no port, so its
+ * build asks for the host on any port (M10).
+ */
+export function hostPermissionFor(server: string, firefox = __HASKP_FIREFOX__): string {
+  const url = new URL(server);
+  return firefox ? `${url.protocol}//${url.hostname}/*` : `${url.origin}/*`;
 }
 
 /** Normalises a user-entered server address to an origin (scheme://host[:port]). */

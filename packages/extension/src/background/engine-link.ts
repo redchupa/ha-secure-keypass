@@ -1,6 +1,9 @@
 /**
  * The service worker's side of the offscreen vault engine: creates the
  * document on demand and forwards requests to it (PLAN.md D4, spike S3).
+ *
+ * Firefox (M10): the engine is a frame of the persistent background page
+ * (build/firefox.mjs), there from the start; requests go to it the same way.
  */
 import {
   ExtensionError,
@@ -13,6 +16,7 @@ const OFFSCREEN_PATH = 'offscreen.html';
 let creating: Promise<void> | undefined;
 
 export async function offscreenExists(): Promise<boolean> {
+  if (__HASKP_FIREFOX__) return true;
   const contexts = await chrome.runtime.getContexts({
     contextTypes: [chrome.runtime.ContextType.OFFSCREEN_DOCUMENT],
     documentUrls: [chrome.runtime.getURL(OFFSCREEN_PATH)],
@@ -21,7 +25,7 @@ export async function offscreenExists(): Promise<boolean> {
 }
 
 export async function ensureOffscreen(): Promise<void> {
-  if (await offscreenExists()) return;
+  if (__HASKP_FIREFOX__ || (await offscreenExists())) return;
   creating ??= chrome.offscreen
     .createDocument({
       url: OFFSCREEN_PATH,

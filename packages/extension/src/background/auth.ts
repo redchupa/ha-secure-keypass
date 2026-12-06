@@ -9,8 +9,9 @@
  */
 import {
   buildAuthorizeUrl,
-  clientIdFor,
+  clientIdForRedirect,
   createPkcePair,
+  hostPermissionFor,
   exchangeCode,
   isRefreshRefused,
   parseRedirect,
@@ -30,7 +31,7 @@ const NEVER = Number.MAX_SAFE_INTEGER;
 let refreshing: Promise<StoredAuth> | undefined;
 
 export async function hasHostPermission(server: string): Promise<boolean> {
-  return chrome.permissions.contains({ origins: [`${server}/*`] });
+  return chrome.permissions.contains({ origins: [hostPermissionFor(server)] });
 }
 
 async function serversFor(auth: StoredAuth): Promise<string[]> {
@@ -164,8 +165,9 @@ export async function login(server: string): Promise<StoredAuth> {
   const { servers } = await loadSettings();
   if (!servers.includes(server)) throw new ExtensionError('unknown_server');
   if (!(await hasHostPermission(server))) throw new ExtensionError('permission_needed');
-  const clientId = clientIdFor(chrome.runtime.id);
+  // Chrome: https://<id>.chromiumapp.org/, Firefox: https://<hash>.extensions.allizom.org/.
   const redirectUri = chrome.identity.getRedirectURL('cb');
+  const clientId = clientIdForRedirect(redirectUri);
   const pkce = await createPkcePair();
   const state = randomState();
   let redirected: string | undefined;

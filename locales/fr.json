@@ -511,6 +511,7 @@
       "key_file_saved": "Fichier clé mémorisé. Il sera vérifié au prochain déverrouillage.",
       "pages": "Intégration aux pages",
       "pages_hint": "Des icônes et un menu d'identifiants dans les formulaires de connexion, une proposition d'enregistrer les identifiants après la connexion, les codes à usage unique et le générateur dans la page. Chrome demande l'accès aux sites que vous visitez ; les identifiants ne quittent jamais l'extension, la page ne reçoit que les valeurs que vous choisissez.",
+      "firefox_pages": "Dans Firefox, rien n’est affiché dans les pages web : ni icônes de champ, ni menu de connexion, ni proposition d’enregistrement, ni icônes de code à usage unique, ni clés d’accès (Firefox n’a pas la vérification de visibilité qu’il leur faut contre le détournement de clic). Remplissez depuis la fenêtre de la barre d’outils, le menu contextuel ou un raccourci, et enregistrez un identifiant saisi avec « Récupérer depuis cette page » dans la fenêtre.",
       "pages_on": "Activée",
       "pages_off": "Désactivée : remplissez depuis le bouton de la barre d'outils, le menu contextuel ou un raccourci.",
       "pages_enable": "Activer",
@@ -739,6 +740,7 @@
     "quick": {
       "title": "Déverrouillage rapide",
       "hint": "Ouvrez le coffre dans ce navigateur avec Windows Hello, Touch ID ou une clé de sécurité (une clé d'accès avec l'extension PRF), ou avec un code PIN jusqu'à la fermeture du navigateur. Les deux se configurent pendant que le coffre est ouvert et cessent de fonctionner quand la clé principale change.",
+      "hint_pin_only": "Ouvrez le coffre dans ce navigateur avec un code PIN jusqu’à la fermeture du navigateur. Configurez-le pendant que le coffre est ouvert ; il cesse de fonctionner quand la clé principale change.",
       "needs_unlock": "Déverrouillez d'abord ce coffre pour configurer le déverrouillage rapide.",
       "passkeys": "Clés d'accès",
       "none": "Aucune clé d'accès n'est enregistrée pour ce coffre dans ce navigateur.",

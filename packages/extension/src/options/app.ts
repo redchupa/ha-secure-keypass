@@ -24,6 +24,7 @@ import {
   type UiState,
   type VaultSummary,
 } from '../shared/messages';
+import { hostPermissionFor } from '../shared/oauth';
 import { oneAtATime } from '../shared/one-at-a-time';
 import {
   AUTO_LOCK_CHOICES,
@@ -207,7 +208,10 @@ export class OptionsApp extends LitElement {
       const entries = await Promise.all(
         state.settings.servers.map(
           async (server) =>
-            [server, await chrome.permissions.contains({ origins: [`${server}/*`] })] as const,
+            [
+              server,
+              await chrome.permissions.contains({ origins: [hostPermissionFor(server)] }),
+            ] as const,
         ),
       );
       this.permissions = Object.fromEntries(entries);
@@ -299,7 +303,9 @@ export class OptionsApp extends LitElement {
       return;
     }
     // Ask for the host permission right away, inside the click (user gesture).
-    const request = chrome.permissions.request({ origins: [`${origin}/*`] }).catch(() => false);
+    const request = chrome.permissions
+      .request({ origins: [hostPermissionFor(origin)] })
+      .catch(() => false);
     void (async () => {
       const granted = await request;
       if (await this.#save({ servers: [...settings.servers, origin] })) input.value = '';
@@ -309,7 +315,7 @@ export class OptionsApp extends LitElement {
 
   #allow(server: string): void {
     void chrome.permissions
-      .request({ origins: [`${server}/*`] })
+      .request({ origins: [hostPermissionFor(server)] })
       .catch(() => false)
       .then((granted) => {
         if (!granted) this.error = 'ext.options.permission_denied';
@@ -320,7 +326,7 @@ export class OptionsApp extends LitElement {
   async #removeServer(server: string): Promise<void> {
     const settings = this.#settings;
     if (!settings) return;
-    await chrome.permissions.remove({ origins: [`${server}/*`] }).catch(() => false);
+    await chrome.permissions.remove({ origins: [hostPermissionFor(server)] }).catch(() => false);
     await this.#save({ servers: settings.servers.filter((item) => item !== server) });
   }
 
@@ -709,15 +715,20 @@ export class OptionsApp extends LitElement {
           </select>
         </label>
       </div>
-      <label class="check">
-        <input
-          type="checkbox"
-          id="lock-on-screen"
-          .checked=${settings.lockOnScreenLock}
-          @change=${(event: Event) => void this.#save({ lockOnScreenLock: (event.target as HTMLInputElement).checked })}
-        />
-        ${t('ext.options.lock_on_screen_lock')}
-      </label>
+      ${
+        // Firefox reports no "locked" idle state (M10).
+        __HASKP_FIREFOX__
+          ? nothing
+          : html`<label class="check">
+              <input
+                type="checkbox"
+                id="lock-on-screen"
+                .checked=${settings.lockOnScreenLock}
+                @change=${(event: Event) => void this.#save({ lockOnScreenLock: (event.target as HTMLInputElement).checked })}
+              />
+              ${t('ext.options.lock_on_screen_lock')}
+            </label>`
+      }
       <h3>${t('ext.options.matching')}</h3>
       <label class="check">
         <input

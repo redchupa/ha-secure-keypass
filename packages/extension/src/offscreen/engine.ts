@@ -1414,7 +1414,7 @@ export class VaultEngine {
 
   async copyTotp(ref: string, clearAfterSeconds: number): Promise<{ copied: boolean }> {
     const { code } = await this.totp(ref);
-    return { copied: this.#deps.clipboard?.copy(code, clearAfterSeconds) ?? false };
+    return { copied: (await this.#deps.clipboard?.copy(code, clearAfterSeconds)) ?? false };
   }
 
   /** KeePassXC access check: `allowed` when remembered for the page's host. */
@@ -1475,13 +1475,17 @@ export class VaultEngine {
     return values.password;
   }
 
-  copy(ref: string, field: CopyField, clearAfterSeconds: number): { copied: boolean } {
+  async copy(
+    ref: string,
+    field: CopyField,
+    clearAfterSeconds: number,
+  ): Promise<{ copied: boolean }> {
     const { session, entryId } = this.#entryOf(ref);
     const values = fillValues(session.client.db, entryId);
     if (!values) throw new ExtensionError('not_found');
     const text = field === 'Password' ? values.password : values.userName;
     const seconds = field === 'Password' ? clearAfterSeconds : 0;
-    return { copied: this.#deps.clipboard?.copy(text, seconds) ?? false };
+    return { copied: (await this.#deps.clipboard?.copy(text, seconds)) ?? false };
   }
 
   /**
@@ -1507,14 +1511,18 @@ export class VaultEngine {
   }
 
   /** Copies one field of a typed item; concealed ones are cleared like passwords. */
-  copyField(ref: string, field: string, clearAfterSeconds: number): { copied: boolean } {
+  async copyField(
+    ref: string,
+    field: string,
+    clearAfterSeconds: number,
+  ): Promise<{ copied: boolean }> {
     const { entry } = this.#entryOf(ref);
     const value = this.revealField(ref, field);
     const concealed = typeFields(entryType(entry)).some(
       (item) => item.name === field && item.kind === 'concealed',
     );
     return {
-      copied: this.#deps.clipboard?.copy(value, concealed ? clearAfterSeconds : 0) ?? false,
+      copied: (await this.#deps.clipboard?.copy(value, concealed ? clearAfterSeconds : 0)) ?? false,
     };
   }
 

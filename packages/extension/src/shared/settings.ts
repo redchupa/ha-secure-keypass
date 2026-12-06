@@ -270,13 +270,24 @@ export function sanitizeSettings(raw: unknown): ExtensionSettings {
 }
 
 /** A short default device name such as "Chrome · Windows". */
+/** The system named in a user agent string (Firefox has no userAgentData, M10). */
+function platformOf(userAgent: string): string {
+  if (/Android/.test(userAgent)) return 'Android';
+  if (/Windows/.test(userAgent)) return 'Windows';
+  if (/Mac OS X|Macintosh/.test(userAgent)) return 'macOS';
+  if (/CrOS/.test(userAgent)) return 'ChromeOS';
+  if (/Linux/.test(userAgent)) return 'Linux';
+  return 'Browser';
+}
+
 export function defaultDeviceName(): string {
   const data = (
     navigator as Navigator & { userAgentData?: { brands?: { brand: string }[]; platform?: string } }
   ).userAgentData;
+  const userAgent = navigator.userAgent ?? '';
   const brand =
     data?.brands?.map((item) => item.brand).find((name) => !/not.?a.?brand|chromium/i.test(name)) ??
-    'Chrome';
-  const platform = data?.platform || 'Browser';
+    (/Firefox\//.test(userAgent) ? 'Firefox' : 'Chrome');
+  const platform = data?.platform || platformOf(userAgent);
   return cleanDeviceName(`${brand} · ${platform}`);
 }

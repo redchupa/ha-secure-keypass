@@ -25,6 +25,8 @@ export default defineConfig({
   publicDir: false,
   define: {
     __HASKP_TEST_BUILD__: JSON.stringify(isTestBuild),
+    // Page scripts are in the Chrome build only (build/firefox.mjs).
+    __HASKP_FIREFOX__: 'false',
     __HASKP_PAGE_HOSTS__: JSON.stringify(
       isTestBuild && pageHosts.length > 0 ? pageHosts : ['http://*/*', 'https://*/*'],
     ),

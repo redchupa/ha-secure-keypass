@@ -2,11 +2,12 @@
   "name": "@haskp/extension",
   "version": "1.0.0",
   "private": true,
-  "description": "Chrome MV3 extension: offscreen vault engine, popup, options (PLAN.md \u00a74.8).",
+  "description": "Browser extension (Chrome MV3; Firefox MV2 build, M10): offscreen vault engine, popup, options (PLAN.md \u00a74.8).",
   "license": "GPL-3.0-or-later",
   "type": "module",
   "scripts": {
-    "build": "vite build && vite build -c vite.content.config.ts && vite build -c vite.passkeys.config.ts --mode page && vite build -c vite.passkeys.config.ts --mode relay",
+    "build": "vite build && vite build -c vite.content.config.ts && vite build -c vite.passkeys.config.ts --mode page && vite build -c vite.passkeys.config.ts --mode relay && node build/build-firefox.mjs",
+    "build:firefox": "node build/build-firefox.mjs",
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {

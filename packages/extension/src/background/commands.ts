@@ -26,6 +26,8 @@ export const MENU_ITEMS = [
   'choose-credential-fields',
 ] as const;
 type MenuItem = (typeof MENU_ITEMS)[number];
+/** Firefox (M10): choosing fields needs the page script, which it does not have. */
+const PAGE_ONLY: readonly MenuItem[] = ['choose-credential-fields'];
 const ROOT = 'haskp-root';
 
 /** (Re)creates the context menu in the current language. */
@@ -34,6 +36,7 @@ export async function createContextMenus(): Promise<void> {
   await chrome.contextMenus.removeAll();
   chrome.contextMenus.create({ id: ROOT, title: t('ext.manifest.name'), contexts: ['editable'] });
   for (const item of MENU_ITEMS) {
+    if (__HASKP_FIREFOX__ && PAGE_ONLY.includes(item)) continue;
     chrome.contextMenus.create({
       id: item,
       parentId: ROOT,

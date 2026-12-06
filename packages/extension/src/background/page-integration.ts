@@ -49,6 +49,9 @@ const MAX_MENUS = 20;
 // ------------------------------------------------------------------ tier 2
 
 export async function pagesEnabled(): Promise<boolean> {
+  // Firefox (M10): no page integration (no IntersectionObserver v2 for the
+  // click-jacking guard of the page frames, build/firefox.mjs).
+  if (__HASKP_FIREFOX__) return false;
   try {
     return await chrome.permissions.contains({ origins: PAGE_HOSTS });
   } catch {

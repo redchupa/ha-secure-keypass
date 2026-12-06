@@ -511,6 +511,7 @@
       "key_file_saved": "Sleutelbestand onthouden. Het wordt bij de volgende ontgrendeling gecontroleerd.",
       "pages": "Pagina-integratie",
       "pages_hint": "Pictogrammen en een loginmenu in aanmeldformulieren, een aanbod om logins op te slaan nadat je je hebt aangemeld, eenmalige codes en de generator in de pagina. Chrome vraagt toegang tot de websites die je bezoekt; logins verlaten de extensie nooit, de pagina krijgt alleen de waarden die je kiest.",
+      "firefox_pages": "In Firefox wordt niets in webpagina’s getoond: geen veldpictogrammen, inlogmenu, aanbod om op te slaan, pictogrammen voor eenmalige codes of passkeys (Firefox mist de zichtbaarheidscontrole die ze tegen clickjacking nodig hebben). Vul in via de pop-up in de werkbalk, het contextmenu of een sneltoets en sla een getypte login op met „Van deze pagina overnemen” in de pop-up.",
       "pages_on": "Aan",
       "pages_off": "Uit: vul in via de werkbalkknop, het contextmenu of een sneltoets.",
       "pages_enable": "Inschakelen",
@@ -739,6 +740,7 @@
     "quick": {
       "title": "Snel ontgrendelen",
       "hint": "Open de kluis in deze browser met Windows Hello, Touch ID of een beveiligingssleutel (een toegangssleutel met de PRF-extensie), of met een pincode tot de browser sluit. Beide stel je in terwijl de kluis open is en ze werken niet meer als de hoofdsleutel verandert.",
+      "hint_pin_only": "Open de kluis in deze browser met een pincode tot de browser sluit. Stel die in terwijl de kluis open is; hij werkt niet meer als de hoofdsleutel verandert.",
       "needs_unlock": "Ontgrendel eerst deze kluis om snel ontgrendelen in te stellen.",
       "passkeys": "Toegangssleutels",
       "none": "Er is in deze browser geen toegangssleutel voor deze kluis geregistreerd.",

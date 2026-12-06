@@ -1622,7 +1622,8 @@ export class PopupApp extends LitElement {
           ${icon(mdiDiceMultipleOutline)} ${t('ext.popup.generator')}
         </button>
         ${
-          tab?.origin
+          // Firefox has no page script to choose fields with (M10).
+          tab?.origin && !__HASKP_FIREFOX__
             ? html`<button
                 class="icon-button"
                 id="choose-fields"

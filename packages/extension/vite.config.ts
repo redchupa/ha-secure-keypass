@@ -16,16 +16,25 @@
  * build can run the content script without the all-sites prompt, and
  * HASKP_EXT_TEST_PERMISSIONS=a,b grants optional permissions up front (HTTP
  * authentication). Release builds never contain any of this.
+ *
+ * HASKP_EXT_TARGET=firefox (M10, `npm run build:firefox`) builds the Firefox
+ * version into dist-firefox/: a Manifest V2 manifest made from this one and a
+ * background page holding the engine's frame (build/firefox.mjs).
  */
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 import { browserAliases, forbiddenBundleMarkers } from '../core/build/browser-aliases.mjs';
+import { backgroundPage, firefoxManifest, SHIM_FILE, withShim } from './build/firefox.mjs';
 
 const root = resolve(import.meta.dirname, 'src');
 const repo = resolve(import.meta.dirname, '../..');
+const isFirefox = process.env.HASKP_EXT_TARGET === 'firefox';
 // Test builds go to a separate folder so dist/ always holds a clean build.
-const outDir = resolve(import.meta.dirname, process.env.HASKP_EXT_OUT_DIR ?? 'dist');
+const outDir = resolve(
+  import.meta.dirname,
+  process.env.HASKP_EXT_OUT_DIR ?? (isFirefox ? 'dist-firefox' : 'dist'),
+);
 const testHosts = process.env.HASKP_EXT_TEST_HOSTS?.split(',').filter(Boolean) ?? [];
 const isTestBuild = testHosts.length > 0;
 const pageHosts = process.env.HASKP_EXT_PAGE_HOSTS?.split(',').filter(Boolean) ?? [];
@@ -77,6 +86,20 @@ function jsFiles(dir: string): string[] {
   );
 }
 
+/** Firefox (M10): the shim, the background page, the shim in every page. */
+function writeFirefoxFiles(): void {
+  writeFileSync(
+    resolve(outDir, SHIM_FILE),
+    readFileSync(resolve(import.meta.dirname, 'build', SHIM_FILE)),
+  );
+  writeFileSync(resolve(outDir, 'background.html'), backgroundPage());
+  for (const entry of readdirSync(outDir)) {
+    if (!entry.endsWith('.html') || entry === 'background.html') continue;
+    const file = resolve(outDir, entry);
+    writeFileSync(file, withShim(readFileSync(file, 'utf8')));
+  }
+}
+
 function manifest(): Plugin {
   return {
     name: 'haskp-manifest',
@@ -91,7 +114,9 @@ function manifest(): Plugin {
         source.permissions = [...source.permissions, ...extra];
         source.name = 'HA Secure KeyPass [test build]';
       }
-      writeFileSync(resolve(outDir, 'manifest.json'), JSON.stringify(source, null, 2));
+      const built = isFirefox ? firefoxManifest(source) : source;
+      writeFileSync(resolve(outDir, 'manifest.json'), JSON.stringify(built, null, 2));
+      if (isFirefox) writeFirefoxFiles();
 
       for (const [language, folders] of Object.entries(CHROME_LOCALES)) {
         const catalog = JSON.parse(
@@ -133,7 +158,7 @@ function manifest(): Plugin {
   };
 }
 
-export { CHROME_LOCALES, FORBIDDEN_CODE, outDir, isTestBuild, pageHosts };
+export { CHROME_LOCALES, FORBIDDEN_CODE, outDir, isFirefox, isTestBuild, pageHosts };
 
 export default defineConfig({
   root,
@@ -142,6 +167,7 @@ export default defineConfig({
   resolve: { alias: browserAliases },
   define: {
     __HASKP_TEST_BUILD__: JSON.stringify(isTestBuild),
+    __HASKP_FIREFOX__: JSON.stringify(isFirefox),
     __HASKP_PAGE_HOSTS__: JSON.stringify(
       isTestBuild && pageHosts.length > 0 ? pageHosts : ['http://*/*', 'https://*/*'],
     ),

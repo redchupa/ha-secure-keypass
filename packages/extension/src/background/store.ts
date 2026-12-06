@@ -1,7 +1,8 @@
 /**
  * chrome.storage.local access for the service worker: settings and the Home
- * Assistant sign-in. Storage stays at its default access level, so only
- * extension pages and the worker can read it (no content scripts exist).
+ * Assistant sign-in. Chrome keeps it to extension pages and the worker
+ * (`setAccessLevel`, background/index.ts); Firefox has no access levels, and
+ * its build runs no content scripts (build/firefox.mjs).
  */
 import { sanitizeSettings, type ExtensionSettings } from '../shared/settings';
 import type { TokenSet } from '../shared/oauth';
@@ -9,7 +10,7 @@ import type { TokenSet } from '../shared/oauth';
 export interface StoredAuth {
   /** Origin the sign-in was made against (token endpoint for refreshes). */
   server: string;
-  /** OAuth client id (`https://<extension id>.chromiumapp.org/`), empty for pasted tokens. */
+  /** OAuth client id (`https://<extension id>.chromiumapp.org/`, Firefox: allizom.org), empty for pasted tokens. */
   clientId: string;
   kind: 'oauth' | 'token';
   tokens: TokenSet;

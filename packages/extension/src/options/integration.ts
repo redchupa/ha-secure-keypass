@@ -254,6 +254,124 @@ export class IntegrationSettings extends LitElement {
     }
   }
 
+  /** Tier 2 page integration (M4). */
+  #pages(pagesOn: boolean): TemplateResult {
+    const s = this.settings;
+    return html`<section aria-labelledby="pages-heading">
+      <h2 id="pages-heading">${t('ext.options.pages')}</h2>
+      <p class="small muted">${t('ext.options.pages_hint')}</p>
+      <div class="row">
+        <span class="grow ${pagesOn ? 'status-on' : 'muted'}" id="pages-state"
+          >${pagesOn ? t('ext.options.pages_on') : t('ext.options.pages_off')}</span
+        >
+        ${
+          pagesOn
+            ? html`<button class="outlined" id="pages-disable" @click=${() => this.#disablePages()}>
+                ${t('ext.options.pages_disable')}
+              </button>`
+            : html`<button class="primary" id="pages-enable" @click=${() => this.#enablePages()}>
+                ${t('ext.options.pages_enable')}
+              </button>`
+        }
+      </div>
+      ${this.#check('showLoginFormIcon', t('ext.options.show_login_icon'), !pagesOn)}
+      ${this.#check('autoCompleteUsernames', t('ext.options.menu_on_click'), !pagesOn)}
+      ${this.#check('showOTPIcon', t('ext.options.show_otp_icon'), !pagesOn)}
+      ${this.#check('usePasswordGeneratorIcons', t('ext.options.generator_icons'), !pagesOn)}
+      ${this.#check('showLoginNotifications', t('ext.options.save_banner'), !pagesOn)}
+      <label
+        >${t('ext.options.banner_position')}
+        <select
+          id="banner-position"
+          ?disabled=${!pagesOn}
+          @change=${(event: Event) =>
+            void this.save({
+              bannerPosition: (event.target as HTMLSelectElement)
+                .value as ExtensionSettings['bannerPosition'],
+            })}
+        >
+          ${BANNER_POSITIONS.map(
+            (position) =>
+              html`<option value=${position} ?selected=${position === s.bannerPosition}>
+                ${t(`ext.options.banner_${position}`)}
+              </option>`,
+          )}
+        </select>
+      </label>
+      ${this.#check('usePredefinedSites', t('ext.options.predefined_sites'), !pagesOn)}
+    </section>`;
+  }
+
+  /** Firefox (M10): nothing in web pages; what to use instead. */
+  #firefoxPages(): TemplateResult {
+    return html`<section aria-labelledby="pages-heading" id="firefox-pages">
+      <h2 id="pages-heading">${t('ext.options.pages')}</h2>
+      <p class="notice small">${t('ext.options.firefox_pages')}</p>
+    </section>`;
+  }
+
+  /** HTTP authentication and passkeys (Chrome build only, build/firefox.mjs). */
+  #httpAuthAndPasskeys(pagesOn: boolean): TemplateResult {
+    const s = this.settings;
+    return html`<section aria-labelledby="httpauth-heading">
+        <h2 id="httpauth-heading">${t('ext.options.http_auth')}</h2>
+        <p class="small muted">${t('ext.options.http_auth_hint')}</p>
+        <label class="check">
+          <input
+            type="checkbox"
+            id="opt-httpAuth"
+            .checked=${s.httpAuth && (this.info?.httpAuth ?? false)}
+            @change=${(event: Event) => this.#toggleHttpAuth((event.target as HTMLInputElement).checked)}
+          />
+          ${t('ext.options.http_auth_enable')}
+        </label>
+        ${this.#check('autoFillAndSend', t('ext.options.auto_send'), !s.httpAuth)}
+      </section>
+
+      <section aria-labelledby="passkeys-heading">
+        <h2 id="passkeys-heading">${t('ext.options.passkeys')}</h2>
+        <p class="small muted">${t('ext.options.passkeys_hint')}</p>
+        ${
+          pagesOn
+            ? nothing
+            : html`<p class="notice small" id="passkeys-needs-pages">
+                ${t('ext.options.passkeys_needs_pages')}
+              </p>`
+        }
+        ${this.#check('passkeys', t('ext.options.passkeys_enable'), !pagesOn)}
+        ${this.#check('passkeysFallback', t('ext.options.passkeys_fallback'), !s.passkeys)}
+        <label
+          >${t('ext.options.default_passkey_group')}
+          ${
+            this.groups
+              ? html`<select
+                  id="default-passkey-group"
+                  ?disabled=${!s.passkeys}
+                  @change=${(event: Event) =>
+                    void this.save({
+                      defaultPasskeyGroup: (event.target as HTMLSelectElement).value || null,
+                    })}
+                >
+                  <option value="" ?selected=${s.defaultPasskeyGroup === null}>
+                    ${t('ext.options.default_passkey_group_same')}
+                  </option>
+                  ${this.groups.map(
+                    (group) =>
+                      html`<option
+                        value=${group.id}
+                        ?selected=${group.id === s.defaultPasskeyGroup}
+                      >
+                        ${group.path || t('groups.root')}
+                      </option>`,
+                  )}
+                </select>`
+              : html`<span class="small muted">${t('ext.options.group_unknown')}</span>`
+          }
+        </label>
+        ${this.#check('passkeysAllowLocalhost', t('ext.options.passkeys_localhost'), !s.passkeys)}
+      </section>`;
+  }
+
   // ------------------------------------------------------------ render
 
   override render(): TemplateResult {
@@ -267,59 +385,17 @@ export class IntegrationSettings extends LitElement {
             ? html`<p class="notice" role="status">${this.note}</p>`
             : nothing
       }
-      <section aria-labelledby="pages-heading">
-        <h2 id="pages-heading">${t('ext.options.pages')}</h2>
-        <p class="small muted">${t('ext.options.pages_hint')}</p>
-        <div class="row">
-          <span class="grow ${pagesOn ? 'status-on' : 'muted'}" id="pages-state"
-            >${pagesOn ? t('ext.options.pages_on') : t('ext.options.pages_off')}</span
-          >
-          ${
-            pagesOn
-              ? html`<button
-                  class="outlined"
-                  id="pages-disable"
-                  @click=${() => this.#disablePages()}
-                >
-                  ${t('ext.options.pages_disable')}
-                </button>`
-              : html`<button class="primary" id="pages-enable" @click=${() => this.#enablePages()}>
-                  ${t('ext.options.pages_enable')}
-                </button>`
-          }
-        </div>
-        ${this.#check('showLoginFormIcon', t('ext.options.show_login_icon'), !pagesOn)}
-        ${this.#check('autoCompleteUsernames', t('ext.options.menu_on_click'), !pagesOn)}
-        ${this.#check('showOTPIcon', t('ext.options.show_otp_icon'), !pagesOn)}
-        ${this.#check('usePasswordGeneratorIcons', t('ext.options.generator_icons'), !pagesOn)}
-        ${this.#check('showLoginNotifications', t('ext.options.save_banner'), !pagesOn)}
-        <label
-          >${t('ext.options.banner_position')}
-          <select
-            id="banner-position"
-            ?disabled=${!pagesOn}
-            @change=${(event: Event) =>
-              void this.save({
-                bannerPosition: (event.target as HTMLSelectElement)
-                  .value as ExtensionSettings['bannerPosition'],
-              })}
-          >
-            ${BANNER_POSITIONS.map(
-              (position) =>
-                html`<option value=${position} ?selected=${position === s.bannerPosition}>
-                  ${t(`ext.options.banner_${position}`)}
-                </option>`,
-            )}
-          </select>
-        </label>
-        ${this.#check('usePredefinedSites', t('ext.options.predefined_sites'), !pagesOn)}
-      </section>
+      ${__HASKP_FIREFOX__ ? this.#firefoxPages() : this.#pages(pagesOn)}
 
       <section aria-labelledby="filling-heading">
         <h2 id="filling-heading">${t('ext.options.filling')}</h2>
         <p class="notice warning small">${t('ext.options.auto_warning')}</p>
-        ${this.#check('autoFillSingleEntry', t('ext.options.auto_fill_single'), !pagesOn)}
-        ${this.#check('autoFillSingleTotp', t('ext.options.auto_fill_totp'), !pagesOn)}
+        ${
+          __HASKP_FIREFOX__
+            ? nothing
+            : html`${this.#check('autoFillSingleEntry', t('ext.options.auto_fill_single'), !pagesOn)}
+              ${this.#check('autoFillSingleTotp', t('ext.options.auto_fill_totp'), !pagesOn)}`
+        }
         ${this.#check('autoSubmit', t('ext.options.auto_submit'))}
         ${this.#check('accessConfirmation', t('ext.options.access_confirm'))}
         <div>
@@ -385,63 +461,7 @@ export class IntegrationSettings extends LitElement {
         ${this.#check('downloadFavicon', t('ext.options.download_favicon'))}
       </section>
 
-      <section aria-labelledby="httpauth-heading">
-        <h2 id="httpauth-heading">${t('ext.options.http_auth')}</h2>
-        <p class="small muted">${t('ext.options.http_auth_hint')}</p>
-        <label class="check">
-          <input
-            type="checkbox"
-            id="opt-httpAuth"
-            .checked=${s.httpAuth && (this.info?.httpAuth ?? false)}
-            @change=${(event: Event) => this.#toggleHttpAuth((event.target as HTMLInputElement).checked)}
-          />
-          ${t('ext.options.http_auth_enable')}
-        </label>
-        ${this.#check('autoFillAndSend', t('ext.options.auto_send'), !s.httpAuth)}
-      </section>
-
-      <section aria-labelledby="passkeys-heading">
-        <h2 id="passkeys-heading">${t('ext.options.passkeys')}</h2>
-        <p class="small muted">${t('ext.options.passkeys_hint')}</p>
-        ${
-          pagesOn
-            ? nothing
-            : html`<p class="notice small" id="passkeys-needs-pages">
-                ${t('ext.options.passkeys_needs_pages')}
-              </p>`
-        }
-        ${this.#check('passkeys', t('ext.options.passkeys_enable'), !pagesOn)}
-        ${this.#check('passkeysFallback', t('ext.options.passkeys_fallback'), !s.passkeys)}
-        <label
-          >${t('ext.options.default_passkey_group')}
-          ${
-            this.groups
-              ? html`<select
-                  id="default-passkey-group"
-                  ?disabled=${!s.passkeys}
-                  @change=${(event: Event) =>
-                    void this.save({
-                      defaultPasskeyGroup: (event.target as HTMLSelectElement).value || null,
-                    })}
-                >
-                  <option value="" ?selected=${s.defaultPasskeyGroup === null}>
-                    ${t('ext.options.default_passkey_group_same')}
-                  </option>
-                  ${this.groups.map(
-                    (group) =>
-                      html`<option
-                        value=${group.id}
-                        ?selected=${group.id === s.defaultPasskeyGroup}
-                      >
-                        ${group.path || t('groups.root')}
-                      </option>`,
-                  )}
-                </select>`
-              : html`<span class="small muted">${t('ext.options.group_unknown')}</span>`
-          }
-        </label>
-        ${this.#check('passkeysAllowLocalhost', t('ext.options.passkeys_localhost'), !s.passkeys)}
-      </section>
+      ${__HASKP_FIREFOX__ ? nothing : this.#httpAuthAndPasskeys(pagesOn)}
 
       <section aria-labelledby="rules-heading">
         <h2 id="rules-heading">${t('ext.options.site_rules')}</h2>

@@ -63,13 +63,14 @@ import {
 } from './tabs';
 
 // Content scripts exist now (M4): keep stored tokens and settings, and the
-// session's pending saves, to extension pages and this worker.
+// session's pending saves, to extension pages and this worker. Firefox has no
+// access levels (its build runs no content scripts, build/firefox.mjs).
 void chrome.storage.local
-  .setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' })
-  .catch(() => undefined);
+  .setAccessLevel?.({ accessLevel: 'TRUSTED_CONTEXTS' })
+  ?.catch(() => undefined);
 void chrome.storage.session
-  .setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' })
-  .catch(() => undefined);
+  .setAccessLevel?.({ accessLevel: 'TRUSTED_CONTEXTS' })
+  ?.catch(() => undefined);
 
 const AUTOLOCK_ALARM = 'haskp-autolock';
 const POPUP_URL = chrome.runtime.getURL('popup.html');

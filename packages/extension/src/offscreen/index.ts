@@ -21,7 +21,11 @@ import { HaApi, type AuthSource } from './ha-api';
 
 const GRANT_REUSE_MS = 60_000;
 // Offscreen documents only get chrome.runtime messaging: no getURL/getManifest.
-const BACKGROUND_URL = new URL('background.js', location.href).href;
+// Firefox (M10): this page is a frame of the background page.
+const BACKGROUND_URL = new URL(
+  __HASKP_FIREFOX__ ? 'background.html' : 'background.js',
+  location.href,
+).href;
 
 let lastGrant: { grant: AuthGrant; at: number } | undefined;
 
