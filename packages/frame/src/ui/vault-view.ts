@@ -10,6 +10,7 @@ import {
   mdiAccountKeyOutline,
   mdiAccountMultipleOutline,
   mdiBookmarkPlusOutline,
+  mdiChevronDown,
   mdiClockOutline,
   mdiCloudCheckOutline,
   mdiCloudOffOutline,
@@ -47,15 +48,23 @@ import {
 import { TABLE_COLUMNS, type GeneratorPrefs, type TableColumn } from '@haskp/core/frame-protocol';
 import type { Quality } from '@haskp/core/generator/password';
 import { otpauthUri, secondsRemaining, validateTotp } from '@haskp/core/totp';
-import { qrMatrix, qrPath } from '@haskp/core/totp/qr';
+import { qrMatrix, qrMatrixText, qrPath } from '@haskp/core/totp/qr';
 import {
+  cardLast4,
   flattenGroups,
   isHttpUrl,
+  ITEM_TYPES,
   parseVaultUrl,
+  typedAttributeNames,
+  typeFields,
+  usesStandardField,
+  wifiQrText,
   type EntryData,
   type EntrySummary,
   type GroupFields,
   type GroupNode,
+  type ItemType,
+  type TypedField,
 } from '@haskp/core/vault';
 import type { FrameController, FrameState } from '../controller';
 import { groupBySite, hostOf, sortEntries, type SortKey } from '../table-model';
@@ -65,6 +74,7 @@ import { formatSize } from './entry-editor';
 import './generator';
 import { iconGrid, itemIcon } from './icons';
 import './import-export';
+import { entryIcon, fieldLabel, TYPE_PICTURES } from './item-types-ui';
 import './passkey-import';
 import { cssProps } from './css-props';
 import './reports';
@@ -185,6 +195,7 @@ export class VaultView extends LitElement {
     revealed: { state: true },
     selectedId: { state: true },
     editing: { state: true },
+    wifiQrFor: { state: true },
     deleting: { state: true },
     cloning: { state: true },
     moving: { state: true },
@@ -210,7 +221,10 @@ export class VaultView extends LitElement {
   declare ascending: boolean;
   declare revealed: Map<string, string>;
   declare selectedId: string | null;
-  declare editing: { id: string | null; groupId: string | null } | null;
+  /** The entry being edited; a new one carries its item type (M10). */
+  declare editing: { id: string | null; groupId: string | null; type?: ItemType } | null;
+  /** Entry whose Wi-Fi QR code the preview shows (M10, after a click). */
+  declare wifiQrFor: string | null;
   declare deleting: EntrySummary | null;
   declare cloning: EntrySummary | null;
   declare moving: EntrySummary | null;
@@ -247,6 +261,7 @@ export class VaultView extends LitElement {
     this.revealed = new Map();
     this.selectedId = null;
     this.editing = null;
+    this.wifiQrFor = null;
     this.deleting = null;
     this.cloning = null;
     this.moving = null;
@@ -601,6 +616,10 @@ export class VaultView extends LitElement {
         display: block;
         padding-top: 8px;
       }
+      .preview dd.wifi-qr {
+        flex-direction: column;
+        align-items: flex-start;
+      }
       .bin-actions {
         margin: 0 0 8px;
       }
@@ -678,7 +697,17 @@ export class VaultView extends LitElement {
       const previous = changed.get('state') as FrameState | undefined;
       // The vault changed (edit, merge): re-run the search on the new data.
       if (this.query && previous && previous.entries !== this.state.entries) this.#runSearch();
+      // The last item of the selected type is gone: the sidebar no longer lists it.
+      const selection = this.selection;
+      if (
+        selection?.kind === 'type' &&
+        this.state.groups &&
+        !this.state.entries.some((entry) => !entry.inRecycleBin && entry.type === selection.type)
+      ) {
+        this.selection = { kind: 'group', id: this.state.groups.id };
+      }
     }
+    if (changed.has('selectedId')) this.wifiQrFor = null;
   }
 
   override updated(changed: PropertyValues<this>): void {
@@ -798,6 +827,8 @@ export class VaultView extends LitElement {
     } else {
       rows = this.state.entries.filter((entry) => !entry.inRecycleBin);
     }
+    const selection = this.selection;
+    if (selection?.kind === 'type') rows = rows.filter((entry) => entry.type === selection.type);
     if (this.searchIds) rows = rows.filter((entry) => this.searchIds!.has(entry.id));
     return this.#sort(rows);
   }
@@ -855,21 +886,54 @@ export class VaultView extends LitElement {
     return counts;
   }
 
+  /** Entries per item type outside the recycle bin, for the sidebar (M10). */
+  #typeCounts(): Map<ItemType, number> {
+    const counts = new Map<ItemType, number>();
+    for (const entry of this.state.entries) {
+      if (!entry.inRecycleBin) counts.set(entry.type, (counts.get(entry.type) ?? 0) + 1);
+    }
+    return counts;
+  }
+
   // ------------------------------------------------------------ reveal
 
-  #toggleReveal(id: string): void {
+  /** Password reveals are keyed by entry id, other fields by id and field name. */
+  #revealKey(id: string, field: string): string {
+    return field === 'Password' ? id : `${id}\u0000${field}`;
+  }
+
+  /** Forgets every value shown for an entry (it was saved or changed). */
+  #forgetReveals(id: string): void {
     const next = new Map(this.revealed);
-    if (next.has(id)) {
-      next.delete(id);
-      clearTimeout(this.#revealTimers.get(id));
+    for (const key of next.keys()) {
+      if (key === id || key.startsWith(`${id}\u0000`)) {
+        next.delete(key);
+        clearTimeout(this.#revealTimers.get(key));
+      }
+    }
+    this.revealed = next;
+  }
+
+  /** Shows or hides a password, or a concealed field of a typed item (M10). */
+  #toggleReveal(id: string, field = 'Password'): void {
+    const key = this.#revealKey(id, field);
+    const next = new Map(this.revealed);
+    if (next.has(key)) {
+      next.delete(key);
+      clearTimeout(this.#revealTimers.get(key));
     } else {
-      next.set(id, this.controller.readField(id, 'Password'));
-      clearTimeout(this.#revealTimers.get(id));
+      next.set(
+        key,
+        field === 'Password'
+          ? this.controller.readField(id, 'Password')
+          : this.controller.readAttribute(id, field),
+      );
+      clearTimeout(this.#revealTimers.get(key));
       this.#revealTimers.set(
-        id,
+        key,
         setTimeout(() => {
           const after = new Map(this.revealed);
-          after.delete(id);
+          after.delete(key);
           this.revealed = after;
         }, REVEAL_MS),
       );
@@ -885,12 +949,21 @@ export class VaultView extends LitElement {
 
   // ------------------------------------------------------------ actions
 
-  #addEntry(): void {
+  /** The type "Add" makes: the item type picked in the sidebar, else a login. */
+  #addType(): ItemType {
+    return this.selection?.kind === 'type' ? this.selection.type : 'login';
+  }
+
+  #addEntry(type: ItemType = this.#addType()): void {
     const nodes = this.#nodes();
     const group = this.#selectedGroup(nodes);
     const groupId =
       group && !group.isRoot && !group.inRecycleBin && !group.isRecycleBin ? group.id : null;
-    this.editing = { id: null, groupId };
+    this.editing = { id: null, groupId, type };
+  }
+
+  #addLabel(type: ItemType): string {
+    return type === 'login' ? this.t('vault.add') : this.t(`types.add_${type}`);
   }
 
   #requestDelete(entry: EntrySummary): void {
@@ -1398,8 +1471,27 @@ export class VaultView extends LitElement {
       )}
       ${this.#syncBadge()}
       <button class="primary" type="button" id="add" @click=${() => this.#addEntry()}>
-        ${icon(mdiPlus)} ${t('vault.add')}
+        ${icon(mdiPlus)} ${this.#addLabel(this.#addType())}
       </button>
+      ${this.#menuButton(
+        'add-type',
+        t('types.add_menu'),
+        mdiChevronDown,
+        () => html`
+          ${ITEM_TYPES.filter((type) => type !== this.#addType()).map(
+            (type) =>
+              html`<button
+                type="button"
+                role="menuitem"
+                tabindex="-1"
+                id=${`add-${type}`}
+                @click=${() => this.#addEntry(type)}
+              >
+                ${icon(TYPE_PICTURES[type])} ${this.#addLabel(type)}
+              </button>`,
+          )}
+        `,
+      )}
       <button
         type="button"
         class="icon-button"
@@ -1657,7 +1749,7 @@ export class VaultView extends LitElement {
             class="title-line"
             ${cssProps({ color: entry.fgColor || undefined, 'background-color': entry.bgColor || undefined })}
           >
-            ${itemIcon(entry.icon, entry.customIconId, this.state.iconUrls)}
+            ${entryIcon(entry.type, entry.icon, entry.customIconId, this.state.iconUrls)}
             ${
               accountNumber !== undefined
                 ? html`<span class="account"
@@ -1701,6 +1793,19 @@ export class VaultView extends LitElement {
         </td>`;
       }
       case 'userName':
+        // A card, identity or note shows its summary line (M10); a Wi-Fi
+        // network's username is its network name.
+        if (entry.type !== 'login' && entry.type !== 'wifi') {
+          return html`<td data-column="userName">
+            <span class="cell">
+              ${
+                prefs.hide_usernames && entry.type === 'identity' && entry.subtitle
+                  ? html`<span class="masked" aria-label=${t('table.username')}>••••••</span>`
+                  : html`<span class="subtitle">${entry.subtitle}</span>`
+              }
+            </span>
+          </td>`;
+        }
         return html`<td data-column="userName">
           <span class="cell">
             ${
@@ -2034,6 +2139,161 @@ export class VaultView extends LitElement {
     return data;
   }
 
+  /** A standard or typed field's text in the previewed entry. */
+  #previewText(data: EntryData, name: string): string {
+    if (name === 'UserName') return data.userName;
+    if (name === 'Password') return data.password;
+    if (name === 'URL') return data.url;
+    return data.attributes.find((attribute) => attribute.name === name)?.value ?? '';
+  }
+
+  #previewUrl(data: EntryData, label: string) {
+    const { t } = this;
+    if (!data.url) return nothing;
+    const linked = this.#linkedVault(data.url);
+    return html`<dt>${label}</dt>
+      <dd>
+        ${
+          linked
+            ? html`<button
+                type="button"
+                class="link vault-link"
+                @click=${() => this.controller.openUrl(data.id)}
+              >
+                ${icon(mdiAccountMultipleOutline)} ${t('vaults.open_link', { label: linked.label })}
+              </button>`
+            : isHttpUrl(data.url)
+              ? html`<button
+                  type="button"
+                  class="link"
+                  @click=${() => this.controller.openUrl(data.id)}
+                >
+                  ${data.url} ${icon(mdiOpenInNew)}
+                </button>`
+              : data.url
+        }
+      </dd>`;
+  }
+
+  /**
+   * One field of a card, identity or Wi-Fi network in the preview (M10).
+   * Concealed values stay masked until shown, like passwords; a card number
+   * shows its last four digits.
+   */
+  #typedPreviewRow(data: EntryData, field: TypedField, label = fieldLabel(this.t, field)) {
+    const { t } = this;
+    const prefs = this.state.prefs;
+    if (field.name === 'URL') return this.#previewUrl(data, label);
+    const value = this.#previewText(data, field.name);
+    if (!value) return nothing;
+    const standard = field.name === 'UserName' || field.name === 'Password';
+    const copy = html`<button
+      type="button"
+      class="icon-button"
+      aria-label=${t('types.copy_field', { field: label })}
+      title=${t('types.copy_field', { field: label })}
+      @click=${() =>
+        void (standard
+          ? this.controller.copyField(data.id, field.name as 'UserName' | 'Password')
+          : this.controller.copyAttribute(data.id, field.name))}
+    >
+      ${icon(mdiContentCopy)}
+    </button>`;
+    if (field.kind === 'concealed') {
+      const shown = this.revealed.get(this.#revealKey(data.id, field.name));
+      const masked = field.name === 'card_number' ? `•••• ${cardLast4(value)}` : '••••••••';
+      return html`<dt>${label}</dt>
+        <dd data-field=${field.name}>
+          ${
+            !prefs.hide_password_preview && shown !== undefined
+              ? html`<span class="secret">${shown}</span>`
+              : html`<span class="masked">${masked}</span>`
+          }
+          ${
+            prefs.hide_password_preview
+              ? nothing
+              : html`<button
+                  type="button"
+                  class="icon-button"
+                  aria-label=${
+                    shown !== undefined
+                      ? t('types.hide_field', { field: label })
+                      : t('types.show_field', { field: label })
+                  }
+                  aria-pressed=${shown !== undefined ? 'true' : 'false'}
+                  @click=${() => this.#toggleReveal(data.id, field.name)}
+                >
+                  ${icon(shown !== undefined ? mdiEyeOff : mdiEye)}
+                </button>`
+          }
+          ${copy}
+        </dd>`;
+    }
+    if (field.kind === 'flag') {
+      return html`<dt>${label}</dt>
+        <dd data-field=${field.name}>${value === 'true' ? t('types.yes') : value}</dd>`;
+    }
+    const hidden = field.name === 'UserName' && prefs.hide_usernames;
+    return html`<dt>${label}</dt>
+      <dd data-field=${field.name}>${hidden ? '••••••' : value} ${copy}</dd>`;
+  }
+
+  /** The "join this network" QR code of a Wi-Fi item, drawn in the frame (M10). */
+  #wifiQr(data: EntryData) {
+    try {
+      const matrix = qrMatrixText(
+        wifiQrText(
+          this.controller.resolvedField(data.id, 'UserName'),
+          this.controller.resolvedField(data.id, 'Password'),
+          this.#previewText(data, 'wifi_security'),
+          this.#previewText(data, 'wifi_hidden') === 'true',
+        ),
+      );
+      return svgPath(qrPath(matrix), matrix.size, 'qr', this.t('types.wifi_qr'));
+    } catch {
+      return nothing;
+    }
+  }
+
+  /** Preview rows of a card, identity, secure note or Wi-Fi network (M10). */
+  #typedPreview(data: EntryData, type: ItemType) {
+    const { t } = this;
+    const prefs = this.state.prefs;
+    const others: [TypedField, string][] = [
+      [{ name: 'UserName', label: '', kind: 'text' }, t('entry.username_label')],
+      [{ name: 'Password', label: '', kind: 'concealed' }, t('entry.password_label')],
+      [{ name: 'URL', label: '', kind: 'url' }, t('entry.url_label')],
+    ];
+    const qrOpen = this.wifiQrFor === data.id;
+    return html`
+      ${typeFields(type).map((field) => this.#typedPreviewRow(data, field))}
+      ${others
+        .filter(([field]) => !usesStandardField(type, field.name))
+        .map(([field, label]) => this.#typedPreviewRow(data, field, label))}
+      ${
+        type === 'wifi' && data.userName && !prefs.hide_password_preview
+          ? html`<dt>${t('types.wifi_qr')}</dt>
+              <dd class="wifi-qr">
+                <button
+                  type="button"
+                  id="preview-wifi-qr"
+                  aria-expanded=${qrOpen ? 'true' : 'false'}
+                  @click=${() => (this.wifiQrFor = qrOpen ? null : data.id)}
+                >
+                  ${icon(mdiQrcode)} ${qrOpen ? t('types.wifi_qr_hide') : t('types.wifi_qr_show')}
+                </button>
+                ${
+                  qrOpen
+                    ? html`${this.#wifiQr(data)}
+                        <p class="hint">${t('types.wifi_qr_hint')}</p>`
+                    : nothing
+                }
+              </dd>`
+          : nothing
+      }
+    `;
+  }
+
   #preview() {
     const { t } = this;
     const prefs = this.state.prefs;
@@ -2042,86 +2302,66 @@ export class VaultView extends LitElement {
     const data = this.#previewData(this.selectedId);
     if (!summary || !data) return nothing;
     const revealed = this.revealed.get(data.id);
+    const type = summary.type;
+    const typedNames = typedAttributeNames(type);
     return html`<section class="preview" id="preview" aria-label=${t('preview.title')}>
       <h2>
-        ${itemIcon(data.icon, data.customIconId, this.state.iconUrls)}
+        ${entryIcon(type, data.icon, data.customIconId, this.state.iconUrls)}
         ${data.title || t('table.untitled')}
       </h2>
       <dl>
-        <dt>${t('entry.username_label')}</dt>
-        <dd>
-          ${prefs.hide_usernames ? '••••••' : data.userName}
-          ${
-            data.userName
-              ? html`<button
-                  type="button"
-                  class="icon-button"
-                  aria-label=${t('table.copy_username')}
-                  @click=${() => void this.controller.copyField(data.id, 'UserName')}
-                >
-                  ${icon(mdiContentCopy)}
-                </button>`
-              : nothing
-          }
-        </dd>
-        <dt>${t('entry.password_label')}</dt>
-        <dd>
-          ${
-            data.password
-              ? html`${
-                    !prefs.hide_password_preview && revealed !== undefined
-                      ? html`<span class="secret">${revealed}</span>`
-                      : html`<span class="masked">••••••••</span>`
-                  }
-                  ${
-                    prefs.hide_password_preview
-                      ? nothing
-                      : html`<button
-                          type="button"
-                          class="icon-button"
-                          aria-label=${revealed !== undefined ? t('table.conceal') : t('table.reveal')}
-                          @click=${() => this.#toggleReveal(data.id)}
-                        >
-                          ${icon(revealed !== undefined ? mdiEyeOff : mdiEye)}
-                        </button>`
-                  }
-                  <button
-                    type="button"
-                    class="icon-button"
-                    aria-label=${t('table.copy_password')}
-                    @click=${() => void this.controller.copyField(data.id, 'Password')}
-                  >
-                    ${icon(mdiContentCopy)}
-                  </button>`
-              : nothing
-          }
-        </dd>
         ${
-          data.url
-            ? html`<dt>${t('entry.url_label')}</dt>
+          type !== 'login'
+            ? this.#typedPreview(data, type)
+            : html` <dt>${t('entry.username_label')}</dt>
                 <dd>
+                  ${prefs.hide_usernames ? '••••••' : data.userName}
                   ${
-                    this.#linkedVault(data.url)
+                    data.userName
                       ? html`<button
                           type="button"
-                          class="link vault-link"
-                          @click=${() => this.controller.openUrl(data.id)}
+                          class="icon-button"
+                          aria-label=${t('table.copy_username')}
+                          @click=${() => void this.controller.copyField(data.id, 'UserName')}
                         >
-                          ${icon(mdiAccountMultipleOutline)}
-                          ${t('vaults.open_link', { label: this.#linkedVault(data.url)!.label })}
+                          ${icon(mdiContentCopy)}
                         </button>`
-                      : isHttpUrl(data.url)
-                        ? html`<button
-                            type="button"
-                            class="link"
-                            @click=${() => this.controller.openUrl(data.id)}
-                          >
-                            ${data.url} ${icon(mdiOpenInNew)}
-                          </button>`
-                        : data.url
+                      : nothing
                   }
-                </dd>`
-            : nothing
+                </dd>
+                <dt>${t('entry.password_label')}</dt>
+                <dd>
+                  ${
+                    data.password
+                      ? html`${
+                            !prefs.hide_password_preview && revealed !== undefined
+                              ? html`<span class="secret">${revealed}</span>`
+                              : html`<span class="masked">••••••••</span>`
+                          }
+                          ${
+                            prefs.hide_password_preview
+                              ? nothing
+                              : html`<button
+                                  type="button"
+                                  class="icon-button"
+                                  aria-label=${revealed !== undefined ? t('table.conceal') : t('table.reveal')}
+                                  @click=${() => this.#toggleReveal(data.id)}
+                                >
+                                  ${icon(revealed !== undefined ? mdiEyeOff : mdiEye)}
+                                </button>`
+                          }
+                          <button
+                            type="button"
+                            class="icon-button"
+                            aria-label=${t('table.copy_password')}
+                            @click=${() => void this.controller.copyField(data.id, 'Password')}
+                          >
+                            ${icon(mdiContentCopy)}
+                          </button>`
+                      : nothing
+                  }
+                </dd>
+                ${this.#previewUrl(data, t('entry.url_label'))}`
         }
         ${
           summary.hasTotp
@@ -2158,7 +2398,9 @@ export class VaultView extends LitElement {
             : nothing
         }
         ${data.attributes
-          .filter((a) => !a.name.startsWith('KP2A_URL') && a.name !== 'otp')
+          .filter(
+            (a) => !a.name.startsWith('KP2A_URL') && a.name !== 'otp' && !typedNames.has(a.name),
+          )
           .map(
             (attribute) =>
               html`<dt>${attribute.name}</dt>
@@ -2792,6 +3034,7 @@ export class VaultView extends LitElement {
             .iconUrls=${state.iconUrls}
             .selected=${this.selection}
             .counts=${this.#counts(nodes)}
+            .typeCounts=${this.#typeCounts()}
             @select=${(e: CustomEvent<SidebarSelection>) => this.#onSidebarSelect(e.detail)}
             @add-group=${(e: CustomEvent<string>) => this.#editGroup(null, e.detail === state.groups?.id ? null : e.detail)}
             @edit-group=${(e: CustomEvent<string>) => this.#editGroup(e.detail, null)}
@@ -2852,11 +3095,10 @@ export class VaultView extends LitElement {
               .language=${this.language}
               .entryId=${this.editing.id}
               .groupId=${this.editing.groupId}
+              .itemType=${this.editing.type ?? 'login'}
               @saved=${(e: CustomEvent<string>) => {
                 this.selectedId = e.detail;
-                const next = new Map(this.revealed);
-                next.delete(e.detail);
-                this.revealed = next;
+                this.#forgetReveals(e.detail);
               }}
               @closed=${() => (this.editing = null)}
             ></haskp-entry-editor>`

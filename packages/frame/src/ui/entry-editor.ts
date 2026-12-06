@@ -5,6 +5,12 @@
  * into the entry history. The Passkey tab (M8) works on the same unsaved
  * attributes as the Advanced tab, so the two never disagree.
  *
+ * Item types (M10): a card, identity or Wi-Fi network edits its typed fields
+ * on the Entry tab; they are ordinary attributes (or UserName, Password and
+ * URL for Wi-Fi), hidden from the Advanced tab's list while the type shows
+ * them. Changing the type keeps every value; standard fields the new type
+ * does not use stay visible under "Other fields" until they are cleared.
+ *
  * Every vault string is rendered through Lit text or property bindings (I9).
  * Attachment previews use blob: URLs for images and plain text for text.
  */
@@ -20,6 +26,7 @@ import {
   mdiImport,
   mdiPaperclip,
   mdiPlus,
+  mdiQrcode,
   mdiRestore,
 } from '@mdi/js';
 import type { GeneratorPrefs } from '@haskp/core/frame-protocol';
@@ -52,12 +59,32 @@ import {
   validateTotp,
   type TotpSettings,
 } from '@haskp/core/totp';
-import { qrMatrix, qrPath } from '@haskp/core/totp/qr';
-import type { EntryBrowserOptions, EntryData, EntryEdit, HistoryItem } from '@haskp/core/vault';
+import { qrMatrix, qrMatrixText, qrPath } from '@haskp/core/totp/qr';
+import {
+  cardBrand,
+  cardDigits,
+  ITEM_TYPES,
+  luhnValid,
+  normalizeMonth,
+  normalizeYear,
+  TYPE_ICONS,
+  typedAttributeNames,
+  typeFields,
+  usesStandardField,
+  wifiQrText,
+  withCardExpiry,
+  type EntryBrowserOptions,
+  type EntryData,
+  type EntryEdit,
+  type HistoryItem,
+  type ItemType,
+  type TypedField,
+} from '@haskp/core/vault';
 import type { FrameController, FrameState } from '../controller';
 import { generateFromPrefs } from './generator';
 import './generator';
 import { iconGrid, itemIcon } from './icons';
+import { defaultTitle, familyNameFirst, fieldLabel, typeLabel } from './item-types-ui';
 import { passkeyFileError } from './passkey-import';
 import {
   baseStyles,
@@ -124,6 +151,44 @@ const EXPIRY_PRESETS: [string, number][] = [
   ['year', 365],
 ];
 
+/** How each type's fields sit on the Entry tab: one row per array (M10). */
+function typedRows(type: ItemType, language: string): string[][] {
+  switch (type) {
+    case 'card':
+      return [
+        ['card_cardholderName'],
+        ['card_number'],
+        ['card_expMonth', 'card_expYear'],
+        ['card_code', 'card_pin'],
+        ['card_brand'],
+      ];
+    case 'identity':
+      return [
+        ['identity_title'],
+        familyNameFirst(language)
+          ? ['identity_lastName', 'identity_firstName', 'identity_middleName']
+          : ['identity_firstName', 'identity_middleName', 'identity_lastName'],
+        ['identity_company'],
+        ['identity_email', 'identity_phone'],
+        ['identity_address1'],
+        ['identity_address2'],
+        ['identity_address3'],
+        ['identity_city', 'identity_state'],
+        ['identity_postalCode', 'identity_country'],
+        ['identity_birthDate'],
+        ['identity_ssn'],
+        ['identity_passportNumber', 'identity_licenseNumber'],
+      ];
+    case 'wifi':
+      return [['UserName'], ['Password'], ['wifi_security', 'wifi_hidden'], ['URL']];
+    default:
+      return [];
+  }
+}
+
+const MONTHS = Array.from({ length: 12 }, (_v, i) => String(i + 1).padStart(2, '0'));
+const NUMERIC_FIELDS = new Set(['card_number', 'card_code', 'card_pin']);
+
 function extension(name: string): string {
   return name.split('.').pop()?.toLowerCase() ?? '';
 }
@@ -143,6 +208,7 @@ export class EntryEditor extends LitElement {
     language: { attribute: false },
     entryId: { attribute: false },
     groupId: { attribute: false },
+    itemType: { attribute: false },
     tab: { state: true },
     edit: { state: true },
     data: { state: true },
@@ -160,6 +226,7 @@ export class EntryEditor extends LitElement {
     saving: { state: true },
     keyKind: { state: true },
     passkeyNotice: { state: true },
+    wifiQr: { state: true },
   };
 
   declare controller: FrameController;
@@ -169,6 +236,8 @@ export class EntryEditor extends LitElement {
   /** null = new entry. */
   declare entryId: string | null;
   declare groupId: string | null;
+  /** The type of a new entry (M10); an existing one keeps its own. */
+  declare itemType: ItemType;
   declare tab: Tab;
   declare edit: EntryEdit;
   declare data: EntryData | null;
@@ -187,6 +256,11 @@ export class EntryEditor extends LitElement {
   /** null while the key is read, or when there is none. */
   declare keyKind: KeyKind | null;
   declare passkeyNotice: { text: string; tone: 'info' | 'error' } | null;
+  /** The Wi-Fi QR code is shown (after a click). */
+  declare wifiQr: boolean;
+  /** What a new login starts with: kept for switching back to a login. */
+  #autoUserName = '';
+  #autoPassword = '';
   #totpTimer: ReturnType<typeof setInterval> | undefined;
   #previewUrl: string | undefined;
   /** The private key `keyKind` describes. */
@@ -196,6 +270,7 @@ export class EntryEditor extends LitElement {
     super();
     this.entryId = null;
     this.groupId = null;
+    this.itemType = 'login';
     this.tab = 'entry';
     this.removed = [];
     this.added = [];
@@ -212,6 +287,7 @@ export class EntryEditor extends LitElement {
     this.data = null;
     this.keyKind = null;
     this.passkeyNotice = null;
+    this.wifiQr = false;
   }
 
   static override styles = [
@@ -240,10 +316,29 @@ export class EntryEditor extends LitElement {
         grid-template-columns: 1fr 1fr;
         gap: 0 12px;
       }
+      .grid3 {
+        display: grid;
+        grid-template-columns: 1fr 1fr 1fr;
+        gap: 0 12px;
+      }
       @media (max-width: 560px) {
-        .grid2 {
+        .grid2,
+        .grid3 {
           grid-template-columns: 1fr;
         }
+      }
+      .warning {
+        color: var(--warning);
+      }
+      fieldset.other-fields {
+        border: 1px solid var(--divider);
+        border-radius: 8px;
+        margin: 12px 0 0;
+        padding: 4px 12px 8px;
+      }
+      fieldset.other-fields legend {
+        color: var(--muted);
+        padding: 0 4px;
       }
       .list {
         list-style: none;
@@ -406,25 +501,30 @@ export class EntryEditor extends LitElement {
           attributes: rest.attributes.map((attribute) => ({ ...attribute })),
           ...(rest.browser ? { browser: { ...rest.browser } } : {}),
           excludeFromReports: rest.excludeFromReports ?? false,
+          type: rest.type ?? 'login',
         };
         this.history = this.controller.history(this.entryId);
       }
     }
     if (!this.entryId || !this.data) {
+      const type = ITEM_TYPES.includes(this.itemType) ? this.itemType : 'login';
+      this.#autoUserName = this.#defaultUserName();
+      this.#autoPassword = prefs.autogenerate_password ? generateFromPrefs(prefs.generator) : '';
       this.edit = {
         title: '',
-        userName: this.#defaultUserName(),
-        password: prefs.autogenerate_password ? generateFromPrefs(prefs.generator) : '',
+        userName: type === 'login' ? this.#autoUserName : '',
+        password: type === 'login' ? this.#autoPassword : '',
         url: '',
         notes: '',
         tags: [],
         expires: false,
         expiryTime: null,
-        icon: 0,
+        icon: TYPE_ICONS[type],
         customIconId: null,
         fgColor: '',
         bgColor: '',
         attributes: [],
+        type,
       };
     }
     this.#syncTotpFromAttributes();
@@ -448,9 +548,86 @@ export class EntryEditor extends LitElement {
     this.error = null;
   }
 
+  // ----------------------------------------------------------- item types (M10)
+
+  #type(): ItemType {
+    return this.edit.type ?? 'login';
+  }
+
+  /** A standard field's or attribute's current, unsaved value. */
+  #value(name: string): string {
+    switch (name) {
+      case 'UserName':
+        return this.edit.userName;
+      case 'Password':
+        return this.edit.password;
+      case 'URL':
+        return this.edit.url;
+      default:
+        return this.#attribute(name) ?? '';
+    }
+  }
+
+  /**
+   * Sets a typed field: a standard field, or an attribute that is added,
+   * changed, or removed when emptied. Concealed fields are stored protected.
+   * A card's expiry month and year set the item's expiry (end of the month).
+   */
+  #setTyped(field: TypedField, value: string): void {
+    if (field.name === 'UserName') return this.#patch({ userName: value });
+    if (field.name === 'Password') return this.#patch({ password: value });
+    if (field.name === 'URL') return this.#patch({ url: value });
+    const current = this.edit.attributes;
+    const index = current.findIndex((attribute) => attribute.name === field.name);
+    const attributes =
+      value === ''
+        ? current.filter((_attribute, i) => i !== index)
+        : index >= 0
+          ? current.map((attribute, i) =>
+              i === index
+                ? { ...attribute, value, protected: attribute.protected || Boolean(field.protect) }
+                : attribute,
+            )
+          : [...current, { name: field.name, value, protected: Boolean(field.protect) }];
+    let edit: EntryEdit = { ...this.edit, attributes };
+    if (field.name === 'card_expMonth' || field.name === 'card_expYear')
+      edit = withCardExpiry(edit);
+    this.edit = edit;
+    this.error = null;
+  }
+
+  /**
+   * Changes the item type. Every value stays; an icon still on the old type's
+   * default follows the new type, and a new item keeps the generated password
+   * and default username only while it is a login.
+   */
+  #setType(type: ItemType): void {
+    const previous = this.#type();
+    if (type === previous) return;
+    const patch: Partial<EntryEdit> = { type };
+    if (!this.edit.customIconId && this.edit.icon === TYPE_ICONS[previous]) {
+      patch.icon = TYPE_ICONS[type];
+    }
+    if (!this.entryId) {
+      if (type === 'login') {
+        if (!this.edit.password) patch.password = this.#autoPassword;
+        if (!this.edit.userName) patch.userName = this.#autoUserName;
+      } else {
+        if (this.edit.password === this.#autoPassword) patch.password = '';
+        if (this.edit.userName === this.#autoUserName) patch.userName = '';
+      }
+    }
+    this.wifiQr = false;
+    this.#patch(patch);
+  }
+
   // ----------------------------------------------------------- saving
 
   readonly #save = async (): Promise<void> => {
+    const type = this.#type();
+    if (type !== 'login' && !this.edit.title.trim()) {
+      this.edit = { ...this.edit, title: defaultTitle(this.t, type, (name) => this.#value(name)) };
+    }
     const error = this.controller.validateEdit(this.edit);
     if (error) {
       this.error = error;
@@ -807,40 +984,71 @@ export class EntryEditor extends LitElement {
 
   // ----------------------------------------------------------- render
 
-  #entryTab() {
+  #typeSelect() {
+    const { t } = this;
+    return html`<label class="field">
+      ${t('types.label')}
+      <select
+        name="item-type"
+        .value=${this.#type()}
+        @change=${(e: Event) => this.#setType((e.target as HTMLSelectElement).value as ItemType)}
+      >
+        ${ITEM_TYPES.map(
+          (type) =>
+            html`<option value=${type} ?selected=${type === this.#type()}>
+              ${typeLabel(t, type)}
+            </option>`,
+        )}
+      </select>
+    </label>`;
+  }
+
+  #titleField() {
+    const { t, edit } = this;
+    const type = this.#type();
+    return html`<label class="field">
+      ${type === 'login' ? t('entry.title_label') : t('types.name_label')}
+      <input
+        name="title"
+        autocomplete="off"
+        placeholder=${type === 'login' ? '' : defaultTitle(t, type, (name) => this.#value(name))}
+        .value=${edit.title}
+        @input=${(e: Event) => this.#patch({ title: (e.target as HTMLInputElement).value })}
+      />
+    </label>`;
+  }
+
+  /** The username input; a login also offers the vault's common usernames. */
+  #usernameField(label: string, suggest: boolean) {
+    const { edit } = this;
+    const prefs = this.state.prefs;
+    const list = suggest && prefs.autocomplete_usernames;
+    return html`<label class="field">
+      ${label}
+      <input
+        name="username"
+        autocomplete="off"
+        list=${list ? 'usernames' : ''}
+        data-lpignore="true"
+        data-1p-ignore
+        .value=${edit.userName}
+        @input=${(e: Event) => this.#patch({ userName: (e.target as HTMLInputElement).value })}
+      />
+      ${
+        list
+          ? html`<datalist id="usernames">
+              ${this.state.commonUserNames.map((name) => html`<option .value=${name}></option>`)}
+            </datalist>`
+          : nothing
+      }
+    </label>`;
+  }
+
+  #passwordField(label: string) {
     const { t, edit } = this;
     const prefs = this.state.prefs;
-    return html`
-      <label class="field">
-        ${t('entry.title_label')}
-        <input
-          name="title"
-          autocomplete="off"
-          .value=${edit.title}
-          @input=${(e: Event) => this.#patch({ title: (e.target as HTMLInputElement).value })}
-        />
-      </label>
-      <label class="field">
-        ${t('entry.username_label')}
-        <input
-          name="username"
-          autocomplete="off"
-          list=${prefs.autocomplete_usernames ? 'usernames' : ''}
-          data-lpignore="true"
-          data-1p-ignore
-          .value=${edit.userName}
-          @input=${(e: Event) => this.#patch({ userName: (e.target as HTMLInputElement).value })}
-        />
-        ${
-          prefs.autocomplete_usernames
-            ? html`<datalist id="usernames">
-                ${this.state.commonUserNames.map((name) => html`<option .value=${name}></option>`)}
-              </datalist>`
-            : nothing
-        }
-      </label>
-      <label class="field">
-        ${t('entry.password_label')}
+    return html`<label class="field">
+        ${label}
         <span class="row">
           <input
             name="password"
@@ -889,98 +1097,383 @@ export class EntryEditor extends LitElement {
               }}
             ></haskp-generator>`
           : nothing
-      }
-      <label class="field">
-        ${t('entry.url_label')}
+      }`;
+  }
+
+  #urlField(label: string) {
+    const { edit } = this;
+    return html`<label class="field">
+      ${label}
+      <input
+        name="url"
+        type="url"
+        inputmode="url"
+        autocomplete="off"
+        placeholder="https://"
+        .value=${edit.url}
+        @input=${(e: Event) => this.#patch({ url: (e.target as HTMLInputElement).value })}
+      />
+    </label>`;
+  }
+
+  #tagsField() {
+    const { t, edit } = this;
+    return html`<label class="field">
+      ${t('entry.tags_label')}
+      <input
+        name="tags"
+        list="all-tags"
+        autocomplete="off"
+        placeholder=${t('entry.tags_hint')}
+        .value=${edit.tags.join(', ')}
+        @change=${(e: Event) =>
+          this.#patch({
+            tags: (e.target as HTMLInputElement).value
+              .split(/[,;]/)
+              .map((x) => x.trim())
+              .filter(Boolean),
+          })}
+      />
+      <datalist id="all-tags">
+        ${this.state.tags.map((tag) => html`<option .value=${tag}></option>`)}
+      </datalist>
+    </label>`;
+  }
+
+  #expiryField() {
+    const { t, edit } = this;
+    return html`<div class="field">
+      <label class="inline">
         <input
-          name="url"
-          type="url"
-          inputmode="url"
-          autocomplete="off"
-          placeholder="https://"
-          .value=${edit.url}
-          @input=${(e: Event) => this.#patch({ url: (e.target as HTMLInputElement).value })}
-        />
-      </label>
-      <label class="field">
-        ${t('entry.tags_label')}
-        <input
-          name="tags"
-          list="all-tags"
-          autocomplete="off"
-          placeholder=${t('entry.tags_hint')}
-          .value=${edit.tags.join(', ')}
-          @change=${(e: Event) =>
+          type="checkbox"
+          name="expires"
+          .checked=${edit.expires}
+          @change=${(e: Event) => {
+            const expires = (e.target as HTMLInputElement).checked;
             this.#patch({
-              tags: (e.target as HTMLInputElement).value
-                .split(/[,;]/)
-                .map((x) => x.trim())
-                .filter(Boolean),
-            })}
+              expires,
+              expiryTime:
+                expires && edit.expiryTime === null
+                  ? Date.now() + 365 * 86_400_000
+                  : edit.expiryTime,
+            });
+          }}
         />
-        <datalist id="all-tags">
-          ${this.state.tags.map((tag) => html`<option .value=${tag}></option>`)}
-        </datalist>
+        ${t('entry.expires')}
       </label>
-      <div class="field">
-        <label class="inline">
+      ${
+        edit.expires
+          ? html`<input
+                type="datetime-local"
+                name="expiry"
+                aria-label=${t('entry.expiry_date')}
+                .value=${toLocalInput(edit.expiryTime)}
+                @change=${(e: Event) => {
+                  const value = (e.target as HTMLInputElement).value;
+                  this.#patch({ expiryTime: value ? new Date(value).getTime() : null });
+                }}
+              />
+              <div class="presets">
+                ${EXPIRY_PRESETS.map(
+                  ([key, days]) =>
+                    html`<button
+                      type="button"
+                      class="outlined"
+                      @click=${() => this.#patch({ expiryTime: Date.now() + days * 86_400_000 })}
+                    >
+                      ${t(`entry.expiry_${key}`)}
+                    </button>`,
+                )}
+              </div>`
+          : nothing
+      }
+    </div>`;
+  }
+
+  #notesField() {
+    const { t, edit } = this;
+    return html`<label class="field">
+      ${t('entry.notes_label')}
+      <textarea
+        name="notes"
+        rows=${this.#type() === 'note' ? 12 : nothing}
+        .value=${edit.notes}
+        @input=${(e: Event) => this.#patch({ notes: (e.target as HTMLTextAreaElement).value })}
+      ></textarea>
+    </label>`;
+  }
+
+  /** Below a card number: the detected network and a checksum warning. */
+  #cardNumberHint(value: string) {
+    const { t } = this;
+    const digits = cardDigits(value);
+    if (digits.length < 12) return nothing;
+    const brand = cardBrand(digits);
+    return html`${brand ? html`<span class="hint">${t('types.brand_detected', { brand })}</span>` : nothing}
+    ${
+      !luhnValid(digits)
+        ? html`<span class="hint warning" role="status">${t('types.luhn_invalid')}</span>`
+        : nothing
+    }`;
+  }
+
+  /** One typed field's control (M10); vault values only through property bindings (I9). */
+  #typedField(field: TypedField) {
+    const { t } = this;
+    const label = fieldLabel(t, field);
+    if (field.name === 'UserName') return this.#usernameField(label, false);
+    if (field.name === 'Password') return this.#passwordField(label);
+    if (field.name === 'URL') return this.#urlField(label);
+    const value = this.#value(field.name);
+    const set = (next: string) => this.#setTyped(field, next);
+    const onInput = (e: Event) => set((e.target as HTMLInputElement).value);
+    switch (field.kind) {
+      case 'concealed': {
+        const shown = this.revealed.has(field.name);
+        return html`<label class="field">
+          ${label}
+          <span class="row">
+            <input
+              name=${field.name}
+              type=${shown ? 'text' : 'password'}
+              autocomplete="off"
+              inputmode=${NUMERIC_FIELDS.has(field.name) ? 'numeric' : nothing}
+              data-lpignore="true"
+              data-1p-ignore
+              .value=${value}
+              @input=${onInput}
+            />
+            <button
+              type="button"
+              class="icon-button"
+              aria-label=${shown ? t('types.hide_field', { field: label }) : t('types.show_field', { field: label })}
+              title=${shown ? t('types.hide_field', { field: label }) : t('types.show_field', { field: label })}
+              aria-pressed=${shown ? 'true' : 'false'}
+              @click=${() => {
+                const next = new Set(this.revealed);
+                if (shown) next.delete(field.name);
+                else next.add(field.name);
+                this.revealed = next;
+              }}
+            >
+              ${icon(shown ? mdiEyeOff : mdiEye)}
+            </button>
+          </span>
+          ${field.name === 'card_number' ? this.#cardNumberHint(value) : nothing}
+        </label>`;
+      }
+      case 'month': {
+        const month = normalizeMonth(value);
+        const options = value && !MONTHS.includes(month) ? [value, ...MONTHS] : MONTHS;
+        return html`<label class="field">
+          ${label}
+          <select
+            name=${field.name}
+            @change=${(e: Event) => set((e.target as HTMLSelectElement).value)}
+          >
+            <option value="" ?selected=${!value}>—</option>
+            ${options.map(
+              (option) =>
+                html`<option .value=${option} ?selected=${option === month || option === value}>
+                  ${option}
+                </option>`,
+            )}
+          </select>
+        </label>`;
+      }
+      case 'year':
+        return html`<label class="field">
+          ${label}
           <input
-            type="checkbox"
-            name="expires"
-            .checked=${edit.expires}
+            name=${field.name}
+            inputmode="numeric"
+            autocomplete="off"
+            maxlength="4"
+            placeholder="YYYY"
+            .value=${value}
+            @input=${onInput}
             @change=${(e: Event) => {
-              const expires = (e.target as HTMLInputElement).checked;
-              this.#patch({
-                expires,
-                expiryTime:
-                  expires && edit.expiryTime === null
-                    ? Date.now() + 365 * 86_400_000
-                    : edit.expiryTime,
-              });
+              const year = normalizeYear((e.target as HTMLInputElement).value);
+              if (year && year !== value) set(year);
             }}
           />
-          ${t('entry.expires')}
-        </label>
-        ${
-          edit.expires
-            ? html`<input
-                  type="datetime-local"
-                  name="expiry"
-                  aria-label=${t('entry.expiry_date')}
-                  .value=${toLocalInput(edit.expiryTime)}
-                  @change=${(e: Event) => {
-                    const value = (e.target as HTMLInputElement).value;
-                    this.#patch({ expiryTime: value ? new Date(value).getTime() : null });
-                  }}
-                />
-                <div class="presets">
-                  ${EXPIRY_PRESETS.map(
-                    ([key, days]) =>
-                      html`<button
-                        type="button"
-                        class="outlined"
-                        @click=${() => this.#patch({ expiryTime: Date.now() + days * 86_400_000 })}
-                      >
-                        ${t(`entry.expiry_${key}`)}
-                      </button>`,
-                  )}
-                </div>`
-            : nothing
-        }
-      </div>
-      <label class="field">
-        ${t('entry.notes_label')}
-        <textarea
-          name="notes"
-          .value=${edit.notes}
-          @input=${(e: Event) => this.#patch({ notes: (e.target as HTMLTextAreaElement).value })}
-        ></textarea>
-      </label>
+        </label>`;
+      case 'date': {
+        // A date picker only for ISO dates; an imported "05/12/1990" stays editable text.
+        const iso = value === '' || /^\d{4}-\d{2}-\d{2}$/.test(value);
+        return html`<label class="field">
+          ${label}
+          <input
+            name=${field.name}
+            type=${iso ? 'date' : 'text'}
+            autocomplete="off"
+            .value=${value}
+            @input=${onInput}
+          />
+        </label>`;
+      }
+      case 'choice': {
+        const choices: readonly string[] = field.choices ?? [];
+        const options = value && !choices.includes(value) ? [value, ...choices] : choices;
+        const detected = field.name === 'card_brand' ? cardBrand(this.#value('card_number')) : null;
+        const empty =
+          field.name === 'card_brand'
+            ? detected
+              ? t('types.brand_auto', { brand: detected })
+              : t('types.brand_auto_none')
+            : '—';
+        return html`<label class="field">
+          ${label}
+          <select
+            name=${field.name}
+            @change=${(e: Event) => set((e.target as HTMLSelectElement).value)}
+          >
+            <option value="" ?selected=${!value}>${empty}</option>
+            ${options.map(
+              (option) =>
+                html`<option .value=${option} ?selected=${option === value}>${option}</option>`,
+            )}
+          </select>
+        </label>`;
+      }
+      case 'flag':
+        return html`<div class="field">
+          <label class="inline">
+            <input
+              type="checkbox"
+              name=${field.name}
+              .checked=${value === 'true'}
+              @change=${(e: Event) => set((e.target as HTMLInputElement).checked ? 'true' : '')}
+            />
+            ${label}
+          </label>
+        </div>`;
+      default:
+        return html`<label class="field">
+          ${label}
+          <input
+            name=${field.name}
+            type=${field.kind === 'email' ? 'email' : field.kind === 'tel' ? 'tel' : 'text'}
+            inputmode=${field.kind === 'tel' ? 'tel' : field.kind === 'email' ? 'email' : nothing}
+            autocomplete="off"
+            .value=${value}
+            @input=${onInput}
+          />
+        </label>`;
+    }
+  }
+
+  /** A card's expiry month and year as a sentence about the item's expiry. */
+  #expiryHint() {
+    const month = normalizeMonth(this.#value('card_expMonth'));
+    const year = normalizeYear(this.#value('card_expYear'));
+    if (!month || !year) return nothing;
+    return html`<p class="hint" id="card-expiry-hint">
+      ${this.t('types.expiry_hint', { month, year })}
+    </p>`;
+  }
+
+  #wifiQrSection() {
+    const { t, edit } = this;
+    if (!edit.userName) return nothing;
+    let qr: unknown = nothing;
+    if (this.wifiQr) {
+      try {
+        const matrix = qrMatrixText(
+          wifiQrText(
+            edit.userName,
+            edit.password,
+            this.#value('wifi_security'),
+            this.#value('wifi_hidden') === 'true',
+          ),
+        );
+        qr = svgPath(qrPath(matrix), matrix.size, 'qr', t('types.wifi_qr'));
+      } catch {
+        qr = nothing;
+      }
+    }
+    return html`<div class="field">
+      <button
+        type="button"
+        class="outlined"
+        id="wifi-qr"
+        aria-expanded=${this.wifiQr ? 'true' : 'false'}
+        @click=${() => (this.wifiQr = !this.wifiQr)}
+      >
+        ${icon(mdiQrcode)} ${this.wifiQr ? t('types.wifi_qr_hide') : t('types.wifi_qr_show')}
+      </button>
+      ${
+        this.wifiQr
+          ? html`${qr}
+              <p class="hint">${t('types.wifi_qr_hint')}</p>`
+          : nothing
+      }
+    </div>`;
+  }
+
+  /** The typed fields of a card, identity or Wi-Fi network, row by row. */
+  #typedFields(type: ItemType) {
+    const fields = new Map(typeFields(type).map((field) => [field.name, field]));
+    return html`${typedRows(type, this.language).map((row) => {
+      const cells = row.map((name) => this.#typedField(fields.get(name)!));
+      const line =
+        row.length === 1
+          ? cells[0]
+          : html`<div class=${row.length === 3 ? 'grid3' : 'grid2'}>${cells}</div>`;
+      return row.includes('card_expYear') ? html`${line}${this.#expiryHint()}` : line;
+    })}
+    ${type === 'wifi' ? this.#wifiQrSection() : nothing}`;
+  }
+
+  /**
+   * Username, password and address of an item whose type does not use them,
+   * while they hold (or held) a value, so a type change never hides data.
+   */
+  #otherFields(type: ItemType) {
+    const { t } = this;
+    const before: Record<string, string> = {
+      UserName: this.data?.userName ?? '',
+      Password: this.data?.password ?? '',
+      URL: this.data?.url ?? '',
+    };
+    const names = (['UserName', 'Password', 'URL'] as const).filter(
+      (name) => !usesStandardField(type, name) && (this.#value(name) !== '' || before[name] !== ''),
+    );
+    if (names.length === 0) return nothing;
+    return html`<fieldset class="other-fields">
+      <legend>${t('types.other_fields')}</legend>
+      <p class="hint">${t('types.other_fields_hint')}</p>
+      ${names.map((name) =>
+        name === 'UserName'
+          ? this.#usernameField(t('entry.username_label'), false)
+          : name === 'Password'
+            ? this.#passwordField(t('entry.password_label'))
+            : this.#urlField(t('entry.url_label')),
+      )}
+    </fieldset>`;
+  }
+
+  #entryTab() {
+    const { t } = this;
+    const type = this.#type();
+    return html`
+      ${this.#typeSelect()} ${this.#titleField()}
+      ${
+        type === 'login'
+          ? html`${this.#usernameField(t('entry.username_label'), true)}
+            ${this.#passwordField(t('entry.password_label'))}
+            ${this.#urlField(t('entry.url_label'))}`
+          : this.#typedFields(type)
+      }
+      ${this.#tagsField()} ${this.#expiryField()} ${this.#notesField()}
+      ${type === 'login' ? nothing : this.#otherFields(type)}
     `;
   }
 
   #advancedTab() {
     const { t, edit } = this;
+    // The Entry tab edits a typed item's fields (M10); the rest are listed here.
+    const typed = typedAttributeNames(this.#type());
     const existing = (this.data?.attachments ?? []).filter((a) => !this.removed.includes(a.name));
     const attachments = [
       ...existing,
@@ -989,59 +1482,60 @@ export class EntryEditor extends LitElement {
     return html`
       <h3>${t('entry.attributes')}</h3>
       <ul class="list" id="attributes">
-        ${edit.attributes.map(
-          (attribute, index) =>
-            html`<li class="attr">
-              <input
-                name="attr-name"
-                aria-label=${t('entry.attribute_name')}
-                .value=${attribute.name}
-                @change=${(e: Event) => this.#setAttribute(index, { name: (e.target as HTMLInputElement).value })}
-              />
-              <input
-                name="attr-value"
-                aria-label=${t('entry.attribute_value')}
-                type=${attribute.protected && !this.revealed.has(attribute.name) ? 'password' : 'text'}
-                autocomplete="off"
-                .value=${attribute.value}
-                @input=${(e: Event) => this.#setAttribute(index, { value: (e.target as HTMLInputElement).value })}
-              />
-              <label class="inline" title=${t('entry.attribute_protected')}>
+        ${edit.attributes.map((attribute, index) =>
+          typed.has(attribute.name)
+            ? nothing
+            : html`<li class="attr">
                 <input
-                  type="checkbox"
-                  .checked=${attribute.protected}
-                  @change=${(e: Event) => this.#setAttribute(index, { protected: (e.target as HTMLInputElement).checked })}
+                  name="attr-name"
+                  aria-label=${t('entry.attribute_name')}
+                  .value=${attribute.name}
+                  @change=${(e: Event) => this.#setAttribute(index, { name: (e.target as HTMLInputElement).value })}
                 />
-                <span class="visually-hidden">${t('entry.attribute_protected')}</span>
-                ${icon(mdiEyeOff)}
-              </label>
-              ${
-                attribute.protected
-                  ? html`<button
-                      type="button"
-                      class="icon-button"
-                      aria-label=${t('entry.show_password')}
-                      @click=${() => {
-                        const next = new Set(this.revealed);
-                        if (next.has(attribute.name)) next.delete(attribute.name);
-                        else next.add(attribute.name);
-                        this.revealed = next;
-                      }}
-                    >
-                      ${icon(this.revealed.has(attribute.name) ? mdiEyeOff : mdiEye)}
-                    </button>`
-                  : nothing
-              }
-              <button
-                type="button"
-                class="icon-button danger"
-                aria-label=${t('common.delete')}
-                title=${t('common.delete')}
-                @click=${() => this.#removeAttribute(index)}
-              >
-                ${icon(mdiDelete)}
-              </button>
-            </li>`,
+                <input
+                  name="attr-value"
+                  aria-label=${t('entry.attribute_value')}
+                  type=${attribute.protected && !this.revealed.has(attribute.name) ? 'password' : 'text'}
+                  autocomplete="off"
+                  .value=${attribute.value}
+                  @input=${(e: Event) => this.#setAttribute(index, { value: (e.target as HTMLInputElement).value })}
+                />
+                <label class="inline" title=${t('entry.attribute_protected')}>
+                  <input
+                    type="checkbox"
+                    .checked=${attribute.protected}
+                    @change=${(e: Event) => this.#setAttribute(index, { protected: (e.target as HTMLInputElement).checked })}
+                  />
+                  <span class="visually-hidden">${t('entry.attribute_protected')}</span>
+                  ${icon(mdiEyeOff)}
+                </label>
+                ${
+                  attribute.protected
+                    ? html`<button
+                        type="button"
+                        class="icon-button"
+                        aria-label=${t('entry.show_password')}
+                        @click=${() => {
+                          const next = new Set(this.revealed);
+                          if (next.has(attribute.name)) next.delete(attribute.name);
+                          else next.add(attribute.name);
+                          this.revealed = next;
+                        }}
+                      >
+                        ${icon(this.revealed.has(attribute.name) ? mdiEyeOff : mdiEye)}
+                      </button>`
+                    : nothing
+                }
+                <button
+                  type="button"
+                  class="icon-button danger"
+                  aria-label=${t('common.delete')}
+                  title=${t('common.delete')}
+                  @click=${() => this.#removeAttribute(index)}
+                >
+                  ${icon(mdiDelete)}
+                </button>
+              </li>`,
         )}
       </ul>
       <button
@@ -1524,6 +2018,16 @@ export class EntryEditor extends LitElement {
     const { t } = this;
     if (!this.edit) return nothing;
     const isNew = !this.entryId;
+    const type = this.#type();
+    // Browser options, TOTP and passkeys are for logins; another type shows
+    // those tabs only while it carries such data (M10).
+    const browserData =
+      Boolean(this.edit.browser) ||
+      this.edit.attributes.some((attribute) => attribute.name.startsWith('KP2A_URL'));
+    const title =
+      type === 'login'
+        ? t(isNew ? 'entry.add_title' : 'entry.edit_title')
+        : t(`types.${isNew ? 'add' : 'edit'}_${type}`);
     let body;
     switch (this.tab) {
       case 'advanced':
@@ -1556,7 +2060,7 @@ export class EntryEditor extends LitElement {
       @close=${() => this.dispatchEvent(new CustomEvent('closed'))}
     >
       <form @keydown=${onEnter(() => void this.#save())} novalidate>
-        <h2 id="entry-dialog-title">${isNew ? t('entry.add_title') : t('entry.edit_title')}</h2>
+        <h2 id="entry-dialog-title">${title}</h2>
         ${tabList({
           idPrefix: 'tab',
           labelledBy: 'entry-dialog-title',
@@ -1565,10 +2069,16 @@ export class EntryEditor extends LitElement {
           tabs: [
             ['entry', t('entry.tab_entry')],
             ['advanced', t('entry.tab_advanced')],
-            ['browser', t('entry.tab_browser')],
+            ...(type === 'login' || browserData
+              ? ([['browser', t('entry.tab_browser')]] as const)
+              : []),
             ['icon', t('entry.tab_icon')],
-            ['totp', t('entry.tab_totp')],
-            ['passkey', t('entry.tab_passkey')],
+            ...(type === 'login' || this.#hasTotp()
+              ? ([['totp', t('entry.tab_totp')]] as const)
+              : []),
+            ...(type === 'login' || this.#hasPasskey()
+              ? ([['passkey', t('entry.tab_passkey')]] as const)
+              : []),
             ...(isNew
               ? []
               : ([

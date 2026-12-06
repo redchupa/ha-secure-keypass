@@ -1271,6 +1271,13 @@ export class FrameController {
     return vault.entryField(this.#db, id, field);
   }
 
+  /** A custom attribute as stored, for showing a concealed field after a click (M10). */
+  readAttribute(id: string, name: string): string {
+    this.touch();
+    const entry = vault.findAnyEntry(this.#db, id);
+    return entry && entry.fields.has(name) ? vault.fieldValue(entry, name) : '';
+  }
+
   readNotes(id: string): string {
     return this.#state.entries.find((entry) => entry.id === id)?.notes ?? '';
   }

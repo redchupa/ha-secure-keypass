@@ -1,7 +1,7 @@
 /**
  * Left side of the vault view (KeePassXC group view and tag view): the group
- * tree, tags, saved searches and the recycle bin. It only reports clicks; the
- * vault view decides what they mean.
+ * tree, item types (M10), tags, saved searches and the recycle bin. It only
+ * reports clicks; the vault view decides what they mean.
  */
 import { css, html, LitElement, nothing } from 'lit';
 import {
@@ -14,12 +14,16 @@ import {
   mdiFolderPlusOutline,
   mdiTagOutline,
 } from '@mdi/js';
-import type { GroupNode } from '@haskp/core/vault';
+import { ITEM_TYPES, type GroupNode, type ItemType } from '@haskp/core/vault';
 import { itemIcon } from './icons';
+import { TYPE_PICTURES, typeLabel } from './item-types-ui';
 import { baseStyles, icon, type T } from './shared';
 
 export type SidebarSelection =
-  { kind: 'group'; id: string } | { kind: 'tag'; tag: string } | { kind: 'search'; name: string };
+  | { kind: 'group'; id: string }
+  | { kind: 'tag'; tag: string }
+  | { kind: 'search'; name: string }
+  | { kind: 'type'; type: ItemType };
 
 export class VaultSidebar extends LitElement {
   static override properties = {
@@ -30,6 +34,7 @@ export class VaultSidebar extends LitElement {
     iconUrls: { attribute: false },
     selected: { attribute: false },
     counts: { attribute: false },
+    typeCounts: { attribute: false },
     collapsed: { state: true },
   };
 
@@ -41,6 +46,8 @@ export class VaultSidebar extends LitElement {
   declare selected: SidebarSelection | null;
   /** Entries per group id, subgroups included. */
   declare counts: Map<string, number>;
+  /** Entries per item type, outside the recycle bin (M10). */
+  declare typeCounts: Map<ItemType, number>;
   declare collapsed: Set<string>;
 
   constructor() {
@@ -51,6 +58,7 @@ export class VaultSidebar extends LitElement {
     this.iconUrls = {};
     this.selected = null;
     this.counts = new Map();
+    this.typeCounts = new Map();
     this.collapsed = new Set();
   }
 
@@ -151,7 +159,42 @@ export class VaultSidebar extends LitElement {
     if (current.kind === 'tag' && selection.kind === 'tag') return current.tag === selection.tag;
     if (current.kind === 'search' && selection.kind === 'search')
       return current.name === selection.name;
+    if (current.kind === 'type' && selection.kind === 'type')
+      return current.type === selection.type;
     return false;
+  }
+
+  /**
+   * Item types (M10), shown once the vault holds anything but logins: only
+   * the types it holds, each with its count.
+   */
+  #types(): unknown {
+    const { t } = this;
+    const present = ITEM_TYPES.filter((type) => (this.typeCounts.get(type) ?? 0) > 0);
+    if (!present.some((type) => type !== 'login')) return nothing;
+    return html`<nav aria-labelledby="types-title">
+      <h3 id="types-title">${t('types.title')}</h3>
+      <ul id="type-list">
+        ${present.map((type) => {
+          const selection: SidebarSelection = { kind: 'type', type };
+          const current = this.#isSelected(selection);
+          return html`<li>
+            <div class=${current ? 'item current' : 'item'} data-type=${type}>
+              <span class="spacer"></span>
+              <button
+                type="button"
+                class="label"
+                aria-current=${current ? 'true' : nothing}
+                @click=${() => this.#emit('select', selection)}
+              >
+                ${icon(TYPE_PICTURES[type])} <span class="name">${typeLabel(t, type)}</span>
+                <span class="count">${this.typeCounts.get(type) ?? 0}</span>
+              </button>
+            </div>
+          </li>`;
+        })}
+      </ul>
+    </nav>`;
   }
 
   #toggle(id: string): void {
@@ -265,6 +308,7 @@ export class VaultSidebar extends LitElement {
           ${this.#group(root, 0)}
         </ul>
       </nav>
+      ${this.#types()}
       ${
         this.tags.length > 0
           ? html`<nav aria-labelledby="tags-title">
