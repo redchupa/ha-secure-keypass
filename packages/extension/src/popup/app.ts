@@ -1,7 +1,9 @@
 /**
  * Toolbar popup (PLAN.md §4.8, R4, R5): unlock, the current site's logins →
  * fill, search, details and copy, add or update a login ("Get from this
- * page"), password generator, lock.
+ * page"), password generator, lock. M10: cards and identities for the
+ * page's forms → fill (other sites' frames only after the user allows
+ * them), a type filter for the search, typed items' details.
  *
  * The popup asks the service worker for everything; it holds plaintext only
  * for what is on screen (a revealed password, the add/edit form).
@@ -11,7 +13,9 @@ import {
   mdiAccountOutline,
   mdiAlertOutline,
   mdiArrowLeft,
+  mdiCardAccountDetailsOutline,
   mdiClose,
+  mdiCreditCardOutline,
   mdiCogOutline,
   mdiContentCopy,
   mdiDeleteOutline,
@@ -26,10 +30,13 @@ import {
   mdiKeyOutline,
   mdiLockOutline,
   mdiMagnify,
+  mdiNoteTextOutline,
+  mdiOpenInNew,
   mdiPencilOutline,
   mdiPlus,
   mdiSync,
   mdiTrayArrowDown,
+  mdiWifi,
 } from '@mdi/js';
 import {
   DEFAULT_GENERATOR,
@@ -37,6 +44,7 @@ import {
   MAX_LENGTH,
   type GeneratorOptions,
 } from '@haskp/core/generator';
+import { ITEM_TYPES, isFillableType, type ItemType } from '@haskp/core/vault/item-types';
 import { applyAppearance } from '../shared/appearance';
 import { applyLanguage, t, translator } from '../shared/i18n';
 import {
@@ -49,6 +57,7 @@ import {
   type EngineStatus,
   type EntryInput,
   type GroupChoice,
+  type ItemFillReply,
   type LoginDetail,
   type LoginSummary,
   type Notice,
@@ -62,6 +71,21 @@ import { oneAtATime } from '../shared/one-at-a-time';
 import { baseStyles, hostOf, icon, onEnter } from '../shared/ui';
 
 type View = 'main' | 'detail' | 'edit' | 'generator';
+
+/** Item type pictures, as in the panel (M10). */
+const TYPE_PICTURES: Readonly<Record<ItemType, string>> = {
+  login: mdiKeyOutline,
+  card: mdiCreditCardOutline,
+  identity: mdiCardAccountDetailsOutline,
+  note: mdiNoteTextOutline,
+  wifi: mdiWifi,
+};
+
+/** The field a typed item's row copies: the card number, the Wi-Fi password. */
+const ROW_COPY: Partial<Record<ItemType, { field: string; label: string }>> = {
+  card: { field: 'card_number', label: 'card_number' },
+  wifi: { field: 'Password', label: 'wifi_password' },
+};
 
 interface Editing {
   entryId: string | null;
@@ -116,6 +140,10 @@ export class PopupApp extends LitElement {
     totp: { state: true },
     groups: { state: true },
     groupId: { state: true },
+    typeFilter: { state: true },
+    siteItems: { state: true },
+    fillConfirm: { state: true },
+    fieldValues: { state: true },
   };
 
   declare state: UiState | null;
@@ -146,6 +174,14 @@ export class PopupApp extends LitElement {
   /** Groups for a new login (M4), null until loaded or when locked. */
   declare groups: GroupChoice[] | null;
   declare groupId: string | null;
+  /** The search's type filter (M10); null for every type. */
+  declare typeFilter: ItemType | null;
+  /** Cards and identities for the forms the page shows (M10). */
+  declare siteItems: LoginSummary[];
+  /** A fill waiting for the user to allow other sites' frames (M10). */
+  declare fillConfirm: { item: LoginSummary; origins: string[] } | null;
+  /** Concealed fields of the typed item in the details, revealed on request. */
+  declare fieldValues: Record<string, string>;
   #totpTimer: ReturnType<typeof setInterval> | undefined;
   #toastTimer: ReturnType<typeof setTimeout> | undefined;
   #searchTimer: ReturnType<typeof setTimeout> | undefined;
@@ -188,6 +224,10 @@ export class PopupApp extends LitElement {
     this.totp = null;
     this.groups = null;
     this.groupId = null;
+    this.typeFilter = null;
+    this.siteItems = [];
+    this.fillConfirm = null;
+    this.fieldValues = {};
   }
 
   static override styles = [
@@ -303,6 +343,38 @@ export class PopupApp extends LitElement {
         gap: 8px;
         background: var(--surface);
       }
+      .type-icon {
+        display: inline-flex;
+        color: var(--muted);
+        padding-inline-start: 4px;
+      }
+      .types {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+      }
+      .types button {
+        min-height: 28px;
+        padding: 2px 8px;
+        border: 1px solid var(--divider);
+        border-radius: 14px;
+        font-size: 12px;
+        color: var(--text);
+        gap: 4px;
+      }
+      .types button[aria-pressed='true'] {
+        background: var(--primary);
+        border-color: var(--primary);
+        color: var(--on-primary);
+      }
+      .types button svg {
+        width: 16px;
+        height: 16px;
+      }
+      ul.origins {
+        margin: 0;
+        padding-inline-start: 18px;
+      }
     `,
   ];
 
@@ -368,6 +440,9 @@ export class PopupApp extends LitElement {
         this.tabInfo = null;
         this.detail = null;
         this.revealed = null;
+        this.siteItems = [];
+        this.fillConfirm = null;
+        this.fieldValues = {};
       }
     } catch (error) {
       this.error = errorKey(errorCode(error));
@@ -458,10 +533,25 @@ export class PopupApp extends LitElement {
       this.tabInfo = await askBackground<TabLogins>(
         tabId === undefined ? { kind: 'tab.logins' } : { kind: 'tab.logins', tabId },
       );
+      await this.#loadSiteItems();
     } catch (error) {
       this.tabInfo = null;
       this.error = errorKey(errorCode(error));
     }
+  }
+
+  /** M10: the user's cards and identities when the page shows card or address fields. */
+  async #loadSiteItems(): Promise<void> {
+    const forms = this.tabInfo?.forms;
+    const kinds = (['card', 'identity'] as const).filter((kind) => forms?.[kind]);
+    const lists = await Promise.all(
+      kinds.map((type) =>
+        askBackground<LoginSummary[]>({ kind: 'entry.search', query: '', type }).catch(
+          () => [] as LoginSummary[],
+        ),
+      ),
+    );
+    this.siteItems = lists.flat();
   }
 
   #showToast(key: string, params?: Record<string, string | number>): void {
@@ -562,6 +652,73 @@ export class PopupApp extends LitElement {
     }
   }
 
+  /** The page shows fields this card or identity can fill (M10). */
+  #canFillItem(item: LoginSummary): boolean {
+    const forms = this.tabInfo?.forms;
+    return isFillableType(item.type) && forms !== undefined && forms[item.type];
+  }
+
+  /**
+   * M10: a card or identity into the page. When some fields are in other
+   * sites' frames the service worker names those sites first; the user
+   * allows them in the popup and the fill runs again with that list.
+   */
+  async #fillItem(item: LoginSummary, allow?: string[]): Promise<void> {
+    const tabId = this.tabInfo?.tabId;
+    if (tabId === undefined) return;
+    this.fillConfirm = null;
+    const reply = await this.#run(() =>
+      askBackground<ItemFillReply>(
+        allow
+          ? { kind: 'tab.fill_item', tabId, entryId: item.id, allow }
+          : { kind: 'tab.fill_item', tabId, entryId: item.id },
+      ),
+    );
+    if (!reply) return;
+    if ('confirm' in reply) {
+      this.fillConfirm = { item, origins: reply.confirm };
+      return;
+    }
+    this.#showToast('ext.popup.filled');
+    if (!__HASKP_TEST_BUILD__) setTimeout(() => window.close(), 400);
+  }
+
+  /** M10: one field of a typed item to the clipboard; concealed ones are cleared later. */
+  async #copyField(entryId: string, field: string, concealed: boolean): Promise<void> {
+    const result = await this.#run(() =>
+      askBackground<{ copied: boolean }>({ kind: 'entry.copy_field', entryId, field }),
+    );
+    if (!result) return;
+    if (!result.copied) this.#showToast('clipboard.failed');
+    else if (!concealed) this.#showToast('clipboard.copied_no_clear');
+    else {
+      const seconds = this.state?.settings.clipboardClearSeconds ?? 0;
+      this.#showToast(seconds > 0 ? 'clipboard.copied' : 'clipboard.copied_no_clear', { seconds });
+    }
+  }
+
+  /** M10: shows or hides one concealed field of the typed item in the details. */
+  async #toggleField(entryId: string, field: string): Promise<void> {
+    if (field in this.fieldValues) {
+      const { [field]: _hidden, ...rest } = this.fieldValues;
+      this.fieldValues = rest;
+      return;
+    }
+    const result = await this.#run(() =>
+      askBackground<{ value: string }>({ kind: 'entry.reveal_field', entryId, field }),
+    );
+    if (result) this.fieldValues = { ...this.fieldValues, [field]: result.value };
+  }
+
+  /** M10: the search's type filter; picking the selected type again shows every type. */
+  #setTypeFilter(type: ItemType): void {
+    this.typeFilter = this.typeFilter === type ? null : type;
+    // Until the search answers, the list keeps only rows of the new type (never another type's).
+    const filter = this.typeFilter;
+    if (filter !== null) this.results = this.results.filter((item) => item.type === filter);
+    this.#search(this.query);
+  }
+
   async #copy(entryId: string, field: 'UserName' | 'Password'): Promise<void> {
     const result = await this.#run(() =>
       askBackground<{ copied: boolean }>({ kind: 'entry.copy', entryId, field }),
@@ -582,6 +739,7 @@ export class PopupApp extends LitElement {
     if (!detail) return;
     this.detail = detail;
     this.revealed = null;
+    this.fieldValues = {};
     this.view = 'detail';
     this.#watchTotp(detail);
   }
@@ -663,15 +821,21 @@ export class PopupApp extends LitElement {
   #search(query: string): void {
     this.query = query;
     clearTimeout(this.#searchTimer);
-    if (!query.trim()) {
+    const type = this.typeFilter;
+    // With a type filter an empty query lists that type (M10).
+    if (!query.trim() && type === null) {
       this.results = [];
       return;
     }
     this.#searchTimer = setTimeout(async () => {
       const results = await this.#run(() =>
-        askBackground<LoginSummary[]>({ kind: 'entry.search', query: query.trim() }),
+        askBackground<LoginSummary[]>(
+          type === null
+            ? { kind: 'entry.search', query: query.trim() }
+            : { kind: 'entry.search', query: query.trim(), type },
+        ),
       );
-      if (results && this.query === query) this.results = results;
+      if (results && this.query === query && this.typeFilter === type) this.results = results;
     }, 150);
   }
 
@@ -1278,6 +1442,104 @@ export class PopupApp extends LitElement {
     </li>`;
   }
 
+  /** A search result: a login row, or a typed item's row (M10). */
+  #itemRow(item: LoginSummary, fillableLogins: ReadonlySet<string>): TemplateResult {
+    return item.type === 'login'
+      ? this.#loginRow(item, fillableLogins.has(item.id))
+      : this.#typedRow(item);
+  }
+
+  /** M10: a card, identity, note or Wi-Fi network, with its list line and no secrets. */
+  #typedRow(item: LoginSummary): TemplateResult {
+    const title = item.title || t(`types.${item.type}`);
+    const vault = this.#otherVault(item.id);
+    const canFill = this.#canFillItem(item);
+    const meta = [item.subtitle, item.groupName, vault ?? ''].filter(Boolean).join(' · ');
+    const copy = ROW_COPY[item.type];
+    const copyLabel = copy ? t('types.copy_field', { field: t(`types.fields.${copy.label}`) }) : '';
+    return html`<li data-entry=${item.id} data-type=${item.type}>
+      <span class="type-icon" aria-hidden="true">${icon(TYPE_PICTURES[item.type])}</span>
+      <button
+        class="login-main"
+        title=${canFill ? t('ext.popup.fill_named', { title }) : t('ext.popup.details')}
+        @click=${() => (canFill ? void this.#fillItem(item) : void this.#openDetail(item))}
+      >
+        <span class="login-title ellipsis">${title}</span>
+        <span class="small muted ellipsis"
+          >${t(`types.${item.type}`)}${meta ? ` · ${meta}` : ''}</span
+        >
+      </button>
+      ${
+        canFill
+          ? html`<button class="primary fill" @click=${() => void this.#fillItem(item)}>
+              ${t('ext.popup.fill')}
+            </button>`
+          : nothing
+      }
+      ${
+        copy
+          ? html`<button
+              class="icon-button"
+              aria-label=${copyLabel}
+              title=${copyLabel}
+              @click=${() => void this.#copyField(item.id, copy.field, true)}
+            >
+              ${icon(mdiContentCopy)}
+            </button>`
+          : nothing
+      }
+      <button
+        class="icon-button"
+        aria-label=${t('ext.popup.details')}
+        title=${t('ext.popup.details')}
+        @click=${() => void this.#openDetail(item)}
+      >
+        ${icon(mdiFormTextboxPassword)}
+      </button>
+    </li>`;
+  }
+
+  /** M10: asks before a card or identity goes into other sites' frames. */
+  #fillConfirmBox(): TemplateResult | typeof nothing {
+    const confirm = this.fillConfirm;
+    if (!confirm) return nothing;
+    return html`<section class="dialog" id="fill-confirm" aria-labelledby="fill-confirm-title">
+      <h3 id="fill-confirm-title">${t('ext.popup.fill_confirm_title')}</h3>
+      <p class="small">${t('ext.popup.fill_confirm_body')}</p>
+      <ul class="origins small" id="fill-confirm-origins">
+        ${confirm.origins.map((origin) => html`<li>${hostOf(origin)}</li>`)}
+      </ul>
+      <div class="actions">
+        <button
+          class="primary"
+          id="fill-confirm-yes"
+          @click=${() => void this.#fillItem(confirm.item, confirm.origins)}
+        >
+          ${t('ext.popup.fill')}
+        </button>
+        <button class="outlined" id="fill-confirm-no" @click=${() => (this.fillConfirm = null)}>
+          ${t('common.cancel')}
+        </button>
+      </div>
+    </section>`;
+  }
+
+  /** M10: the search's type filter, as toggle buttons. */
+  #typeChips(): TemplateResult {
+    return html`<div class="types" role="group" aria-label=${t('types.label')} id="type-filter">
+      ${ITEM_TYPES.map(
+        (type) =>
+          html`<button
+            data-type=${type}
+            aria-pressed=${this.typeFilter === type ? 'true' : 'false'}
+            @click=${() => this.#setTypeFilter(type)}
+          >
+            ${icon(TYPE_PICTURES[type])} ${t(`types.${type}`)}
+          </button>`,
+      )}
+    </div>`;
+  }
+
   #mainView(state: UiState): TemplateResult {
     const engine = state.engine;
     const tab = this.tabInfo;
@@ -1311,6 +1573,17 @@ export class PopupApp extends LitElement {
                   </ul>`
         }
       </section>
+      ${this.#fillConfirmBox()}
+      ${
+        this.siteItems.length > 0
+          ? html`<section class="stack" aria-labelledby="site-items-heading">
+              <h3 id="site-items-heading">${t('ext.popup.for_forms')}</h3>
+              <ul class="logins" id="site-items">
+                ${this.siteItems.map((item) => this.#typedRow(item))}
+              </ul>
+            </section>`
+          : nothing
+      }
       <section class="stack">
         <label class="row">
           ${icon(mdiMagnify)}
@@ -1324,14 +1597,19 @@ export class PopupApp extends LitElement {
             @input=${(event: Event) => this.#search((event.target as HTMLInputElement).value)}
           />
         </label>
+        ${this.#typeChips()}
         ${
-          this.query.trim()
+          this.query.trim() || this.typeFilter !== null
             ? this.results.length === 0
-              ? html`<p class="muted small">
-                  ${t('vault.no_results', { query: this.query.trim() })}
+              ? html`<p class="muted small" id="no-results">
+                  ${
+                    this.query.trim()
+                      ? t('vault.no_results', { query: this.query.trim() })
+                      : t('ext.popup.no_items')
+                  }
                 </p>`
               : html`<ul class="logins" id="search-results">
-                  ${this.results.map((login) => this.#loginRow(login, fillable.has(login.id)))}
+                  ${this.results.map((item) => this.#itemRow(item, fillable))}
                 </ul>`
             : nothing
         }
@@ -1363,6 +1641,7 @@ export class PopupApp extends LitElement {
   #detailView(): TemplateResult {
     const detail = this.detail;
     if (!detail) return html``;
+    if (detail.type !== 'login') return this.#typedDetail(detail);
     const canFill = this.tabInfo?.logins.some((login) => login.id === detail.id) ?? false;
     return html`<section class="stack" id="detail">
       <h2 class="ellipsis">${detail.title || t('table.untitled')}</h2>
@@ -1472,6 +1751,98 @@ export class PopupApp extends LitElement {
         }
         <button class="outlined" id="edit" @click=${() => void this.#startEdit()}>
           ${icon(mdiPencilOutline)} ${t('common.edit')}
+        </button>
+        <button class="danger" id="delete" @click=${() => void this.#delete()}>
+          ${icon(mdiDeleteOutline)} ${t('ext.popup.delete')}
+        </button>
+      </div>
+    </section>`;
+  }
+
+  /**
+   * M10: a typed item's details: its fields (concealed ones on request),
+   * notes, fill when the page has its kind of field, and editing in the
+   * Home Assistant panel (the popup edits logins only).
+   */
+  #typedDetail(detail: LoginDetail): TemplateResult {
+    const canFill = this.#canFillItem(detail);
+    const vault = this.#otherVault(detail.id);
+    return html`<section class="stack" id="detail" data-type=${detail.type}>
+      <h2 class="ellipsis">${detail.title || t(`types.${detail.type}`)}</h2>
+      <p class="small muted" id="detail-type">
+        ${t(`types.${detail.type}`)}${detail.groupName ? ` · ${detail.groupName}` : ''}${
+          vault ? ` · ${vault}` : ''
+        }
+      </p>
+      ${this.#fillConfirmBox()}
+      ${detail.fields.map((field) => {
+        const label = t(`types.fields.${field.label}`);
+        const concealed = field.kind === 'concealed';
+        const shown = concealed ? this.fieldValues[field.name] : field.value;
+        const text =
+          field.kind === 'flag'
+            ? t('types.yes')
+            : shown === undefined || shown === null
+              ? '••••••••'
+              : shown;
+        return html`<div class="field" data-field=${field.name}>
+          <span class="small muted">${label}</span>
+          <div class="value">
+            <span class="grow ${concealed ? 'mono' : 'ellipsis'}">${text}</span>
+            ${
+              concealed
+                ? html`<button
+                    class="icon-button"
+                    aria-label=${
+                      shown === undefined
+                        ? t('types.show_field', { field: label })
+                        : t('types.hide_field', { field: label })
+                    }
+                    @click=${() => void this.#toggleField(detail.id, field.name)}
+                  >
+                    ${icon(shown === undefined ? mdiEyeOutline : mdiEyeOffOutline)}
+                  </button>`
+                : nothing
+            }
+            ${
+              field.kind === 'flag'
+                ? nothing
+                : html`<button
+                    class="icon-button"
+                    aria-label=${t('types.copy_field', { field: label })}
+                    @click=${() => void this.#copyField(detail.id, field.name, concealed)}
+                  >
+                    ${icon(mdiContentCopy)}
+                  </button>`
+            }
+          </div>
+        </div>`;
+      })}
+      ${
+        detail.notes
+          ? html`<div class="field">
+              <span class="small muted">${t('entry.notes_label')}</span>
+              <span class="notes" id="detail-notes">${detail.notes}</span>
+            </div>`
+          : nothing
+      }
+      <p class="small muted">
+        ${t('entry.modified_at', { date: translator.formatDateTime(detail.modified) })}
+      </p>
+      <div class="actions">
+        ${
+          canFill
+            ? html`<button
+                class="primary"
+                id="fill-item"
+                @click=${() => void this.#fillItem(detail)}
+              >
+                ${t('ext.popup.fill')}
+              </button>`
+            : nothing
+        }
+        <button class="outlined" id="edit-in-panel" @click=${() => this.#openPanel()}>
+          ${icon(mdiOpenInNew)} ${t('ext.popup.edit_in_panel')}
         </button>
         <button class="danger" id="delete" @click=${() => void this.#delete()}>
           ${icon(mdiDeleteOutline)} ${t('ext.popup.delete')}

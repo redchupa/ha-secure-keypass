@@ -24,6 +24,7 @@ import {
   addEntry,
   allEntries,
   AUTO_OPEN_GROUP,
+  createFullEntry,
   autoOpenGroup,
   createVault,
   editEntry,
@@ -617,6 +618,90 @@ describe('filling and copying (I3, I4)', () => {
     expect(h.copied).toEqual([
       { text: 'shop-pass-0', seconds: 10 },
       { text: 'user@example.com', seconds: 0 },
+    ]);
+  });
+
+  it('M10: gives a card only the values asked for, its type first; reveals and copies typed fields', async () => {
+    const db = createVault({ name: 'Family', password: PASSWORD, kdf: FAST_KDF });
+    const blank = {
+      title: '',
+      userName: '',
+      password: '',
+      url: '',
+      notes: '',
+      tags: [],
+      expires: false,
+      expiryTime: null,
+      icon: 0,
+      customIconId: null,
+      fgColor: '',
+      bgColor: '',
+      attributes: [],
+    };
+    const attr = (name: string, value: string, isProtected = false) => ({
+      name,
+      value,
+      protected: isProtected,
+    });
+    await createFullEntry(db, null, {
+      ...blank,
+      title: 'Everyday card',
+      type: 'card',
+      attributes: [
+        attr('card_cardholderName', 'Test User'),
+        attr('card_number', '4111 1111 1111 1111', true),
+        attr('card_expMonth', '9'),
+        attr('card_expYear', '31'),
+        attr('card_code', '123', true),
+      ],
+    });
+    await createFullEntry(db, null, {
+      ...blank,
+      title: 'Home Wi-Fi',
+      type: 'wifi',
+      userName: 'Example-Net',
+      password: 'wifi-pass-0',
+    });
+    addEntry(db, { title: 'Example Shop', url: 'https://shop.example.com', password: 'pw' });
+    const server = new FakeServer();
+    server.revisions.push(await saveVault(db));
+    const h = await harness(server);
+    engines.push(h.engine);
+    await h.engine.unlock(VAULT_ID, PASSWORD);
+
+    const [card] = h.engine.search('', 'card');
+    expect(card).toMatchObject({
+      title: 'Everyday card',
+      type: 'card',
+      subtitle: 'Visa •••• 1111',
+    });
+    expect(h.engine.search('', 'card')).toHaveLength(1);
+    expect(h.engine.search('', 'login').map((row) => row.title)).toEqual(['Example Shop']);
+    // No tokens: only the type, no values (the service worker decides on frames first).
+    expect(h.engine.itemValues(card!.id, [])).toEqual({ type: 'card', values: {} });
+    expect(h.engine.itemValues(card!.id, ['cc-number', 'cc-exp-month', 'cc-exp-year'])).toEqual({
+      type: 'card',
+      values: { 'cc-number': '4111111111111111', 'cc-exp-month': '09', 'cc-exp-year': '2031' },
+    });
+    // Logins, notes and Wi-Fi are not filled into page forms this way.
+    const [wifi] = h.engine.search('', 'wifi');
+    const [shop] = h.engine.search('shop');
+    expect(() => h.engine.itemValues(wifi!.id, ['cc-number'])).toThrow(/not_fillable/);
+    expect(() => h.engine.itemValues(shop!.id, ['email'])).toThrow(/not_fillable/);
+    expect(h.engine.itemValues(shop!.id, [])).toEqual({ type: 'login', values: {} });
+
+    // The popup reads one field of the item's own type, never other attributes or login fields.
+    expect(h.engine.revealField(card!.id, 'card_code')).toBe('123');
+    expect(h.engine.revealField(wifi!.id, 'Password')).toBe('wifi-pass-0');
+    expect(() => h.engine.revealField(shop!.id, 'Password')).toThrow(/not_found/);
+    expect(() => h.engine.revealField(card!.id, 'identity_ssn')).toThrow(/not_found/);
+    h.engine.copyField(card!.id, 'card_number', 10);
+    h.engine.copyField(card!.id, 'card_cardholderName', 10);
+    h.engine.copyField(wifi!.id, 'Password', 10);
+    expect(h.copied).toEqual([
+      { text: '4111 1111 1111 1111', seconds: 10 },
+      { text: 'Test User', seconds: 0 },
+      { text: 'wifi-pass-0', seconds: 10 },
     ]);
   });
 

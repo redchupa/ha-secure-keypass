@@ -9,12 +9,21 @@
  * exact shape (unknown kinds and extra fields are dropped).
  *
  * Invariant I4: a fill request names a tab and an entry, never a URL. The
- * service worker reads the tab's URL from chrome.tabs itself.
+ * service worker reads the tab's URL from chrome.tabs itself. A card or
+ * identity fill (M10) may also name the other sites whose frames the user
+ * allowed in the popup: origins only, checked against the frames found.
  */
 import { isSealedBundle, type SealedBundle } from '@haskp/core/quickunlock/format';
 import { isBase64Of32, isCredentialId } from '@haskp/core/quickunlock/webauthn';
 import type { Envelope } from '@haskp/core/sharing/envelope';
 import type { LoginDetail, LoginSummary } from '@haskp/core/vault';
+import {
+  FILL_TOKENS,
+  isFillToken,
+  isItemType,
+  type FillToken,
+  type ItemType,
+} from '@haskp/core/vault/item-types';
 import type { ExtensionSettings } from './settings';
 import { isServerOrigin, sanitizeSettings } from './settings';
 
@@ -129,6 +138,12 @@ export interface UiState {
   quick: QuickState;
 }
 
+/** Kinds of form a page shows in the frames the extension can reach (M10). */
+export interface TabForms {
+  card: boolean;
+  identity: boolean;
+}
+
 export interface TabLogins {
   tabId: number;
   /** Origin of the page, from chrome.tabs (null for browser pages). */
@@ -136,6 +151,20 @@ export interface TabLogins {
   /** The page is plain http. */
   insecure: boolean;
   logins: LoginSummary[];
+  /** Card and identity fields on the page (no values, M10). */
+  forms: TabForms;
+}
+
+/**
+ * Reply to a card or identity fill (M10): the fields filled, or the other
+ * sites whose frames hold some of the fields, for the user to allow first.
+ */
+export type ItemFillReply = { filled: number } | { confirm: string[] };
+
+/** Values a card or identity gives a page, for the tokens asked for (M10). */
+export interface ItemValues {
+  type: ItemType;
+  values: Partial<Record<FillToken, string>>;
 }
 
 export interface PageForm {
@@ -181,6 +210,8 @@ export type UiRequest =
   | { kind: 'tab.logins'; tabId?: number }
   | { kind: 'tab.fill'; tabId: number; entryId: string; mode?: TabFillMode }
   | { kind: 'tab.fill_totp'; tabId: number; entryId: string }
+  /** M10: a card or identity into the page; `allow` lists other sites' frames the user allowed. */
+  | { kind: 'tab.fill_item'; tabId: number; entryId: string; allow?: string[] }
   | { kind: 'tab.choose_fields'; tabId: number }
   | { kind: 'tab.redetect'; tabId: number }
   | { kind: 'tab.read'; tabId: number }
@@ -203,10 +234,13 @@ export type UiRequest =
   | { kind: 'vault.rollback'; choice: 'keep_mine' | 'use_server'; vaultId?: string }
   | { kind: 'vault.export_pending'; vaultId?: string }
   | { kind: 'vault.discard_pending'; vaultId?: string }
-  | { kind: 'entry.search'; query: string }
+  | { kind: 'entry.search'; query: string; type?: ItemType }
   | { kind: 'entry.detail'; entryId: string }
   | { kind: 'entry.reveal'; entryId: string }
   | { kind: 'entry.copy'; entryId: string; field: CopyField }
+  /** M10: one field of a typed item (card number, Wi-Fi password, …). */
+  | { kind: 'entry.reveal_field'; entryId: string; field: string }
+  | { kind: 'entry.copy_field'; entryId: string; field: string }
   | { kind: 'entry.totp'; entryId: string }
   | { kind: 'entry.copy_totp'; entryId: string }
   | { kind: 'entry.delete'; entryId: string }
@@ -251,6 +285,8 @@ export type EngineRequest =
   | { op: 'discard_pending'; vaultId?: string }
   | { op: 'logins'; url: string; formUrl?: string; httpAuth?: boolean }
   | { op: 'fill_values'; entryId: string; url: string; formUrl?: string; httpAuth?: boolean }
+  /** M10: a card's or identity's values for these tokens; no tokens: only its type. */
+  | { op: 'item_values'; entryId: string; tokens: FillToken[] }
   | { op: 'totp'; entryId: string; url?: string; formUrl?: string }
   | { op: 'copy_totp'; entryId: string; clearAfterSeconds: number }
   | { op: 'access'; entryId: string; url: string; formUrl?: string }
@@ -260,10 +296,12 @@ export type EngineRequest =
   | { op: 'skip_submit'; entryId: string }
   | { op: 'groups' }
   | { op: 'delete'; entryId: string }
-  | { op: 'search'; query: string }
+  | { op: 'search'; query: string; type?: ItemType }
   | { op: 'detail'; entryId: string }
   | { op: 'reveal'; entryId: string }
   | { op: 'copy'; entryId: string; field: CopyField; clearAfterSeconds: number }
+  | { op: 'reveal_field'; entryId: string; field: string }
+  | { op: 'copy_field'; entryId: string; field: string; clearAfterSeconds: number }
   | { op: 'add'; fields: EntryInput; groupId?: string | null; icon?: string }
   | { op: 'update'; entryId: string; fields: Partial<EntryInput> }
   | { op: 'same'; url: string; userName: string }
@@ -383,6 +421,16 @@ const isPageOrigin: Check = (value) => {
   }
 };
 const isChallenge: Check = isBase64Url(16, 4096);
+// M10 item types.
+const isType: Check = isItemType;
+/** A typed item's field name (`card_number`, `identity_email`, `Password`); the engine allows only its type's fields. */
+const isTypedField: Check = (value) =>
+  typeof value === 'string' && /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(value);
+const isFillTokens: Check = (value) =>
+  Array.isArray(value) && value.length <= FILL_TOKENS.length && value.every(isFillToken);
+/** Other sites the user allowed for one fill: page origins, a short list. */
+const isOriginList: Check = (value) =>
+  Array.isArray(value) && value.length > 0 && value.length <= 20 && value.every(isPageOrigin);
 const isUserHandle: Check = isBase64Url(1, 86);
 const isCredentialIds: Check = (value) =>
   Array.isArray(value) && value.length <= 256 && value.every(isBase64Url(1, 1366));
@@ -450,6 +498,7 @@ const UI_SHAPES: Record<UiRequest['kind'], [Record<string, Check>, Record<string
   'tab.logins': [{}, { tabId: isTabId }],
   'tab.fill': [{ tabId: isTabId, entryId: isEntryId }, { mode: isTabFillMode }],
   'tab.fill_totp': [{ tabId: isTabId, entryId: isEntryId }],
+  'tab.fill_item': [{ tabId: isTabId, entryId: isEntryId }, { allow: isOriginList }],
   'tab.choose_fields': [{ tabId: isTabId }],
   'tab.redetect': [{ tabId: isTabId }],
   'tab.read': [{ tabId: isTabId }],
@@ -467,10 +516,12 @@ const UI_SHAPES: Record<UiRequest['kind'], [Record<string, Check>, Record<string
   'vault.rollback': [{ choice: isChoice }, { vaultId: isVaultId }],
   'vault.export_pending': [{}, { vaultId: isVaultId }],
   'vault.discard_pending': [{}, { vaultId: isVaultId }],
-  'entry.search': [{ query: text(200) }],
+  'entry.search': [{ query: text(200) }, { type: isType }],
   'entry.detail': [{ entryId: isEntryId }],
   'entry.reveal': [{ entryId: isEntryId }],
   'entry.copy': [{ entryId: isEntryId, field: isField }],
+  'entry.reveal_field': [{ entryId: isEntryId, field: isTypedField }],
+  'entry.copy_field': [{ entryId: isEntryId, field: isTypedField }],
   'entry.totp': [{ entryId: isEntryId }],
   'entry.copy_totp': [{ entryId: isEntryId }],
   'entry.delete': [{ entryId: isEntryId }],
@@ -540,6 +591,7 @@ const ENGINE_SHAPES: Record<EngineRequest['op'], [Record<string, Check>, Record<
       { entryId: isEntryId, url: text(8192) },
       { formUrl: text(8192), httpAuth: isBoolean },
     ],
+    item_values: [{ entryId: isEntryId, tokens: isFillTokens }],
     totp: [{ entryId: isEntryId }, { url: text(8192), formUrl: text(8192) }],
     copy_totp: [{ entryId: isEntryId, clearAfterSeconds: (v) => Number.isSafeInteger(v) }],
     access: [{ entryId: isEntryId, url: text(8192) }, { formUrl: text(8192) }],
@@ -549,11 +601,19 @@ const ENGINE_SHAPES: Record<EngineRequest['op'], [Record<string, Check>, Record<
     skip_submit: [{ entryId: isEntryId }],
     groups: [{}],
     delete: [{ entryId: isEntryId }],
-    search: [{ query: text(200) }],
+    search: [{ query: text(200) }, { type: isType }],
     detail: [{ entryId: isEntryId }],
     reveal: [{ entryId: isEntryId }],
     copy: [
       { entryId: isEntryId, field: isField, clearAfterSeconds: (v) => Number.isSafeInteger(v) },
+    ],
+    reveal_field: [{ entryId: isEntryId, field: isTypedField }],
+    copy_field: [
+      {
+        entryId: isEntryId,
+        field: isTypedField,
+        clearAfterSeconds: (v) => Number.isSafeInteger(v),
+      },
     ],
     add: [{ fields: isEntryInput }, { groupId: isGroupIdOrNull, icon: isIcon }],
     update: [{ entryId: isEntryId, fields: isEntryPatch }],

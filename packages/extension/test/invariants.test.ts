@@ -13,6 +13,8 @@ import { describe, expect, it } from 'vitest';
 import {
   chooseFrame,
   fillTab,
+  fillTabItem,
+  isSecureOrigin,
   readTab,
   tabLogins,
   type EngineApi,
@@ -20,7 +22,13 @@ import {
   type TabsApi,
 } from '../src/background/tabs';
 import { parseEngineRequest, parseUiRequest } from '../src/shared/messages';
-import { fillLoginFields, probeLoginFields, readLoginFields } from '../src/shared/page-functions';
+import {
+  fillLoginFields,
+  itemFields,
+  probeLoginFields,
+  readLoginFields,
+  type ItemFieldsResult,
+} from '../src/shared/page-functions';
 
 const EXTENSION = resolve(import.meta.dirname, '..');
 const manifest = JSON.parse(readFileSync(resolve(EXTENSION, 'manifest.json'), 'utf8')) as Record<
@@ -162,6 +170,261 @@ describe('I3: one entry, one frame, at fill time', () => {
     expect(fillLoginFields.length).toBe(3);
     // The fill re-checks the frame origin before touching any field.
     expect(fillLoginFields.toString()).toMatch(/location\.origin\s*!==\s*expectedOrigin/);
+  });
+});
+
+// ------------------------------------------------------------ M10 items
+
+const CARD_NUMBER = '4111111111111111';
+
+interface ItemFrameStub {
+  frameId: number;
+  documentId: string;
+  result: ItemFieldsResult;
+}
+
+const itemFrame = (
+  frameId: number,
+  origin: string,
+  tokens: string[],
+  secure = origin.startsWith('https:'),
+): ItemFrameStub => ({
+  frameId,
+  documentId: `doc-${frameId}`,
+  result: { origin, secure, tokens, filled: 0 },
+});
+
+/** Tabs whose item probe reports these frames; every fill fills one field per value sent. */
+function itemTabs(urls: string[], frames: ItemFrameStub[]): TabsApi & { calls: Call[] } {
+  const calls: Call[] = [];
+  let reads = 0;
+  return {
+    calls,
+    get: async (tabId) =>
+      ({ id: tabId, url: urls[Math.min(reads++, urls.length - 1)] }) as chrome.tabs.Tab,
+    query: async () => [{ id: 7, url: urls[0] } as chrome.tabs.Tab],
+    executeScript: async (injection) => {
+      const args = injection.args as unknown[] | undefined;
+      calls.push({ target: injection.target, func: injection.func.name, args });
+      if (args?.[0] === 'probe') return frames as never;
+      const values = (args?.[2] ?? {}) as Record<string, string>;
+      return [
+        {
+          frameId: 0,
+          documentId: injection.target.documentIds?.[0],
+          result: { filled: Object.keys(values).length },
+        },
+      ] as never;
+    },
+  };
+}
+
+function itemEngine(type: 'card' | 'identity' | 'login'): EngineApi & { asked: string[][] } {
+  const asked: string[][] = [];
+  const all: Record<string, string> = {
+    'cc-name': 'Test User',
+    'cc-number': CARD_NUMBER,
+    'cc-exp-month': '09',
+    'cc-exp-year': '2031',
+    'cc-csc': '123',
+    'given-name': 'Jane',
+    'family-name': 'Doe',
+    email: 'user@example.com',
+  };
+  return {
+    asked,
+    logins: async () => [],
+    fillValues: async () => ({ userName: '', password: '' }),
+    itemValues: async (_entryId, tokens) => {
+      asked.push([...tokens]);
+      const values: Record<string, string> = {};
+      for (const token of tokens) if (all[token]) values[token] = all[token]!;
+      return { type, values };
+    },
+  };
+}
+
+const sentValues = (calls: Call[]) =>
+  calls.filter((call) => call.args?.[0] === 'fill').map((call) => call.args?.[2]);
+
+describe('I3 for cards and identities (M10)', () => {
+  const SHOP = 'https://shop.example.com';
+  const PAY = 'https://pay.example.net';
+
+  it('the probe carries no values; values are asked for only after the frames are known', async () => {
+    const tabs = itemTabs([`${SHOP}/checkout`], [itemFrame(0, SHOP, ['cc-number', 'cc-exp'])]);
+    const engine = itemEngine('card');
+    expect(await fillTabItem(tabs, engine, 7, 'card-1')).toEqual({ filled: 3 });
+    const [probe, fill] = tabs.calls;
+    expect(probe).toEqual({
+      target: { tabId: 7, allFrames: true },
+      func: 'itemFields',
+      args: ['probe', '', {}],
+    });
+    // First the type only, then exactly the stored tokens the page's fields need.
+    expect(engine.asked).toEqual([[], ['cc-number', 'cc-exp-month', 'cc-exp-year']]);
+    expect(fill?.target).toEqual({ tabId: 7, documentIds: ['doc-0'] });
+    expect(fill?.args).toEqual([
+      'fill',
+      SHOP,
+      { 'cc-number': CARD_NUMBER, 'cc-exp-month': '09', 'cc-exp-year': '2031' },
+    ]);
+  });
+
+  it('tells the popup which kinds of item the page has fields for, with no values', async () => {
+    const tabs = itemTabs(
+      [`${SHOP}/checkout`],
+      [itemFrame(0, SHOP, ['email', 'name']), itemFrame(4, PAY, ['cc-number'])],
+    );
+    const engine = itemEngine('card');
+    expect(await tabLogins(tabs, engine, 7)).toMatchObject({
+      origin: SHOP,
+      forms: { card: true, identity: true },
+    });
+    expect(engine.asked).toEqual([]);
+    expect(tabs.calls.map((call) => call.args)).toEqual([['probe', '', {}]]);
+    // A page the extension cannot reach offers no items, and the logins still load.
+    const blocked: TabsApi = {
+      ...itemTabs([`${SHOP}/checkout`], []),
+      executeScript: async () => {
+        throw new Error('Cannot access contents of the page');
+      },
+    };
+    expect(await tabLogins(blocked, engine, 7)).toMatchObject({
+      origin: SHOP,
+      logins: [],
+      forms: { card: false, identity: false },
+    });
+  });
+
+  it('asks before other sites’ frames, and then gives each frame only its own fields', async () => {
+    const frames = [
+      itemFrame(0, SHOP, ['cc-name', 'email', 'given-name']),
+      itemFrame(4, PAY, ['cc-number', 'cc-csc']),
+      itemFrame(6, 'https://ads.example.org', ['email']),
+    ];
+    const tabs = itemTabs([`${SHOP}/checkout`], frames);
+    const engine = itemEngine('card');
+    // The ad frame has no card fields: it is neither asked about nor filled.
+    expect(await fillTabItem(tabs, engine, 7, 'card-1')).toEqual({ confirm: [PAY] });
+    expect(engine.asked).toEqual([[]]);
+    expect(JSON.stringify(tabs.calls)).not.toContain(CARD_NUMBER);
+
+    const allowed = itemTabs([`${SHOP}/checkout`], frames);
+    expect(await fillTabItem(allowed, engine, 7, 'card-1', [PAY])).toEqual({ filled: 3 });
+    const fills = allowed.calls.filter((call) => call.args?.[0] === 'fill');
+    expect(fills.map((call) => call.target.documentIds)).toEqual([['doc-0'], ['doc-4']]);
+    expect(sentValues(allowed.calls)).toEqual([
+      { 'cc-name': 'Test User' },
+      { 'cc-number': CARD_NUMBER, 'cc-csc': '123' },
+    ]);
+    // Allowing a site the page does not show changes nothing.
+    const other = itemTabs([`${SHOP}/checkout`], frames);
+    expect(await fillTabItem(other, engine, 7, 'card-1', ['https://evil.example.org'])).toEqual({
+      confirm: [PAY],
+    });
+  });
+
+  it('an identity goes to its own fields; card fields get nothing', async () => {
+    const tabs = itemTabs(
+      [`${SHOP}/checkout`],
+      [itemFrame(0, SHOP, ['name', 'email', 'cc-number'])],
+    );
+    const engine = itemEngine('identity');
+    await fillTabItem(tabs, engine, 7, 'me-1');
+    expect(engine.asked).toEqual([[], ['given-name', 'additional-name', 'family-name', 'email']]);
+    expect(sentValues(tabs.calls)).toEqual([
+      { 'given-name': 'Jane', 'family-name': 'Doe', email: 'user@example.com' },
+    ]);
+  });
+
+  it('card values go only to secure pages and frames', async () => {
+    const http = itemTabs(
+      ['http://shop.example.com/checkout'],
+      [itemFrame(0, 'http://shop.example.com', ['cc-number'])],
+    );
+    const engine = itemEngine('card');
+    await expect(fillTabItem(http, engine, 7, 'card-1')).rejects.toMatchObject({
+      code: 'card_insecure',
+    });
+    expect(sentValues(http.calls)).toEqual([]);
+    // A frame that is not a secure context (its own scheme or a parent) gets nothing either.
+    const mixed = itemTabs(
+      [`${SHOP}/checkout`],
+      [itemFrame(0, SHOP, ['cc-name']), itemFrame(3, PAY, ['cc-number'], false)],
+    );
+    expect(await fillTabItem(mixed, engine, 7, 'card-1')).toEqual({ filled: 1 });
+    expect(sentValues(mixed.calls)).toEqual([{ 'cc-name': 'Test User' }]);
+    // Identities still fill on plain http pages, like browsers' own address autofill.
+    const address = itemTabs(
+      ['http://shop.example.com/checkout'],
+      [itemFrame(0, 'http://shop.example.com', ['email'], false)],
+    );
+    expect(await fillTabItem(address, itemEngine('identity'), 7, 'me-1')).toEqual({ filled: 1 });
+    expect(isSecureOrigin('https://shop.example.com')).toBe(true);
+    expect(isSecureOrigin('http://localhost:8123')).toBe(true);
+    expect(isSecureOrigin('http://127.0.0.1:8080')).toBe(true);
+    expect(isSecureOrigin('http://[::1]:8080')).toBe(true);
+    expect(isSecureOrigin('http://shop.example.com')).toBe(false);
+    expect(isSecureOrigin('http://localhost.example.com')).toBe(false);
+  });
+
+  it('stops when the tab navigated meanwhile, and refuses logins and pages without fields', async () => {
+    const moved = itemTabs(
+      [`${SHOP}/checkout`, 'https://evil.example.org/'],
+      [itemFrame(0, SHOP, ['cc-number'])],
+    );
+    await expect(fillTabItem(moved, itemEngine('card'), 7, 'card-1')).rejects.toMatchObject({
+      code: 'page_changed',
+    });
+    expect(sentValues(moved.calls)).toEqual([]);
+    const login = itemTabs([`${SHOP}/checkout`], [itemFrame(0, SHOP, ['cc-number'])]);
+    await expect(fillTabItem(login, itemEngine('login'), 7, 'shop-1')).rejects.toMatchObject({
+      code: 'not_fillable',
+    });
+    expect(login.calls).toEqual([]);
+    const none = itemTabs([`${SHOP}/checkout`], [itemFrame(0, SHOP, ['email'])]);
+    await expect(fillTabItem(none, itemEngine('card'), 7, 'card-1')).rejects.toMatchObject({
+      code: 'no_fields',
+    });
+  });
+
+  it('the page function is self-contained and checks the frame origin before filling', () => {
+    expect(itemFields.length).toBe(3);
+    expect(itemFields.toString()).toMatch(/location\.origin\s*!==\s*expectedOrigin/);
+    expect(itemFields.toString()).not.toMatch(/\bimport\b|\brequire\(/);
+  });
+
+  it('fill requests name a tab, an entry and allowed page origins only', () => {
+    const base = { to: 'background', kind: 'tab.fill_item', tabId: 7, entryId: 'card-1' };
+    expect(parseUiRequest(base)).toEqual({ kind: 'tab.fill_item', tabId: 7, entryId: 'card-1' });
+    expect(parseUiRequest({ ...base, allow: [PAY] })).not.toBeNull();
+    for (const allow of [
+      [],
+      ['javascript:alert(1)'],
+      [`${PAY}/path`],
+      ['*'],
+      'x',
+      Array(21).fill(PAY),
+    ]) {
+      expect(parseUiRequest({ ...base, allow }), JSON.stringify(allow)).toBeNull();
+    }
+    expect(parseUiRequest({ ...base, url: SHOP })).toBeNull();
+    expect(parseUiRequest({ ...base, values: { 'cc-number': CARD_NUMBER } })).toBeNull();
+    const ask = { to: 'offscreen', request: { op: 'item_values', entryId: 'card-1', tokens: [] } };
+    expect(parseEngineRequest(ask)).not.toBeNull();
+    expect(
+      parseEngineRequest({
+        ...ask,
+        request: { ...ask.request, tokens: ['cc-number', 'password'] },
+      }),
+    ).toBeNull();
+    expect(
+      parseUiRequest({ to: 'background', kind: 'entry.reveal_field', entryId: 'e', field: '../x' }),
+    ).toBeNull();
+    expect(
+      parseUiRequest({ to: 'background', kind: 'entry.search', query: '', type: 'bank' }),
+    ).toBeNull();
   });
 });
 

@@ -127,6 +127,8 @@ async function handle(request: EngineRequest): Promise<unknown> {
       return engine.logins(request.url, pageOptions(request));
     case 'fill_values':
       return engine.fillValues(request.entryId, request.url, pageOptions(request));
+    case 'item_values':
+      return engine.itemValues(request.entryId, request.tokens);
     case 'totp':
       return engine.totp(request.entryId, request.url, request.formUrl);
     case 'copy_totp':
@@ -146,13 +148,17 @@ async function handle(request: EngineRequest): Promise<unknown> {
     case 'delete':
       return engine.delete(request.entryId);
     case 'search':
-      return engine.search(request.query);
+      return engine.search(request.query, request.type);
     case 'detail':
       return engine.detail(request.entryId);
     case 'reveal':
       return { password: engine.reveal(request.entryId) };
     case 'copy':
       return engine.copy(request.entryId, request.field, request.clearAfterSeconds);
+    case 'reveal_field':
+      return { value: engine.revealField(request.entryId, request.field) };
+    case 'copy_field':
+      return engine.copyField(request.entryId, request.field, request.clearAfterSeconds);
     case 'add':
       return engine.add(request.fields, request.groupId, request.icon);
     case 'update':

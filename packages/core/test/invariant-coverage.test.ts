@@ -53,6 +53,8 @@ const COVERAGE: Record<string, { rule: string; tests: Row[] }> = {
       ['packages/extension/test/page-integration.test.ts', 'page messages (I3, I4)'],
       ['packages/extension/test/engine.test.ts', 'filling and copying (I3, I4)'],
       ['e2e/extension.spec.ts', 'cross-origin frame are never filled (I3)'],
+      ['packages/extension/test/invariants.test.ts', 'I3 for cards and identities (M10)'],
+      ['e2e/extension-m10.spec.ts', 'each frame with its own fields'],
     ],
   },
   I4: {
@@ -60,6 +62,10 @@ const COVERAGE: Record<string, { rule: string; tests: Row[] }> = {
     tests: [
       ['packages/extension/test/invariants.test.ts', 'I4: the target page comes from chrome.tabs'],
       ['packages/extension/test/page-integration.test.ts', 'page messages (I3, I4)'],
+      [
+        'packages/extension/test/invariants.test.ts',
+        'fill requests name a tab, an entry and allowed page origins only',
+      ],
     ],
   },
   I5: {
@@ -131,6 +137,7 @@ const COVERAGE: Record<string, { rule: string; tests: Row[] }> = {
         'settings defaults (I10: nothing fills or submits on its own)',
       ],
       ['e2e/extension-m4.spec.ts', 'automatic one-time code: off by default (I10)'],
+      ['e2e/extension-m10.spec.ts', 'fills nothing itself'],
       ['e2e/panel.spec.ts', 'does not start the vault frame over plain HTTP'],
       ['tests/test_m6_server.py', 'def test_vault_sensors_need_both_switches'],
     ],

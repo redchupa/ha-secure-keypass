@@ -19,6 +19,7 @@ import {
   type EngineStatus,
   type GroupChoice,
   type IntegrationInfo,
+  type ItemValues,
   type LoginDetail,
   type LoginSummary,
   type QuickPasskey,
@@ -51,7 +52,15 @@ import {
 } from './page-integration';
 import { PASSKEY_PAGE, registerPasskeys } from './passkeys';
 import { clearPin, failedPinAttempt, loadPin, pinState, savePin } from './pin';
-import { chromeTabs, fillTab, fillTabTotp, readTab, tabLogins, type EngineApi } from './tabs';
+import {
+  chromeTabs,
+  fillTab,
+  fillTabItem,
+  fillTabTotp,
+  readTab,
+  tabLogins,
+  type EngineApi,
+} from './tabs';
 
 // Content scripts exist now (M4): keep stored tokens and settings, and the
 // session's pending saves, to extension pages and this worker.
@@ -76,6 +85,7 @@ const engine: EngineApi = {
   fillValues: (entryId, url) =>
     toEngine<{ userName: string; password: string }>({ op: 'fill_values', entryId, url }),
   totp: (entryId, url) => toEngine<{ code: string }>({ op: 'totp', entryId, url }),
+  itemValues: (entryId, tokens) => toEngine<ItemValues>({ op: 'item_values', entryId, tokens }),
 };
 
 /** The vault a request names, if it names one (M9: one of several open vaults). */
@@ -275,6 +285,9 @@ async function handleUi(request: UiRequest): Promise<unknown> {
     case 'tab.fill_totp':
       await touch();
       return fillTabTotp(chromeTabs, engine, request.tabId, request.entryId);
+    case 'tab.fill_item':
+      await touch();
+      return fillTabItem(chromeTabs, engine, request.tabId, request.entryId, request.allow);
     case 'tab.choose_fields':
       return commandTab(request.tabId, { kind: 'choose_fields' });
     case 'tab.redetect':
@@ -367,7 +380,11 @@ async function handleUi(request: UiRequest): Promise<unknown> {
       return toEngine({ op: 'discard_pending', ...vaultOf(request) });
     case 'entry.search':
       await touch();
-      return toEngine<LoginSummary[]>({ op: 'search', query: request.query });
+      return toEngine<LoginSummary[]>({
+        op: 'search',
+        query: request.query,
+        ...(request.type === undefined ? {} : { type: request.type }),
+      });
     case 'entry.detail':
       await touch();
       return toEngine<LoginDetail>({ op: 'detail', entryId: request.entryId });
@@ -379,6 +396,19 @@ async function handleUi(request: UiRequest): Promise<unknown> {
       const { clipboardClearSeconds } = await loadSettings();
       return toEngine({
         op: 'copy',
+        entryId: request.entryId,
+        field: request.field,
+        clearAfterSeconds: clipboardClearSeconds,
+      });
+    }
+    case 'entry.reveal_field':
+      await touch();
+      return toEngine({ op: 'reveal_field', entryId: request.entryId, field: request.field });
+    case 'entry.copy_field': {
+      await touch();
+      const { clipboardClearSeconds } = await loadSettings();
+      return toEngine({
+        op: 'copy_field',
         entryId: request.entryId,
         field: request.field,
         clearAfterSeconds: clipboardClearSeconds,

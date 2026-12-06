@@ -6,20 +6,38 @@
  * message or from page script. Invariant I3: secret values are requested
  * from the engine only after a frame of the page's origin with login fields
  * was found, and are injected into that one document only.
+ *
+ * Cards and identities (M10) are not tied to a site, so they go to the
+ * frames that show their kind of field: frames of the page's own origin,
+ * and frames of other sites (payment providers) only after the user allowed
+ * those sites in the popup. Each frame gets only the values its own fields
+ * ask for, at fill time. Card values go only to secure pages and frames
+ * (HTTPS or localhost), as browsers do with their own card autofill.
  */
 import { originOf } from '@haskp/core/urlmatch/origin';
 import {
+  baseTokens,
+  isFillableType,
+  tokenType,
+  type FillToken,
+} from '@haskp/core/vault/item-types';
+import {
   ExtensionError,
+  type ItemFillReply,
+  type ItemValues,
   type LoginSummary,
   type PageForm,
+  type TabForms,
   type TabLogins,
 } from '../shared/messages';
 import {
   fillLoginFields,
   fillTotpField,
+  itemFields,
   probeLoginFields,
   readLoginFields,
   type FillResult,
+  type ItemFieldsResult,
   type ProbeResult,
   type ReadResult,
 } from '../shared/page-functions';
@@ -46,6 +64,8 @@ export interface EngineApi {
   fillValues(entryId: string, url: string): Promise<{ userName: string; password: string }>;
   /** Current TOTP code of an entry that applies to the page (M4). */
   totp?(entryId: string, url: string): Promise<{ code: string }>;
+  /** A card's or identity's values for these tokens; with none, only its type (M10). */
+  itemValues?(entryId: string, tokens: FillToken[]): Promise<ItemValues>;
 }
 
 export const chromeTabs: TabsApi = {
@@ -80,6 +100,7 @@ export async function tabLogins(
     origin,
     insecure: origin?.startsWith('http:') ?? false,
     logins: origin ? await engine.logins(url) : [],
+    forms: origin ? await itemForms(tabs, tab.id!) : { card: false, identity: false },
   };
 }
 
@@ -216,4 +237,127 @@ export async function readTab(tabs: TabsApi, tabId: number): Promise<PageForm> {
     userName: best?.userName ?? '',
     password: best?.password ?? '',
   };
+}
+
+// ------------------------------------------------------------ M10 items
+
+/** One frame's card and identity fields, as the probe saw them. */
+export interface ItemFrame {
+  frameId: number;
+  documentId: string;
+  result: ItemFieldsResult;
+}
+
+/**
+ * A secure page origin for card values: HTTPS, or http on this computer
+ * (localhost, 127.0.0.0/8, ::1), which browsers also treat as secure.
+ */
+export function isSecureOrigin(origin: string): boolean {
+  try {
+    const url = new URL(origin);
+    if (url.protocol === 'https:') return true;
+    if (url.protocol !== 'http:') return false;
+    const host = url.hostname;
+    return (
+      host === 'localhost' ||
+      host.endsWith('.localhost') ||
+      /^127(\.\d{1,3}){3}$/.test(host) ||
+      host === '[::1]'
+    );
+  } catch {
+    return false;
+  }
+}
+
+async function probeItems(tabs: TabsApi, tabId: number): Promise<ItemFrame[]> {
+  let results;
+  try {
+    results = await tabs.executeScript({
+      target: { tabId, allFrames: true },
+      func: itemFields,
+      args: ['probe', '', {}],
+    });
+  } catch {
+    throw new ExtensionError('no_access');
+  }
+  return results.flatMap((item) =>
+    item.documentId !== undefined && item.result && Array.isArray(item.result.tokens)
+      ? [{ frameId: item.frameId, documentId: item.documentId, result: item.result }]
+      : [],
+  );
+}
+
+/** Which item kinds the page has fields for (the popup offers those items); none when unreachable. */
+async function itemForms(tabs: TabsApi, tabId: number): Promise<TabForms> {
+  const frames = await probeItems(tabs, tabId).catch(() => [] as ItemFrame[]);
+  const kinds = new Set(frames.flatMap((frame) => frame.result.tokens.map(tokenType)));
+  return { card: kinds.has('card'), identity: kinds.has('identity') };
+}
+
+/**
+ * Fills a card or identity (M10). Frames of the page's own origin are
+ * filled; frames of other sites only when the request lists them in
+ * `allow`, otherwise the reply names them for the popup to ask. Values are
+ * asked for only after the target frames are known, and each frame gets
+ * only the values of its own fields.
+ */
+export async function fillTabItem(
+  tabs: TabsApi,
+  engine: EngineApi,
+  tabId: number,
+  entryId: string,
+  allow: readonly string[] = [],
+): Promise<ItemFillReply> {
+  const tab = await tabs.get(tabId);
+  const url = tab.url ?? '';
+  const origin = originOf(url);
+  if (!origin || !engine.itemValues) throw new ExtensionError('unsupported_page');
+  // The item's type first (no values): which of the page's fields it is for.
+  const { type } = await engine.itemValues(entryId, []);
+  if (!isFillableType(type)) throw new ExtensionError('not_fillable');
+  const ownTokens = (frame: ItemFrame) =>
+    frame.result.tokens.filter((token) => tokenType(token) === type);
+  let frames = (await probeItems(tabs, tabId)).filter((frame) => ownTokens(frame).length > 0);
+  if (frames.length === 0) throw new ExtensionError('no_fields');
+  if (type === 'card') {
+    if (!isSecureOrigin(origin)) throw new ExtensionError('card_insecure');
+    frames = frames.filter((frame) => frame.result.secure && isSecureOrigin(frame.result.origin));
+    if (frames.length === 0) throw new ExtensionError('card_insecure');
+  }
+  const foreign = [
+    ...new Set(
+      frames.map((frame) => frame.result.origin).filter((frameOrigin) => frameOrigin !== origin),
+    ),
+  ];
+  const ask = foreign.filter((frameOrigin) => !allow.includes(frameOrigin));
+  if (ask.length > 0) return { confirm: ask };
+
+  const targets = frames.map((frame) => ({ frame, tokens: baseTokens(ownTokens(frame)) }));
+  const wanted = [...new Set(targets.flatMap((target) => target.tokens))];
+  const { values } = await engine.itemValues(entryId, wanted);
+
+  // The tab may have navigated meanwhile; the document ids pin the targets.
+  if (originOf((await tabs.get(tabId)).url ?? '') !== origin)
+    throw new ExtensionError('page_changed');
+  let filled = 0;
+  for (const { frame, tokens } of targets) {
+    const own: Record<string, string> = {};
+    for (const token of tokens) {
+      const value = values[token];
+      if (value) own[token] = value;
+    }
+    if (Object.keys(own).length === 0) continue;
+    try {
+      const results = await tabs.executeScript({
+        target: { tabId, documentIds: [frame.documentId] },
+        func: itemFields,
+        args: ['fill', frame.result.origin, own],
+      });
+      filled += results[0]?.result?.filled ?? 0;
+    } catch {
+      // That frame went away; the others still count.
+    }
+  }
+  if (filled === 0) throw new ExtensionError('no_fields');
+  return { filled };
 }

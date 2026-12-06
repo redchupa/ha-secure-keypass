@@ -71,6 +71,7 @@ import {
   browserEntry,
   entryMatchesPage,
   entryTotp,
+  entryType,
   ensureExtensionGroup,
   ErrorCodes,
   fillValues,
@@ -80,6 +81,7 @@ import {
   forgetAllAccess,
   groupTree,
   isKdbxError,
+  itemFillValues,
   keyFileKey,
   loginDetail,
   loginsForPages,
@@ -90,8 +92,12 @@ import {
   saveVault,
   searchLogins,
   skipsAutoSubmit,
+  typedFieldValue,
+  typeFields,
   updateLogin,
+  type FillToken,
   type FillValues,
+  type ItemType,
   type Kdbx,
   type KdbxEntry,
   type LoginDetail,
@@ -110,6 +116,7 @@ import {
   type EngineStatus,
   type EntryInput,
   type GroupChoice,
+  type ItemValues,
   type LockReason,
   type Notice,
   type QuickPasskey,
@@ -1438,12 +1445,15 @@ export class VaultEngine {
       .map((node) => ({ id: node.id, path: node.path.join(' / ') }));
   }
 
-  /** Logins whose title, user name, URL or notes contain every word (no secrets). */
-  search(query: string): LoginSummary[] {
+  /**
+   * Entries whose title, user name, URL or notes (or a typed item's list
+   * line) contain every word, no secrets. With a type only that kind (M10).
+   */
+  search(query: string, type?: ItemType): LoginSummary[] {
     const browserKey = this.#browserKey();
     return this.#searchable()
       .flatMap((session) =>
-        searchLogins(session.client.db, query, SEARCH_LIMIT, browserKey).map((login) =>
+        searchLogins(session.client.db, query, SEARCH_LIMIT, browserKey, type).map((login) =>
           this.#withRef(session, login),
         ),
       )
@@ -1472,6 +1482,40 @@ export class VaultEngine {
     const text = field === 'Password' ? values.password : values.userName;
     const seconds = field === 'Password' ? clearAfterSeconds : 0;
     return { copied: this.#deps.clipboard?.copy(text, seconds) ?? false };
+  }
+
+  /**
+   * A card's or identity's values for a page, only for the tokens asked for
+   * (M10, I3). With no tokens only the type comes back: the service worker
+   * learns which of the page's fields the item is for before any value leaves.
+   */
+  itemValues(ref: string, tokens: readonly FillToken[]): ItemValues {
+    const { session, entry } = this.#entryOf(ref);
+    const type = entryType(entry);
+    if (tokens.length === 0) return { type, values: {} };
+    const values = itemFillValues(session.client.db, entry, tokens);
+    if (!values) throw new ExtensionError('not_fillable');
+    return { type, values };
+  }
+
+  /** One field of a typed item, for the popup's reveal button (M10). */
+  revealField(ref: string, field: string): string {
+    const { session, entry } = this.#entryOf(ref);
+    const value = typedFieldValue(session.client.db, entry, field);
+    if (value === null) throw new ExtensionError('not_found');
+    return value;
+  }
+
+  /** Copies one field of a typed item; concealed ones are cleared like passwords. */
+  copyField(ref: string, field: string, clearAfterSeconds: number): { copied: boolean } {
+    const { entry } = this.#entryOf(ref);
+    const value = this.revealField(ref, field);
+    const concealed = typeFields(entryType(entry)).some(
+      (item) => item.name === field && item.kind === 'concealed',
+    );
+    return {
+      copied: this.#deps.clipboard?.copy(value, concealed ? clearAfterSeconds : 0) ?? false,
+    };
   }
 
   /** An existing login for this URL and user name in the open vaults (update instead of a duplicate). */

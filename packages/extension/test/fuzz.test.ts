@@ -46,6 +46,9 @@ const UI_SAMPLES: Record<string, unknown>[] = [
   { to: 'background', kind: 'vault.unlock', vaultId: VAULT, password: 'x' },
   { to: 'background', kind: 'entry.copy', entryId: 'e', field: 'Password' },
   { to: 'background', kind: 'entry.search', query: 'shop' },
+  { to: 'background', kind: 'tab.fill_item', tabId: 7, entryId: 'card-1' },
+  { to: 'background', kind: 'entry.reveal_field', entryId: 'e', field: 'card_number' },
+  { to: 'background', kind: 'entry.copy_field', entryId: 'e', field: 'card_code' },
   {
     to: 'background',
     kind: 'quick.register',
@@ -71,6 +74,12 @@ const ENGINE_SAMPLES: Record<string, unknown>[] = [
   { to: 'offscreen', request: { op: 'status' } },
   { to: 'offscreen', request: { op: 'unlock', vaultId: VAULT, password: 'x' } },
   { to: 'offscreen', request: { op: 'fill_values', entryId: 'e', url: 'https://example.com/' } },
+  { to: 'offscreen', request: { op: 'item_values', entryId: 'e', tokens: ['cc-number'] } },
+  { to: 'offscreen', request: { op: 'reveal_field', entryId: 'e', field: 'card_number' } },
+  {
+    to: 'offscreen',
+    request: { op: 'copy_field', entryId: 'e', field: 'Password', clearAfterSeconds: 30 },
+  },
   {
     to: 'offscreen',
     request: { op: 'quick_unlock', vaultId: VAULT, credentialId: CREDENTIAL, prfOutput: B64_32 },
