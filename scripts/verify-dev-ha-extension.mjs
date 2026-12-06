@@ -11,6 +11,9 @@
  *    whose fix flow names the browser and closes on "I know this browser"
  * 3. popup: unlock → the page's login → filled; a login typed on the page is
  *    saved → uploaded as ciphertext, `updated_by` names the device
+ *    (M10) the vault's card fills a test checkout on localhost (a secure
+ *    origin) from the popup's list for the page's form; the hidden field
+ *    and the address fields stay empty
  *    (M5) a session PIN set in the options page reopens the vault; the
  *    `ha_secure_keypass.lock_all` service, called the moment it is open (the
  *    new event stream may not be subscribed yet), still locks it and the PIN
@@ -229,6 +232,19 @@ function addLogin(db, title, userName, password, url) {
   entry.fields.set('Password', kdbxweb.ProtectedValue.fromString(password));
 }
 
+/** M10: a card item (the kind in custom data, number and code protected). */
+function addCard(db, title) {
+  const entry = db.createEntry(db.getDefaultGroup());
+  entry.fields.set('Title', title);
+  entry.customData = new Map([['HASKP_TYPE', { value: 'card' }]]);
+  entry.fields.set('card_cardholderName', 'Alex Example');
+  entry.fields.set('card_number', kdbxweb.ProtectedValue.fromString('4111111111111111'));
+  entry.fields.set('card_expMonth', '09');
+  entry.fields.set('card_expYear', '2031');
+  entry.fields.set('card_code', kdbxweb.ProtectedValue.fromString('123'));
+  entry.fields.set('card_brand', 'Visa');
+}
+
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
 /** Polls `probe` until it returns something truthy (20 s), else null. */
@@ -340,6 +356,7 @@ try {
   // 1. A synthetic vault (fast KDF for the check) with a login for the test page.
   const db = fastVault('M2 check', MASTER);
   addLogin(db, `Dev shop ${stamp}`, shopLogin.userName, shopLogin.password, `${site.origin}/login`);
+  addCard(db, `Dev card ${stamp}`);
   const created = await api('/vaults', {
     method: 'POST',
     body: Buffer.from(await db.save()),
@@ -481,6 +498,49 @@ try {
       (await shop.inputValue('#password')) === shopLogin.password &&
       (await shop.inputValue('#honeypot')) === '',
   );
+
+  // 3a. M10: the card fills the test checkout on localhost (a secure origin).
+  // The popup lists it because the page has card fields; it asks the engine
+  // after its load event, so each try waits a moment for the list.
+  const checkout = await context.newPage();
+  await checkout.goto(`http://localhost:${site.port}/checkout`);
+  const checkoutTab = await options.evaluate(
+    async () => (await chrome.tabs.query({ url: 'http://localhost/checkout' }))[0].id,
+  );
+  let cardPopup = null;
+  for (let attempt = 0; attempt < 10 && !cardPopup; attempt++) {
+    const candidate = await context.newPage();
+    await candidate.goto(`chrome-extension://${EXTENSION_ID}/popup.html?tab=${checkoutTab}`);
+    const listed = await candidate
+      .locator('#site-items li[data-type="card"] button.fill')
+      .waitFor({ timeout: 3_000 })
+      .then(() => true)
+      .catch(() => false);
+    if (listed) cardPopup = candidate;
+    else await candidate.close();
+  }
+  await cardPopup?.locator('#site-items li[data-type="card"] button.fill').click();
+  await checkout
+    .waitForFunction(() => document.querySelector('#cc-number')?.value !== '', null, {
+      timeout: 15_000,
+    })
+    .catch(() => undefined);
+  const card = {};
+  for (const id of ['cc-name', 'cc-number', 'cc-exp', 'cc-csc', 'cc-honeypot', 'ship-name']) {
+    card[id] = await checkout.inputValue(`#${id}`);
+  }
+  check(
+    'm10_card_fills_checkout',
+    card['cc-name'] === 'Alex Example' &&
+      card['cc-number'] === '4111111111111111' &&
+      card['cc-exp'] === '09 / 31' &&
+      card['cc-csc'] === '123' &&
+      card['cc-honeypot'] === '' &&
+      card['ship-name'] === '',
+    cardPopup ? `expiry "${card['cc-exp']}"` : 'the popup did not list the card',
+  );
+  await cardPopup?.close();
+  await checkout.close();
 
   // 3b. A change made elsewhere reaches the open extension through the live
   // event stream (ha_secure_keypass/subscribe from the offscreen engine).
@@ -927,7 +987,14 @@ try {
   });
   const seenByMember = await pollFor(async () => {
     await openMemberPopup();
-    return (await sharedRows(`Shared streaming ${stamp}`).count()) === 1;
+    // The popup draws its list after asking the engine (and, since M10,
+    // probing the page's frames): give each try a moment for the row.
+    return sharedRows(`Shared streaming ${stamp}`)
+      .waitFor({ timeout: 3_000 })
+      .then(
+        () => true,
+        () => false,
+      );
   });
   check(
     'm9_owner_change_reaches_member',

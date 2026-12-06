@@ -39,6 +39,11 @@
  * to the owner alone. The index keeps envelopes (public fields only) and no
  * password; the shared vault file holds no plaintext.
  *
+ * M10 on the same server: a card made from the "Add" menu is stored as an
+ * item type in the vault file on disk (the kind in custom data, number and
+ * security code protected, no plaintext), and the table names it by its
+ * network and last four digits only.
+ *
  *   $env:HASKP_DEV_CREDS  = '\\wsl.localhost\<distro>\home\<user>\haskp-dev\dev-credentials.json'
  *   $env:HASKP_DEV_CONFIG = '\\wsl.localhost\<distro>\home\<user>\haskp-dev\config'
  *   npm run build; node scripts/verify-dev-ha.mjs
@@ -312,6 +317,53 @@ try {
   );
   await frame.locator('#vault-settings').getByRole('button', { name: 'Close' }).last().click();
   await row.waitFor();
+
+  // ---- M10: a card from the "Add" menu, stored as an item type.
+  const m10Title = `M10 card ${Date.now()}`;
+  await frame.locator('#menu-add-type').click();
+  await frame.locator('#add-card').click();
+  await dialog.locator('input[name="title"]').fill(m10Title);
+  await dialog.locator('input[name="card_cardholderName"]').fill('Alex Example');
+  await dialog.locator('input[name="card_number"]').fill('4111 1111 1111 1111');
+  await dialog.locator('select[name="card_expMonth"]').selectOption('05');
+  await dialog.locator('input[name="card_expYear"]').fill('2031');
+  await dialog.locator('input[name="card_code"]').fill('123');
+  await dialog.locator('#save-entry').click();
+  const m10Row = frame.locator('tbody tr[data-entry]', { hasText: m10Title });
+  await m10Row.waitFor();
+  const m10Line = (await m10Row.locator('td[data-column="userName"]').innerText()).trim();
+  const m10Stored = await poll(async () => {
+    const file = join(configDir, 'ha_secure_keypass', 'vaults', vaultId, 'current.kdbx');
+    const bytes = readFileSync(file);
+    const db = await kdbxweb.Kdbx.load(
+      bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+      new kdbxweb.KdbxCredentials(kdbxweb.ProtectedValue.fromString(MASTER)),
+    ).catch(() => null);
+    const entry = [...(db?.getDefaultGroup().allEntries() ?? [])].find(
+      (item) => item.fields.get('Title') === m10Title,
+    );
+    if (!entry) return null;
+    const number = entry.fields.get('card_number');
+    return {
+      type: entry.customData?.get('HASKP_TYPE')?.value,
+      protectedFields:
+        number instanceof kdbxweb.ProtectedValue &&
+        entry.fields.get('card_code') instanceof kdbxweb.ProtectedValue,
+      digits: (number instanceof kdbxweb.ProtectedValue ? number.getText() : '').replace(/\D/g, ''),
+      plaintext:
+        bytes.includes(Buffer.from('4111 1111 1111 1111')) ||
+        bytes.includes(Buffer.from('4111111111111111')),
+    };
+  });
+  check(
+    'm10_card_stored_as_item_type',
+    m10Stored?.type === 'card' &&
+      m10Stored.protectedFields &&
+      m10Stored.digits === '4111111111111111' &&
+      !m10Stored.plaintext &&
+      m10Line === 'Visa •••• 1111',
+    `list line "${m10Line}", kind ${m10Stored?.type}`,
+  );
 
   // ---- M5: quick unlock, its removal on a new master key, the emergency kit,
   // repairs and the lock_all service.
