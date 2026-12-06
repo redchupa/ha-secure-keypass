@@ -31,10 +31,34 @@ Home Assistant에는 암호문(KDBX 4)만 있습니다. 마스터 비밀번호, 
 
 ### 엣지, 파이어폭스, 사파리, 휴대폰에서는요?
 
-확장프로그램은 크롬과 마이크로소프트 엣지에서 씁니다(같은 파일, [설치](INSTALL.md)). 파이어폭스와
-사파리용은 아직 없습니다. 패널은 웹 페이지라 HTTPS로 연 Home Assistant라면 휴대폰
-브라우저나 Home Assistant 앱에서도 쓸 수 있습니다. 휴대폰의 다른 앱에 자동으로 입력하려면 KDBX
-파일을 KeePassDX(안드로이드)나 Strongbox(iOS)에서 여세요.
+확장프로그램은 크롬과 마이크로소프트 엣지에서 씁니다(같은 파일, [설치](INSTALL.md)). 파이어폭스
+153 이상에는 따로 만든 파이어폭스판이 있습니다. 서명 전이라 지금은 임시 부가 기능으로만 로드되어
+파이어폭스를 다시 시작하면 다시 로드해야 하고([설치](INSTALL.md#파이어폭스)), 파이어폭스에는
+가려진 칸의 클릭을 막는 기능(IntersectionObserver v2)이 없어 로그인 칸의 아이콘·계정 메뉴와
+저장 제안 막대를 그리지 않습니다. 입력은 팝업, 오른쪽 클릭 메뉴, 단축키로 합니다. 패스키와
+HTTP 기본 인증도 파이어폭스판에는 없습니다. 사파리용은 없습니다. 패널은 웹 페이지라 HTTPS로 연
+Home Assistant라면 휴대폰 브라우저나 Home Assistant 앱에서도 쓸 수 있습니다. 휴대폰의 다른 앱에
+자동으로 입력하려면 KDBX 파일을 KeePassDX(안드로이드)나 Strongbox(iOS)에서 여세요.
+
+### 명령줄에서 쓸 수 있나요?
+
+네. 저장소의 `cli/haskp.py`(파이썬 3.10 이상, 표준 라이브러리만)가 Home Assistant와 주고받고,
+복호화는 설치된 KeePassXC의 `keepassxc-cli`가 합니다. 그래서 이 도구는 마스터 비밀번호를 보지
+않습니다(입력은 `keepassxc-cli`가 직접 받음). `haskp ls 개인`, `haskp show 개인 Example`처럼
+`keepassxc-cli` 명령을 금고 이름과 함께 쓰고, 바뀐 금고는 Home Assistant에 다시 올립니다. 그사이
+다른 곳에서 고쳤으면 최신 리비전을 받아 `keepassxc-cli merge`로 합친 뒤 올리고, 끝내 올리지
+못하면 바뀐 파일을 지우지 않고 남겨 둡니다. 백업, 연결된 브라우저, "모두 잠그기"처럼 서버만
+하는 일은 마스터 비밀번호 없이 됩니다. 공유 금고는 다루지 않습니다. 설치와 예시는
+[설치 › 명령줄 도구](INSTALL.md#3-명령줄-도구선택)에 있습니다.
+
+### Home Assistant 로그인에 패스키를 쓸 수 있나요?
+
+이 통합에는 넣지 않았습니다. Home Assistant 로그인에 패스키를 쓰려면
+[ha-webauthn-mfa](https://github.com/anrolosia/ha-webauthn-mfa)를 함께 설치하세요(그 통합의
+안내대로). 둘은 서로 모르고 따로 동작합니다. 확장의 로그인 창도 같은 Home Assistant 로그인
+화면이라, 그 창에서 패스키 로그인이 되지 않으면 비밀번호로 로그인하거나 확장 옵션에서 장기 액세스
+토큰을 쓰세요([설치](INSTALL.md#home-assistant-로그인에-패스키선택)). 금고를 패스키로 여는 것은
+별개의 기능입니다(아래 "패스키나 PIN으로 여는 건 안전한가요?").
 
 ### Home Assistant가 꺼져 있거나 밖에서 연결이 안 되면요?
 
@@ -126,11 +150,36 @@ in developer mode ([INSTALL](INSTALL.md)). Release files are built by GitHub
 Actions from the tagged code, with `SHA256SUMS.txt`.
 
 **Edge, Firefox, Safari, phones?** The extension works in Chrome and
-Microsoft Edge (the same files, see [installing](INSTALL.md)); there is no
-Firefox or Safari version yet. The panel is a web
+Microsoft Edge (the same files, see [installing](INSTALL.md)). Firefox 153 and
+later have their own Firefox build. Until it is signed it loads only as a
+temporary add-on, so you load it again after Firefox restarts. Firefox has no
+way to refuse clicks on covered fields (IntersectionObserver v2), so that build
+draws no field icons, account menu or save bar in pages: fill from the popup,
+the context menu or the shortcuts. Passkeys and HTTP basic authentication are
+not in the Firefox build either. There is no Safari version. The panel is a web
 page, so it works in a phone browser or the Home Assistant app when Home
 Assistant is on HTTPS. To fill other apps on a phone, open the KDBX file in
 KeePassDX (Android) or Strongbox (iOS).
+
+**Can I use it from the command line?** Yes. `cli/haskp.py` in the
+repository (Python 3.10 or later, standard library only) talks to Home
+Assistant, and KeePassXC's `keepassxc-cli` does the decrypting, so the tool
+never sees your master password (`keepassxc-cli` asks for it itself). Use the
+`keepassxc-cli` commands with a vault name, such as `haskp ls Personal` or
+`haskp show Personal Example`; a changed vault goes back to Home Assistant. If
+it was changed elsewhere meanwhile, the newest revision is merged in with
+`keepassxc-cli merge` first, and a file that still can't be uploaded is kept,
+never deleted. Server-only work (backups, connected browsers, "lock all") needs
+no master password. Shared vaults are not handled. See **Command-line tool**
+in [installing](INSTALL.md#english).
+
+**Passkeys for the Home Assistant login?** Not built into this integration.
+Install [ha-webauthn-mfa](https://github.com/anrolosia/ha-webauthn-mfa)
+alongside it, as its guide says; the two don't know about each other. The
+extension's sign-in window shows the same Home Assistant login page; if a
+passkey login doesn't work there, sign in with your password or use a
+long-lived access token in the extension's options. Unlocking a vault with a
+passkey is a separate feature (see "Are passkey and PIN unlock safe?").
 
 **Home Assistant is down or unreachable.** The extension keeps the latest
 ciphertext in this browser, so you can unlock, look up and fill; edits made

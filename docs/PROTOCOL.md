@@ -1,6 +1,6 @@
 # 프로토콜 — HTTP API, WebSocket, 셸 ↔ 프레임
 
-M1–M9 기준 구현 명세. 설계 배경은 [PLAN.md](../PLAN.md) §4.5–§4.10, 불변식은 §4.3, 사용자용 보안 설명은 [SECURITY.md](../SECURITY.md).
+M1–M10 기준 구현 명세. 설계 배경은 [PLAN.md](../PLAN.md) §4.5–§4.10, 불변식은 §4.3, 사용자용 보안 설명은 [SECURITY.md](../SECURITY.md).
 서버 코드는 `custom_components/ha_secure_keypass/`, 메시지 스키마는 `packages/core/src/frame-protocol.ts`가 기준이다.
 
 원칙: 서버 API 어디에도 평문·마스터 비밀번호·파생 키를 담는 필드가 없다(I1). 금고 본문은 KDBX 바이트 그대로 오간다.
@@ -24,7 +24,8 @@ M1–M9 기준 구현 명세. 설계 배경은 [PLAN.md](../PLAN.md) §4.5–§4
 
 **레코드**: `vault_id`(32자 hex, 서버가 만든다), `owner_user_id`, `label`, `color`, `icon`, `revision`, `sha256`, `size`, `created_at`, `updated_at`, `updated_by{client, device_id}`, `kdbx{version, cipher, kdf, kdf_memory, kdf_iterations, kdf_parallelism}`, `credentials_epoch`, `members`, `publish_stats`(M6, 소유자가 통계를 HA에 공개하는지), `share`(M9, 공유 금고에서 보는 사람의 몫. 공유하지 않은 금고는 null, §11).
 서버가 저장한 통계(`stats`, §8)는 센서만 읽고 어떤 API 응답에도 넣지 않는다.
-`info.features`: `backups`, `restore_backup`, `devices`, `quick_unlock`, M6의 `stats`(`stats/report`를 받는다)와 `card`(카드 모듈이 빌드돼 있다), M9의 `sharing`.
+`info.features`: `backups`, `restore_backup`, `devices`, `quick_unlock`, M6의 `stats`(`stats/report`를 받는다)와 `card`(카드 모듈이 빌드돼 있다), M9의 `sharing`, M10의 `restore_client`(`vaults/restore_backup`이 `client`를 받는다).
+`X-HASKP-Client`(그리고 `updated_by.client`, 이벤트의 `client`): `panel`, `extension`, `cli`(M10 명령줄 도구, §14). 그 밖의 값은 `unknown`으로 기록한다.
 `credentials_epoch`는 마스터 키가 바뀐 횟수다. `X-HASKP-Credentials-Changed: 1`을 단 업로드가 성공할 때 금고별 잠금 안에서 1 올린다(M3). 서버는 키를 모르므로 클라이언트의 말만 기록한다. M5 간편 잠금 묶음은 이 값이 바뀌면 버린다.
 `kdbx{}`는 서버가 KDBX **바깥 헤더**에서 읽는다(시그니처, 버전 3/4, 암호, KDF, KDBX 4는 헤더 SHA-256까지 검사). 백업 목록은 인덱스가 아니라 디스크의 `backups/` 폴더가 기준이다.
 
@@ -56,7 +57,7 @@ M1–M9 기준 구현 명세. 설계 배경은 [PLAN.md](../PLAN.md) §4.5–§4
 | `vaults/update` | `vault_id`, 선택 `label`, `color`(`#rrggbb`/null), `icon`(`mdi:…`/null), `publish_stats`(참·거짓, M6. 끄면 저장된 통계를 지운다) | 레코드(소유자만) |
 | `vaults/delete` | `vault_id` | 휴지통으로 이동(소유자만) |
 | `vaults/backups` | `vault_id` | `{backups: [{revision, size, created_at}]}` |
-| `vaults/restore_backup` | `vault_id`, `revision`, `base_revision` | 백업을 새 리비전으로(현재 파일은 먼저 백업) |
+| `vaults/restore_backup` | `vault_id`, `revision`, `base_revision`, 선택 `client`(`panel`·`extension`·`cli`, 기본 `panel`, M10) | 백업을 새 리비전으로(현재 파일은 먼저 백업). 새 리비전의 `updated_by.client`는 `client`. M10 전 서버는 이 필드를 모르는 필드로 거부하므로 클라이언트는 `info.features.restore_client`를 보고 보낸다 |
 | `prefs/get` · `prefs/set` | `prefs{language, auto_lock_minutes, lock_on_hidden_minutes, clipboard_clear_seconds}` + M3 `table_columns`, `show_preview`, `hide_usernames`, `hide_notes`, `hide_password_preview`, `hide_totp_preview`, `copy_on_double_click`, `confirm_recycle`, `clear_search_minutes`, `expiring_days`, `autogenerate_password`, `autocomplete_usernames`, M7 `compact`, `hide_when_inactive`, `generator{type, length, 글자 묶음 9개, additional, excluded, exclude_look_alike, every_group, word_count, separator, word_case}` | 사용자별 패널 설정(KeePassXC 응용 프로그램 설정에 해당). `set`은 일부만 보내도 되고 `generator`는 합친다. 비밀이 아니며, 이름에 비밀처럼 보이는 단어가 든 키(`hide_password_preview` 등)는 참·거짓만 받는다(`tests/test_invariants.py`) |
 | `lock_all` | — | 내 "모두 잠그기" 횟수를 1 올려 저장하고 내 패널·확장 모두에 `lock_requested{lock_seq}`(§7) |
 | `devices/list` | — | `{devices: [기기 레코드]}`(내 기기만) |
@@ -69,7 +70,7 @@ M1–M9 기준 구현 명세. 설계 배경은 [PLAN.md](../PLAN.md) §4.5–§4
 | `subscribe` | — | 결과 다음 첫 이벤트는 `lock_state{lock_seq}`(M5, 지금의 "모두 잠그기" 횟수, §7). 그 뒤 이벤트 `vault_updated{vault_id, revision, client}`(M9: 구성원·봉투만 바뀌면 `meta_only: true`), `vault_deleted{vault_id}`(M9: 공유 금고에서 빠진 사람에게도), `vault_added{vault_id}`(M9: 공유 금고에 추가됨), `lock_requested{lock_seq}`, `prefs_updated{prefs}`, `device_revoked{device_id}`(M2) — 금고 소유자·구성원에게만 |
 | M9 공유 | — | `sharing/identity/get`·`set`·`delete`, `sharing/directory`, `vaults/members/list`·`add`·`remove` — §11 |
 
-허용 필드 이름은 `tests/test_invariants.py`가 고정한다(M2에서 `device_id`, `name`, M5에서 `credential_id`, `prf_salt`, `epoch`, `bundle` 추가. 앞의 둘은 비밀처럼 보이는 이름이지만 공개 WebAuthn 값이라 정해진 base64 모양만 받는다. M6에서 `publish_stats`와 `stats/report`의 개수 필드 추가).
+허용 필드 이름은 `tests/test_invariants.py`가 고정한다(M2에서 `device_id`, `name`, M5에서 `credential_id`, `prf_salt`, `epoch`, `bundle` 추가. 앞의 둘은 비밀처럼 보이는 이름이지만 공개 WebAuthn 값이라 정해진 base64 모양만 받는다. M6에서 `publish_stats`와 `stats/report`의 개수 필드, M9에서 공유 필드, M10에서 `client` 추가).
 HA 버스 이벤트에는 id만 들어간다(I6): `ha_secure_keypass_vault_updated{vault_id, revision, user_id, client}`, `ha_secure_keypass_device_registered{device_id, user_id, client}`, `ha_secure_keypass_device_revoked{device_id, user_id}`. 기기 이름은 넣지 않는다.
 
 ## 3. 셸 ↔ 프레임
@@ -537,3 +538,45 @@ offscreen 문서에는 `chrome.runtime`의 메시지 기능만 있다(`getURL`·
 **팝업**: 검색 아래 종류 필터(로그인·카드·신원·보안 메모·와이파이, 고른 종류를 다시 누르면 모두). 상세는 그 종류의 칸을 보이고 가린 칸은 하나씩 보기·복사(`entry.reveal_field`·`entry.copy_field`, 상세 자체에는 가린 칸 값이 없다). 카드·신원·메모·와이파이의 추가·수정은 패널에서("패널에서 수정"). 와이파이·메모는 페이지에 넣지 않는다.
 
 **패널**: 새 항목에서 종류 고르기, 편집기는 그 종류의 칸(가린 칸, 월·연도, 브랜드·보안 방식 목록), 사이드바 "종류" 필터, 목록·미리보기의 목록 줄. 와이파이 QR(`WIFI:` 형식, 비밀번호 포함)은 미리보기에서 비밀번호 보기가 허용될 때만, 누른 뒤에 경고와 함께 보인다.
+
+## 13. 파이어폭스판 확장 (M10)
+
+코드: `packages/extension/build/firefox.mjs`(manifest·배경 페이지), `build/firefox-shim.js`, `build/build-firefox.mjs`(`npm run build`가 `dist-firefox/`도 만든다), 빌드 상수 `__HASKP_FIREFOX__`. 크롬판과 같은 소스다.
+
+- **Manifest V2**(사용자 결정 "파이어폭스만 MV2 + 지속 배경 페이지"): MV3 manifest에서 만든다. `background: {page: background.html, persistent: true}`, `browser_action`, 호스트 권한은 `permissions`·`optional_permissions`에 합친다. `offscreen`·`webRequestAuthProvider` 권한과 페이지 스크립트만 쓰는 단축키(`redetect-fields`·`choose-credential-fields`)는 뺀다. CSP는 크롬판의 확장 페이지 CSP와 같다(I5). `browser_specific_settings.gecko`: id는 GUID(바꾸지 않는다. OAuth 주소가 여기서 나온다), `strict_min_version` 153.0(`scripting.executeScript`의 `documentIds`, M10 카드·신원 입력), 데이터 수집 없음
+- **배경 페이지**: `firefox-shim.js` → `background.js`(크롬판 서비스워커와 같은 코드) → `<iframe src="offscreen.html">`(금고 엔진). 엔진은 크롬의 offscreen 문서처럼 처음부터 메모리에 있고 같은 런타임 메시지로 이야기한다(§5)
+- **shim**: 모든 확장 페이지에서 먼저 돈다. 코드가 쓰는 프라미스 `chrome.*` 이름을 파이어폭스의 `browser.*`에 잇고, `action`은 `browserAction`으로
+- **로그인**: `identity.launchWebAuthFlow`, 리디렉트 `https://<부가 기능 id 해시>.extensions.allizom.org/`, `client_id`는 그 출처(같은 호스트라 HA가 받는다). 호스트 권한 패턴은 포트를 받지 않아 `http://host/*`(크롬은 `http://host:8123/*`)
+- **빠진 것**: 페이지 연동 전체(§6 — 칸 아이콘·계정 메뉴·저장 막대·TOTP 아이콘·페이지 생성기. 파이어폭스에 IntersectionObserver v2가 없어 메뉴 프레임의 클릭재킹 방지가 성립하지 않는다), HTTP 인증, 패스키(§10), 패스키 간편 잠금 해제(세션 PIN은 있다), 화면 잠금 시 잠금(파이어폭스의 `idle`에는 `locked`가 없다). 입력은 팝업·오른쪽 클릭 메뉴·단축키로 하고, 2단계 권한은 다른 출처 프레임에 카드·신원을 넣을 때만 쓴다
+- **클립보드**: 엔진 프레임에서 `execCommand('copy')`가 성공이라고 답하고 아무것도 복사하지 않아, 파이어폭스판은 Clipboard API로 쓰고 지운다
+- **시험**: `packages/extension/test/firefox.test.ts`(manifest 변환·shim·배경 페이지), `e2e/extension.firefox.ts` — Playwright가 파이어폭스에 확장을 올리지 못해 Node 내장 WebSocket으로 WebDriver BiDi(`webExtension.install`)를 직접 쓴다(`e2e/firefox/bidi.ts`, 새 패키지 없음). CI 작업 `extension-firefox`는 Playwright가 고정한 파이어폭스를 쓴다
+
+## 14. 명령줄 도구 `haskp` (M10)
+
+코드: `cli/haskp.py`(파이썬 3.10 이상, 표준 라이브러리만), 메시지 `cli/locales/<언어>.json`(10개 언어, 패널과 같은 용어). 저장소에서 바로 실행한다(`python3 cli/haskp.py help`). 사용자 결정: 복호화는 KeePassXC의 `keepassxc-cli`가 하고 이 도구에는 암호 코드가 없다(I7).
+
+**연결**: HA 장기 액세스 토큰. `HASKP_TOKEN` 또는 `haskp login`이 쓰는 토큰 파일(나만 읽는 0600. 다른 사람이 읽을 수 있으면 거부). 주소는 `--server`·`HASKP_SERVER`·`login`이 저장한 값 순서. `http://`는 이 컴퓨터(localhost·루프백) 말고는 `--allow-http`(`HASKP_ALLOW_HTTP=1`)가 있어야 한다(토큰이 암호화 없이 간다). 사설 인증 기관은 `--cafile`. 리디렉션은 따라가지 않는다(urllib은 리디렉션 대상에도 `Authorization`을 보낸다). 올리기·만들기에는 `X-HASKP-Client: cli`와 `X-HASKP-SHA256`을 붙이고, 받은 파일은 `X-HASKP-SHA256`과 맞춰 본다.
+
+| 명령 | 쓰는 것 |
+|---|---|
+| `info`, `vaults` | `GET /info`, `GET /vaults` |
+| `pull 금고` | `GET /vaults/{id}/blob`(암호문 그대로 저장) |
+| `backups 금고`, `backup-get 금고 리비전`, `restore 금고 리비전` | WS `vaults/backups`, `GET …/backups/{rev}/blob`, WS `vaults/restore_backup{client: cli}`(`features.restore_client`가 있을 때만 `client`) |
+| `devices`, `revoke 브라우저`, `lock-all` | WS `devices/list`, `devices/revoke`, `lock_all` |
+| keepassxc-cli 명령(`ls` `show` `add` `edit` `rm` `merge` `db-edit` 등), `open 금고` | 아래 흐름 |
+| `db-create 이름`, `import XML 이름` | keepassxc-cli가 만든 새 파일 → `POST /vaults` |
+
+WebSocket은 표준 라이브러리로 만든 최소 RFC 6455 클라이언트다(마스킹한 텍스트 프레임, ping에 pong, 인증 뒤 명령 하나에 답 하나).
+
+HTTP와 WebSocket의 TCP 연결은 브라우저처럼 한다(Happy Eyeballs, RFC 8305): 이름이 풀린 주소들의 계열(IPv6·IPv4)을 번갈아 두고, 앞 주소가 실패하거나 250ms 안에 연결되지 않으면 다음 주소를 함께 시도해 먼저 연결된 것을 쓰고 나머지는 닫는다. 전체 제한 시간은 60초. 파이썬의 `socket.create_connection`은 주소를 하나씩 끝까지 기다려, 응답하지 않는 IPv6 주소(Windows + WSL의 `localhost`, 링크 로컬 주소가 붙은 `homeassistant.local`)가 있으면 요청마다 운영체제의 연결 제한 시간(Windows 21초)이 들었다.
+
+**keepassxc-cli 흐름**
+1. 금고를 받아(리비전 N) 나만 여는 임시 폴더에 `<이름>.kdbx`로 쓴다. 공유 금고(M9)는 거부(금고 키가 사람마다 봉해져 있다)
+2. `keepassxc-cli <명령> <파일> [인수]`를 이 터미널에서 실행한다. 마스터 비밀번호·키 파일은 keepassxc-cli가 직접 묻는다
+3. 파일이 바뀌었으면(SHA-256) `PUT …/blob`, `If-Match: "N"`. 마스터 키를 바꿨으면 `X-HASKP-Credentials-Changed: 1`: 한 번 실행하는 `db-edit`은 옵션(`-p`·`--set-password`·`--set-key-file`·`--unset-password`·`--unset-key-file`)으로 알아보고, `open` 세션은 끝날 때 묻는다
+4. 412면 최신 리비전을 `<이름>.r<M>.kdbx`로 받아 `keepassxc-cli merge -s <최신> <내 파일>`(같은 잠금 옵션 `-k`·`--no-password`·`-y`를 붙인다)로 합치고 `If-Match: "M"`으로 다시 올린다. 합친 결과가 최신과 같으면 올리지 않는다. 세 번까지. 키 변경은 다르게: 한 번 실행한 `db-edit`이 키를 바꿨으면 합치지 않고 최신 파일에 같은 `db-edit`을 다시 한다. `open` 세션에서 키도 바꿨으면 `-s` 없이 합쳐(두 파일의 키를 따로 묻는다) 최신 리비전의 키가 남고, 그 사실과 다시 바꾸는 명령을 알린다
+5. 올리지 못하면(병합 실패, 네트워크, 한도) 바뀐 파일을 설정 폴더 `kept/`에 암호문 그대로 남기고 `haskp merge 금고 <그 파일>`을 알려 준다(변경을 조용히 버리지 않는다). 임시 폴더는 끝나면 지운다
+
+**설정 폴더**: `HASKP_CONFIG_DIR`, 없으면 `%APPDATA%\haskp`·`$XDG_CONFIG_HOME/haskp`(`~/.config/haskp`). `config.json`(주소·`allow_http`·`cafile`만), `token`(`HASKP_TOKEN_FILE`로 바꿀 수 있다), `kept/`. 언어는 `HASKP_LANG`, 그다음 `LC_ALL`·`LC_MESSAGES`·`LANG`·`LANGUAGE`, 시스템 언어, 영어. 출력에 토큰·비밀번호·금고 내용은 없다(keepassxc-cli 자신의 출력은 그대로 터미널에 간다).
+
+시험: `tests/test_cli.py`(실제 통합과 HTTP·WebSocket, keepassxc-cli 대역 `tests/fake_keepassxc.py`, 실제 keepassxc-cli로 병합은 CI의 pytest 작업, 사설 인증 기관 HTTPS, 리디렉션 거부, 응답하지 않는 주소를 건너뛰는 연결, 10개 언어), CI 작업 "CLI on Python 3.10", 실제 HA는 `scripts/verify-dev-ha-cli.mjs`.

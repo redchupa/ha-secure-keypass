@@ -138,7 +138,7 @@ Home Assistant는 커뮤니티 통합이 같은 파이썬 프로세스에서 돌
 HA 프런트엔드에는 HACS 카드 같은 서드파티 JS가 같은 영역에서 실행된다. 같은 영역에 금고를 풀어두면 다른 카드가 메모리를 읽거나 키 입력을 가로챌 수 있다(키보드 이벤트는 섀도 DOM 경계를 넘는다). 그래서 평문과 마스터 비밀번호 입력은 `sandbox="allow-scripts …"`(`allow-same-origin` 없음) iframe 안에서만 다룬다. 브라우저가 출처 격리로 프레임 내부 접근을 막는다. 상세는 §4.7.
 
 **D4. 확장프로그램은 Manifest V3, 금고 엔진은 offscreen document.**
-서비스워커에는 `DOMParser`가 없고(KDBX는 XML) 30초 유휴 시 종료된다. offscreen document는 DOM·WASM·WebCrypto가 있고 수명이 서비스워커와 독립적이라, 잠금 해제 상태를 여기에 둔다. 상세는 §4.8.
+서비스워커에는 `DOMParser`가 없고(KDBX는 XML) 30초 유휴 시 종료된다. offscreen document는 DOM·WASM·WebCrypto가 있고 수명이 서비스워커와 독립적이라, 잠금 해제 상태를 여기에 둔다. 상세는 §4.8. 파이어폭스판(M10)은 offscreen 문서가 없고 MV3 배경이 늘 비지속이라 Manifest V2의 지속 배경 페이지 안 프레임에 같은 엔진을 둔다(2026-12-06 사용자 결정, M10 메모).
 
 **D5. 동기화는 파일 단위 + 리비전 낙관적 잠금 + 클라이언트 병합.**
 업로드는 `If-Match: "<기준 리비전>"`을 요구한다. 불일치(412)면 클라이언트가 최신본을 받아 `kdbxweb`의 병합으로 합친 뒤 다시 올린다. 서버가 유일한 중앙 사본이라 `kdbxweb`가 요구하는 "중앙 복제본 하나" 조건과 맞는다. 상세는 §4.6.
@@ -159,7 +159,7 @@ HTTP에서는 브라우저가 WebCrypto를 주지 않고, 같은 네트워크의
 `hacs.json`의 `zip_release`를 쓴다. CI가 빌드해 `ha_secure_keypass.zip`을 릴리스에 붙인다. 깃에는 검토 가능한 소스만 둔다.
 
 **D11. WebAuthn은 두 곳에 쓴다 — 간편 잠금 해제(PRF)와 패스키 저장소.**
-`ha-webauthn-mfa`의 "HA 로그인용 패스키"는 HA 인증 내부(`hass.auth._providers`, 로그인 뷰 교체)를 건드리는 기능이라 금고와 묶지 않는다. 그 통합을 함께 설치해 쓰는 것을 기본으로 하고, 내장은 선택 모듈로 미룬다(부록 A-4, M10).
+`ha-webauthn-mfa`의 "HA 로그인용 패스키"는 HA 인증 내부(`hass.auth._providers`, 로그인 뷰 교체)를 건드리는 기능이라 금고와 묶지 않는다. 그 통합을 함께 설치해 쓰는 것을 기본으로 하고, 내장은 선택 모듈로 미룬다(부록 A-4, M10). M10에서 내장하지 않기로 정했다(2026-12-06 사용자 결정, M10 메모).
 
 ### 4.3 보안 모델
 
@@ -525,12 +525,13 @@ ha-secure-keypass/
 │   │   └── src/{crypto,vault,urlmatch,search,generator,totp,health,hibp,io,passkeys,sync,i18n,settings}/
 │   ├── frame/                      # 보안 프레임 (Lit, 단일 HTML)
 │   ├── shell/                      # 패널 셸 + Lovelace 카드 (Lit)
-│   └── extension/                  # MV3
-│       ├── manifest.json · _locales/
+│   └── extension/                  # MV3 (파이어폭스판은 build/가 MV2로, M10)
+│       ├── manifest.json · _locales/ · build/
 │       └── src/{background,offscreen,popup,options,content,inline,shared}/
+├── cli/                            # 명령줄 도구 haskp.py + locales/ (M10, 표준 라이브러리만)
 ├── locales/<lang>.json             # UI 문자열 원본
-├── tests/                          # pytest (통합)
-├── e2e/                            # Playwright (확장 + 테스트 페이지)
+├── tests/                          # pytest (통합, 명령줄 도구)
+├── e2e/                            # Playwright (확장 + 테스트 페이지, firefox/ BiDi 도우미)
 ├── docs/                           # PARITY.md · ARCHITECTURE.md · PROTOCOL.md · I18N.md · spikes/
 ├── scripts/                        # build, i18n-check, gen-locales, release, make-fixtures
 ├── .github/workflows/              # hassfest · hacs · pytest · lint · js-test · build · release
@@ -815,6 +816,8 @@ ha-secure-keypass/
 
 HA 로그인 패스키 내장(`webauthn_mfa`가 있으면 비활성 + 수리 항목) · 항목 유형(카드, 신원, 보안 메모, 와이파이)과 해당 자동 입력 · Firefox·Edge 포팅 · 파이썬 CLI
 
+(2026-12-06 사용자 결정 "모두 추천안으로": HA 로그인 패스키는 내장하지 않는다, 파이썬 CLI는 표준 라이브러리만 쓰고 복호화는 `keepassxc-cli`, 파이어폭스는 파이어폭스판만 Manifest V2 + 지속 배경 페이지. 아래 메모)
+
 **구현 메모 — 항목 유형** (2026-12-06, 사용자 승인 "M10 시작해". 명세는 [docs/PROTOCOL.md](docs/PROTOCOL.md) §12)
 - 저장: 종류는 항목 사용자 데이터 `HASKP_TYPE`(§4.4)이고 값은 평범한 속성이다(`card_*`·`identity_*`·`wifi_*`, 카드 번호·보안 코드·PIN·신분증 번호는 보호 값). 로그인은 표시가 없고 모르는 값은 로그인으로 읽는다(이후 버전과 섞여도 잃지 않음). 와이파이는 네트워크 이름·비밀번호·공유기 주소를 표준 칸(`UserName`·`Password`·`URL`)에 둬 KeePassXC에서도 뜻이 통한다. 보안 메모는 `Notes`만이다. 이전 가져오기가 만든 `identity_name`·`identity_address`(합친 값)는 그대로 남는 평범한 속성이다(옮기지 않음)
 - 패널: 새 항목에서 종류 고르기, 종류별 편집기(가린 칸·월·연도·브랜드·보안 방식), 사이드바 "종류" 필터, 목록·미리보기의 목록 줄(카드 브랜드와 끝 4자리, 이름, 네트워크 이름). 와이파이 QR은 미리보기 비밀번호 보기가 허용될 때만, 누른 뒤 경고와 함께 보인다(비밀번호가 들어 있다)
@@ -838,6 +841,42 @@ HA 로그인 패스키 내장(`webauthn_mfa`가 있으면 비활성 + 수리 항
 - 시험 브라우저는 `e2e/browser-channel.ts`의 `HASKP_E2E_CHANNEL`(기본 Playwright Chromium, `msedge`면 설치된 엣지)로 고른다. CI 작업 `extension-edge`는 러너 이미지에 깔린 엣지에서 같은 확장 e2e를 돌린다(새 도구 없음, Playwright의 `msedge` 채널)
 - 설치 안내·FAQ에 엣지(`edge://extensions` › 개발자 모드 › 압축 해제된 확장 로드)를 적었다. 엣지 애드온 등록은 부록 A-5(사용자 승인)
 - 발견: 브랜드 크롬은 `--load-extension`을 받지 않아(실제 크롬 확인을 CDP로 한 이유) e2e는 Playwright Chromium을 쓰지만, 엣지 158은 이 플래그를 받는다
+
+**결정 — HA 로그인 패스키** (2026-12-06, 사용자 결정 "모두 추천안으로")
+- 내장하지 않는다. 부록 A-4 기본값대로 ha-webauthn-mfa를 함께 설치해 쓴다. 범위 줄의 "`webauthn_mfa`가 있으면 비활성 + 수리 항목"은 만들지 않는다
+- 이유: 참고 사본 ha-webauthn-mfa 1.7.2는 HA 비공개 내부에 기댄다(`hass.auth._providers`에 인증 제공자를 끼우고, aiohttp 라우터의 `_resources`에서 `LoginFlowIndexView`를 바꾼다). 내장하려면 같은 비공개 API와 서버 쪽 WebAuthn 검증(직접 쓴 CBOR·COSE 검증이나 `webauthn==2.8.0`과 그 의존성 — D8·부록 C 변경)이 필요하다. 잘못되면 로그인 우회가 되는 코드가 HA 업데이트마다 깨질 수 있고(D11이 피한 것), 관리되는 통합과 겹치며, 금고 기능과 관계없다
+- 문서: INSTALL·FAQ(함께 쓰는 법. 확장 로그인 창에서 패스키 로그인이 안 되면 비밀번호나 장기 액세스 토큰), PARITY M 줄 "A-4에 따라 내장하지 않음", 사람 확인 [MANUAL_CHECKS](docs/MANUAL_CHECKS.md) 61
+
+**구현 메모 — 파이어폭스** (2026-12-06, 사용자 결정. 명세는 [docs/PROTOCOL.md](docs/PROTOCOL.md) §13)
+- 파이어폭스판만 Manifest V2 + 지속 배경 페이지(D4의 파이어폭스 적용). 파이어폭스에는 offscreen 문서가 없고 MV3 배경은 늘 비지속이라(쉬면 내려가며 잠금이 풀린 상태가 사라진다) 배경 페이지가 서비스워커와 같은 코드와 엔진 프레임(`offscreen.html`)을 함께 띄운다. 비밀을 새 저장소에 두지 않는다. KeePassXC-Browser 1.10.4.1도 크롬 MV3·파이어폭스 MV2로 나눠 낸다
+- 같은 소스에서 `build/build-firefox.mjs`가 `dist-firefox`를 만든다(`npm run build`에 포함). manifest는 크롬 manifest에서 바꿔 만들고(`build/firefox.mjs`), shim이 프라미스 `chrome.*`를 `browser.*`에 잇는다. 갈리는 곳은 빌드 상수 `__HASKP_FIREFOX__`뿐이다. gecko id는 고정 GUID(로그인 창의 돌아올 주소가 여기서 나옴), 최소 파이어폭스 153
+- 빼는 것: 페이지 연동 전체(파이어폭스에 IntersectionObserver v2가 없어 클릭재킹 가드가 성립하지 않는다. 가드 없는 인라인 메뉴는 만들지 않는다), 패스키 저장소, HTTP 기본 인증, 패스키 간편 잠금 해제(세션 PIN만), 화면 잠금 시 잠금(파이어폭스 `idle`에는 `locked`가 없다. 자동 잠금 시간은 그대로), "칸 다시 찾기"·"칸 직접 고르기". 입력은 팝업·오른쪽 클릭 메뉴·단축키이고 출처 계산·값 전달은 크롬판과 같다(I3·I4). 옵션 페이지는 빠진 기능을 숨기고 그 이유를 안내한다
+- 서명(AMO)은 부록 A-5(사용자 승인). 그 전에는 임시 부가 기능으로만 로드된다(다시 시작하면 다시 로드)
+- 시험: `packages/extension/test/firefox.test.ts`(manifest 변환·shim·배경 페이지), e2e `e2e/extension.firefox.ts` 8개(시작, 옵션, 로그인 창, 입력, 카드, 클립보드 지우기, 현재 페이지에서 가져오기, 해지 → 잠금). Playwright는 파이어폭스에 확장을 올리지 못하므로 Playwright의 파이어폭스를 직접 띄우고 Node 24 내장 WebSocket으로 WebDriver BiDi `webExtension.install`을 쓴다(`e2e/firefox/bidi.ts`, 새 패키지 없음). CI 작업 `extension-firefox`
+- 발견:
+  - 파이어폭스 일치 패턴은 포트를 받지 않는다(호스트 권한을 `http://host/*`로)
+  - 엔진 프레임의 `execCommand('copy')`는 성공이라고 답하고 아무것도 복사하지 않는다. 파이어폭스판은 Clipboard API로 쓰고 지운다
+  - BiDi는 특권 문맥(확장 페이지)에 입력 동작을 보내지 않아 시험은 합성 `click()`을 쓴다. `permissions.request`는 실제 사용자 입력이 있어야 해서 시험은 주소를 설정으로 넣는다(권한 창은 사람 확인 54)
+  - 시스템 접근 허용은 `--remote-allow-system-access` 플래그를 받지 않고 환경 변수 `MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1`로 된다
+
+**구현 메모 — 명령줄 도구** (2026-12-06, 사용자 결정. 명세는 [docs/PROTOCOL.md](docs/PROTOCOL.md) §14)
+- `cli/haskp.py` 한 파일, 파이썬 3.10 이상 표준 라이브러리만(부록 C 그대로, PyPI 배포 없이 저장소에서 실행). 메시지는 `cli/locales/`의 10개 언어
+- 복호화하지 않는다(I7. 파이썬 표준 라이브러리에는 AES·ChaCha20·Argon2가 없다). 금고 암호문을 HA HTTP API로 받아 나만 여는 임시 폴더에 두고 `keepassxc-cli`를 그대로 실행한다. 마스터 비밀번호·키 파일은 keepassxc-cli가 직접 받는다(이 도구도 서버도 보지 않는다)
+- 바뀐 파일은 `If-Match`로 올린다. 412면 최신 리비전을 받아 `keepassxc-cli merge`로 합친 뒤 다시(세 번까지), 마스터 키를 바꾼 `db-edit`은 최신 리비전에 다시 한다. 끝내 올리지 못한 사본은 설정 폴더 `kept/`에 남기고 합치는 명령을 알린다(변경을 조용히 버리지 않는다). 서버만 하는 일(목록·내려받기·백업·되돌리기·연결된 브라우저·모두 잠그기)은 마스터 비밀번호 없이. 공유 금고는 거부(봉투를 여는 일은 패널·확장만)
+- 인증은 HA 장기 액세스 토큰(`HASKP_TOKEN` 또는 `haskp login`이 저장한 0600 파일). 일반 HTTP는 이 컴퓨터가 아니면 `--allow-http`가 있어야 하고, 리디렉션은 따르지 않는다. WebSocket 명령은 표준 라이브러리로 만든 최소 RFC 6455 클라이언트
+- 서버: 알려진 클라이언트에 `cli`. `vaults/restore_backup`에 선택 필드 `client`(새 리비전의 `updated_by`, 기본 `panel`) — 옛 서버는 모르는 필드를 거부하므로 CLI는 `info.features.restore_client`가 있을 때만 보낸다. WS 필드 허용 목록(불변식 시험)에 `client`를 더했다
+- 시험: `tests/test_cli.py`(HA 시험 서버에 실제 통합을 띄우고 CLI를 실행. keepassxc-cli 대역 `tests/fake_keepassxc.py`로 412 병합·키 변경·`kept/`·사설 인증 기관 HTTPS·리디렉션·토큰 거부·10개 언어, 응답하지 않는 주소를 건너뛰는 연결, 실제 keepassxc-cli 병합은 CI의 pytest 작업이 `HASKP_REQUIRE_KEEPASSXC=1`로), CI 작업 "CLI on Python 3.10", 실제 HA `scripts/verify-dev-ha-cli.mjs`
+- 발견:
+  - ruff format이 파이썬 3.14 대상으로 `except (A, B):`를 3.14 전용 문법 `except A, B:`로 바꿨다. `cli/**`만 대상 버전을 py310으로 둔다(`pyproject.toml`)
+  - urllib은 리디렉션을 따라가며 다른 호스트에도 `Authorization`을 보낸다. 리디렉션을 거부한다
+  - 백업 되돌리기가 누가 해도 `panel`로 기록됐다(위 `client` 필드)
+  - Windows의 `getpass`는 표준 입력이 아니라 콘솔을 직접 읽어 `haskp login`은 대화형으로만 쓴다(자동화는 `HASKP_SERVER`·`HASKP_TOKEN`)
+  - Windows의 파이썬은 UTF-8 모드가 아니어서 파이프로 받은 출력이 시스템 코드 페이지로 나온다(실제 HA 스크립트는 `-X utf8`)
+  - 시험에서 거부한 TLS 핸드셰이크는 시험 서버 쪽 오류로 이벤트 루프에 보고되고, HA 시험 하네스는 그런 오류가 있으면 시험을 실패시킨다(그 실행만 감싼다)
+  - 실제 HA 확인에서 명령마다 21초씩 걸렸다(처음 실행은 2분 제한에 걸려 끝나지 않음). 이 PC(Windows + WSL)에서 `localhost`는 `::1`과 `127.0.0.1`로 풀리는데 `::1:8123`은 응답 없이 연결 제한 시간(Windows 21초)까지 간다. 파이썬 `socket.create_connection`은 주소를 하나씩 끝까지 기다리고, 브라우저와 Node는 Happy Eyeballs(RFC 8305)로 다음 주소를 곧 함께 시도해 몰랐다. CLI의 HTTP·WebSocket 연결은 이제 주소 계열을 번갈아 두고 앞 주소가 실패하거나 250ms 안에 연결되지 않으면 다음 주소를 함께 시도해 먼저 된 연결을 쓴다(`connect_tcp`, 늦게 된 연결은 닫음. `info` 21.3초 → 0.5초). `homeassistant.local`에 링크 로컬 IPv6가 붙은 집에서도 같은 일이 생길 수 있다
+  - 그 실행에서 실제 HA 스크립트는 `spawnSync`로 도구를 기다리는 동안 이벤트 루프가 멈춰 HA의 WebSocket 하트비트(55초마다 ping, 답은 그 절반 안에)에 답하지 못했고, HA가 연결을 닫자(1006) 답을 기다리던 호출이 끝나지 않아 Node가 정리 없이 끝났다(남은 시험 금고·토큰을 지움). 스크립트는 도구를 비동기로 기다리고, 닫힌 연결의 호출은 바로 실패하며, 정리는 필요하면 새 연결로 한다
+
+**M10 수락** (2026-12-06): pytest 315(+1 CI 전용: 실제 keepassxc-cli 병합), vitest 997(+12 건너뜀), e2e 크롬 111(로컬 108 + CI 전용 3)·엣지 확장 59·파이어폭스판 8, 실제 HA 2026.11.3 패널 37/37·확장 36/36·명령줄 도구 21/21(같은 개발용 HA에서), npm audit 0, 발행 전 점검(§7) 0건. 남은 사람 확인은 [docs/MANUAL_CHECKS.md](docs/MANUAL_CHECKS.md) 49–61. 릴리스(M8–M10, 버전은 아직 1.0.0)·파이어폭스 AMO 서명·엣지 애드온은 사용자 승인 뒤(부록 A-5)
 
 ---
 
@@ -969,8 +1008,8 @@ ha-secure-keypass 프로젝트를 이어서 개발한다.
 | A-1 | 암호화 모델 | 클라이언트 측 종단간 암호화 + KDBX4 | 서버가 복호화(자동화 연동은 쉬워지나 서버 유출 시 전부 노출) |
 | A-2 | 라이선스 | GPL-3.0-or-later | MIT(이 경우 KeePassXC 코드를 보고 옮기지 못하고 문서·동작만 참고) |
 | A-3 | HTTP 접속에서 패널 | 차단하고 HTTPS 안내 | 경고 후 허용(순수 JS 암호 대체 구현이 추가로 필요) |
-| A-4 | HA 로그인용 패스키 | `ha-webauthn-mfa`를 함께 설치해 사용 | 이 통합에 내장(M10) |
-| A-5 | 확장프로그램 배포 | GitHub 릴리스 zip(개발자 모드 로드) | 크롬 웹 스토어 등록(등록비 발생), Edge 애드온 |
+| A-4 | HA 로그인용 패스키 | `ha-webauthn-mfa`를 함께 설치해 사용(2026-12-06 확정, 사용자 결정: M10에서도 내장하지 않음) | 이 통합에 내장 |
+| A-5 | 확장프로그램 배포 | GitHub 릴리스 zip(개발자 모드 로드) | 크롬 웹 스토어 등록(등록비 발생), Edge 애드온, 파이어폭스 부가 기능(AMO 서명. 서명 전 파이어폭스판은 임시 부가 기능으로만 로드, M10) |
 | A-6 | 이름 | 도메인 `ha_secure_keypass`, 표시 "HA Secure KeyPass" | — |
 | A-7 | 지원 언어 | 10개(`ha_secure_space`와 동일) | 추가·축소 |
 | A-8 | 최소 HA 버전 | **2026.10.0**(2026-12-01 확정, 사용자 위임). 확장이 항상 PKCE를 보내고(S4), 테스트 하네스가 2026.10.4를 고정한다. 개발·검증은 2026.11.x | — |

@@ -18,7 +18,10 @@ at once, and Home Assistant users can share a vault without sharing a
 password, see [Several vaults and shared vaults](#several-vaults-and-shared-vaults).
 M10 adds item types (cards, identities, secure notes, Wi-Fi networks) and
 filling cards and addresses into page forms, see
-[Cards and identities in page forms](#cards-and-identities-in-page-forms).
+[Cards and identities in page forms](#cards-and-identities-in-page-forms),
+a Firefox build of the extension ([Firefox](#firefox)) and a command-line
+tool that leaves decryption to KeePassXC
+([Command-line tool](#command-line-tool)).
 What the integration and the extension keep, and where, is in
 [PRIVACY.md](PRIVACY.md).
 
@@ -32,7 +35,9 @@ What the integration and the extension keep, and where, is in
 Vaults are standard KDBX 4 files encrypted with your master password and an
 optional key file (Argon2id with ChaCha20 or AES). Only two places decrypt
 them: the browser extension, and a sandboxed frame inside the Home Assistant
-panel. Home Assistant stores the encrypted file, its revisions and backups.
+panel. (The command-line tool decrypts nothing itself: it hands a copy to
+KeePassXC on your computer.) Home Assistant stores the encrypted file, its
+revisions and backups.
 It never receives the master password, derived keys or plaintext. `PLAN.md`
 §4.3 has the full model; this page sums it up.
 
@@ -42,6 +47,7 @@ It never receives the master password, derived keys or plaintext. `PLAN.md`
 |---|---|---|
 | Browser extension | Its code comes from the store or a local build. It never runs code that Home Assistant sends. | A clean browser: no malware and no malicious extension with broad permissions. Memory while the vault is open. |
 | Panel (sandboxed vault frame) | The frame is isolated (`sandbox` without `allow-same-origin`, strict CSP), so other scripts on the Home Assistant page can't read it. | An unmodified Home Assistant server. A server that changes the frame HTML, or shows a fake frame, defeats it. **The extension is the strongest path.** |
+| Command-line tool (`haskp`) | It has no cryptography and never sees the master password: KeePassXC's own `keepassxc-cli` opens a private copy and asks for it. The tool uses Python's standard library only. | The computer and account it runs on, the KeePassXC you installed, and the long-lived access token it keeps. |
 | Home Assistant server | Not trusted with secrets. It only keeps ciphertext, and for shared vaults public keys and vault keys sealed to them, which it can't open. | Availability: it can delete or roll back files. Backups and rollback detection (below) cover that. For shared vaults, people comparing key fingerprints once (below). |
 
 ## Threats and responses
@@ -219,6 +225,57 @@ forms the way it fills logins:
 - **The popup's details** show concealed fields one at a time on request;
   the details themselves carry no concealed values. Copied concealed
   values are cleared from the clipboard like passwords.
+
+## Firefox
+
+The Firefox build is the same code as the Chrome and Edge extension, packed
+as a Manifest V2 add-on with a persistent background page that holds the
+vault engine in a frame of its own (Chrome's offscreen document). The same
+rules apply: origins come from the browser, nothing is filled without your
+click, and the content security policy is the same (I3, I4, I5, I10). It
+leaves out what Firefox can't do safely or at all:
+
+- **Nothing is drawn in web pages.** The field icons, account menu and save
+  bar rely on the click-jacking guard (IntersectionObserver v2, which tells
+  whether a frame is really visible), and Firefox doesn't have it. Fill from
+  the toolbar popup, the context menu or the shortcuts instead.
+- **No website passkeys, no HTTP authentication, no passkey quick unlock**
+  (a session PIN works), and no locking when the screen locks, which Firefox
+  doesn't report. The vault still locks after the time you set.
+- Until the add-on is signed and listed by Mozilla (not done yet), Firefox
+  loads it only as a temporary add-on from a local build.
+
+## Command-line tool
+
+`cli/haskp.py` uses Python's standard library and contains no cryptography.
+It downloads the encrypted vault, writes it to a temporary folder only you
+can open, and runs KeePassXC's `keepassxc-cli` on it. keepassxc-cli asks for
+the master password and key file itself; the tool never sees them, a vault
+key or a decrypted value (I1, I7). What keepassxc-cli prints or writes
+(`show`, `export`, `clip`) goes where you tell it, as when you use KeePassXC
+directly.
+
+- **Changes are never dropped.** A changed copy is uploaded only on top of
+  the revision it came from (`If-Match`). If the vault changed meanwhile,
+  keepassxc-cli merges both first. A copy that still can't be uploaded is
+  kept, encrypted, in the tool's configuration folder (`kept/`), and the tool
+  tells you how to merge it later. The temporary folder is deleted when the
+  command ends.
+- **The token.** The tool signs in with a Home Assistant long-lived access
+  token, from `HASKP_TOKEN` or a file only your account can read (on Linux
+  and macOS the tool refuses a token file others can read; on Windows the
+  file sits in your profile's application data). Such a token can download,
+  overwrite and delete ciphertext and revoke browsers, like any Home
+  Assistant token, but it can't open a vault. Delete it in your Home
+  Assistant profile when you no longer need it; `haskp logout` only removes
+  the local copy.
+- **Transport.** Plain `http://` is refused except to this computer, unless
+  you add `--allow-http`, because the token would travel unencrypted.
+  Redirects are never followed (they would carry the token elsewhere).
+  Certificates are checked; a private certificate authority is given with
+  `--cafile`. Downloads are checked against their SHA-256.
+- **Shared vaults** stay with the panel and the extension: their key is
+  sealed to each person's sharing key, which only those two hold.
 
 ## Rollback detection
 
@@ -435,7 +492,8 @@ same frame.
   `packages/core/test/supply-chain.test.ts`. A new package fails that test
   until it is reviewed.
 - CI runs `npm audit`. The Python integration has no runtime dependencies
-  beyond Home Assistant itself.
+  beyond Home Assistant itself, and the command-line tool none beyond
+  Python's standard library (and the KeePassXC you install).
 - No code is loaded at runtime from anywhere else: no CDN, no remote scripts,
   no `eval` (I5).
 
@@ -471,6 +529,9 @@ same frame.
   until the owner's panel gives it a new one (the extension leaves that to
   the panel). Home Assistant already refuses the person who left, so this
   matters only if they can also read the server's files.
+- If the command-line tool is killed in the middle of a command, the
+  encrypted temporary copy can stay in your temporary folder. It opens only
+  with the master password; delete `haskp-*` folders there if you find one.
 - Debug logging for Home Assistant's WebSocket API
   (`homeassistant.components.websocket_api`) makes Home Assistant itself
   write every message to its log. That includes vault and passkey names,

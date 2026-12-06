@@ -6,7 +6,7 @@
 |---|---|
 | ✅ | 같은 기능으로 구현 |
 | 🔁 | Home Assistant·브라우저 환경에 맞게 바꿔 구현 |
-| ⏳ | 선택 모듈로 미룸 (M10) |
+| ⏳ | 선택 모듈로 미룸. PLAN §6 M10의 범위(HA 로그인 패스키·항목 유형·파이어폭스·엣지·명령줄 도구)에 들지 않아 M10 뒤에도 남은 것 — 할지는 사용자가 정한다 |
 | ❌ | 구현하지 않음 — 사유 기재 |
 
 원본 위치는 `keepassxc/`, `ha-webauthn-mfa/` 또는 `keepassxc-browser/keepassxc-browser/`(G-2) 기준 경로다. 구현이 끝나면 이 표의 해당 줄에 테스트 파일 경로를 덧붙인다.
@@ -170,7 +170,7 @@
 | 전역 Auto-Type 요청 | `request-autotype` | ❌ | — | |
 | 네이티브 메시징 프록시·설치기 | `src/proxy/`, `NativeMessageInstaller` | ❌ | — | HTTPS API로 대신한다 |
 | 메시지 암호화(NaCl box) | `BrowserMessageBuilder` | 🔁 | M1 | TLS + 금고 자체의 종단간 암호화 |
-| 브라우저 종류 선택 | `BrowserShared` | 🔁 | M10 | 크롬과 마이크로소프트 엣지는 같은 확장 파일이다(엣지 158에서 확장 e2e 전체 통과, CI 작업 `extension-edge`). 파이어폭스판은 아직 없다 · `e2e/browser-channel.ts`, `.github/workflows/js.yml` |
+| 브라우저 종류 선택 | `BrowserShared` | 🔁 | M10 | 크롬과 마이크로소프트 엣지는 같은 확장 파일이다(엣지 158에서 확장 e2e 전체 통과, CI 작업 `extension-edge`). 파이어폭스판(153 이상)은 같은 코드로 만든 Manifest V2 빌드다(사용자 결정): 지속 배경 페이지가 금고 엔진을 자기 프레임에 두고, `chrome` 이름을 파이어폭스의 `browser`에 잇는다. 파이어폭스에는 IntersectionObserver v2가 없어 페이지 안 아이콘·계정 메뉴·저장 막대를 그리지 않고 팝업·오른쪽 클릭·단축키로 넣는다. HTTP 인증·패스키·패스키 간편 잠금 해제·화면 잠금 시 잠금도 빠진다(세션 PIN은 있다) · `e2e/browser-channel.ts`, `packages/extension/test/firefox.test.ts`, `e2e/extension.firefox.ts`(WebDriver BiDi, CI 작업 `extension-firefox`), `.github/workflows/js.yml` |
 
 ### G-2. 확장프로그램 쪽 기능 (KeePassXC-Browser)
 
@@ -248,7 +248,7 @@
 | Secret Service | `src/fdosecrets/` | ❌ | |
 | 트레이, 시작 시 실행, 창 최소화 동작 | `Config::GUI_*` | ❌ | |
 | 업데이트 확인 | `src/networking/UpdateChecker` | 🔁 | HACS·스토어가 담당. 확장이 로그인 때 `/info`의 API 버전·`min_client_version`을 확인(M2) · `packages/extension/test/settings-badge.test.ts` |
-| 명령줄 옵션·환경 변수 | `docs/topics/UserInterface.adoc` | ❌ | |
+| 명령줄 옵션·환경 변수 | `docs/topics/UserInterface.adoc` | ❌ | 데스크톱 앱이 없다. 명령줄 도구 `haskp`의 옵션·환경 변수는 L 표 |
 | 관리자 정책 | `docs/topics/AdminOptions.adoc` | ⏳ | `chrome.storage.managed` (M10) |
 
 ## K. KeeShare
@@ -263,7 +263,7 @@
 
 | 기능 | 원본 위치 | 처리 | M | 비고 |
 |---|---|---|---|---|
-| `add` `edit` `rm` `mv` `mkdir` `rmdir` `ls` `show` `search` `clip` `db-create` `db-edit` `db-info` `export` `import` `merge` `attachment-*` `open` `close` | `src/cli/` | ⏳ | M10 | 파이썬 CLI(HTTP API로 받아 로컬에서 복호화) |
+| `add` `edit` `rm` `mv` `mkdir` `rmdir` `ls` `show` `search` `clip` `db-create` `db-edit` `db-info` `export` `import` `merge` `attachment-*` `open` `close` | `src/cli/` | 🔁 | M10 | `cli/haskp.py`(파이썬 3.10 이상, 표준 라이브러리만, 사용자 결정): 암호문을 HA에서 받아 나만 읽는 임시 파일로 `keepassxc-cli`에 넘긴다. 마스터 비밀번호는 keepassxc-cli가 직접 묻고 이 도구는 보지 않는다(암호 코드 없음). 바뀐 파일은 `If-Match`로 올리고, 그새 바뀌었으면(412) 최신 리비전을 받아 `keepassxc-cli merge -s`로 합쳐 다시 올린다. 올리지 못한 변경은 `kept/`에 남긴다. 마스터 키 변경(`db-edit` 한 번 실행은 옵션으로 알아보고 `open` 세션은 묻는다)은 `credentials_epoch`로 알린다. 공유 금고는 패널·확장에서만. 금고 목록·내려받기, 백업 목록·내려받기·되돌리기, 연결된 브라우저 목록·해지, 모두 잠그기는 비밀번호 없이 한다. 장기 액세스 토큰, 10개 언어 · `tests/test_cli.py`(실제 keepassxc-cli 병합은 CI), `scripts/verify-dev-ha-cli.mjs` |
 | `generate` `diceware` | `src/cli/Generate`, `Diceware` | ✅ | M3 | 생성기 화면 |
 | `estimate` | `src/cli/Estimate` | ✅ | M3 | 생성기의 강도 추정 |
 | `analyze` | `src/cli/Analyze` | ✅ | M6 | 유출 확인 리포트 |
@@ -272,12 +272,12 @@
 
 | 기능 | 원본 위치 | 처리 | M | 비고 |
 |---|---|---|---|---|
-| 패스키로 Home Assistant 로그인 | `__init__.py`, `provider.py` | ⏳ | M10 | 기본은 그 통합을 함께 설치. 내장하면 `webauthn_mfa`가 있을 때 비활성 |
+| 패스키로 Home Assistant 로그인 | `__init__.py`, `provider.py` | ❌ | M10 | 부록 A-4에 따라 내장하지 않는다(사용자 결정): 필요하면 ha-webauthn-mfa를 함께 설치한다([INSTALL](INSTALL.md)·[FAQ](FAQ.md)). 둘은 서로 모르고 따로 동작한다 |
 | 패스키 등록·이름·삭제 패널 | `www/webauthn-panel.js`, `http_views.py` | 🔁 | M5 | 금고 간편 잠금 해제용 패스키 관리: 패널 금고 설정 › 간편 잠금 해제, 확장 옵션 › 간편 잠금 해제(이름·삭제, 금고당 10개) · `packages/frame/test/controller-m5.test.ts`, `e2e/panel-m5.spec.ts`, `e2e/extension-m5.spec.ts` |
 | WebAuthn 등록·인증 절차 | `http_views.py` | 🔁 | M5 | 브라우저 안에서만: PRF 확장으로 금고 키 묶음을 푼다. 서버는 어설션을 검증하지 않고 불투명 묶음만 보관(`quick_unlock/*`) · `packages/core/src/quickunlock/webauthn.ts`, `tests/test_m5_server.py` |
 | 출처 정규화 | `origins.py` | 🔁 | M5 | RP ID를 따로 정하지 않고 브라우저가 지금 출처의 호스트를 쓴다(패널은 HA 주소, 확장은 확장 ID). 서버 검증이 없어 출처 목록이 필요 없다. 다른 HA 주소에서는 그 주소에서 따로 등록한다 |
-| 여러 출처(Related Origin Requests), `/.well-known/webauthn` | `origins.py`, `http_views.py` | ⏳ | M10 | 로그인 모듈에만 필요 |
-| "로그인 유지" 호환 | `www/webauthn-login.js` | ⏳ | M10 | |
+| 여러 출처(Related Origin Requests), `/.well-known/webauthn` | `origins.py`, `http_views.py` | ❌ | M10 | 로그인 모듈에만 필요한데 그 모듈을 내장하지 않는다(A-4) |
+| "로그인 유지" 호환 | `www/webauthn-login.js` | ❌ | M10 | 위와 같음 |
 | 사용자별 독립 관리 | `store.py` | ✅ | M1 | 금고·설정·기기가 사용자별 · `tests/test_http_api.py`(다른 사용자 403), `tests/test_devices.py` |
 | 설정 흐름·옵션 흐름 | `config_flow.py` | ✅ | M1 | 최대 크기·백업 보존·사이드바 · `tests/test_config_flow.py` |
 | YAML 설정 가져오기 | `__init__.py` | ❌ | — | 신규 통합이라 불필요 |

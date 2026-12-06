@@ -5,6 +5,7 @@
 - Node.js 22.12 이상(검증: 24.15), npm 11
 - Python 3.14(HA 테스트 하네스 요구). Windows에서는 **WSL2**에서 실행한다 — HA와 `pytest-homeassistant-custom-component`는 Windows를 직접 지원하지 않는다.
 - (선택) Docker: `https://ha.test` 구성용
+- (선택) KeePassXC 2.7 이상의 `keepassxc-cli`: 명령줄 도구(`cli/haskp.py`, 파이썬 3.10 이상·표준 라이브러리만)를 실제로 쓰거나 실제 keepassxc-cli 병합 시험을 돌릴 때. 없어도 테스트는 대역으로 돈다
 - 보안: `.npmrc`가 `ignore-scripts=true`라 의존성 설치 스크립트가 실행되지 않는다. 의존성은 `PLAN.md` 부록 C 안에서만, 정확한 버전으로.
 
 ## 자주 쓰는 명령
@@ -16,8 +17,10 @@
 | JS 테스트(Vitest) | `npm test` |
 | 프런트 빌드(프레임·셸·확장) → `custom_components/ha_secure_keypass/frontend/` | `npm run build` |
 | 패널·확장 e2e(Chromium, 가짜 HA) | `npm run e2e` (빌드 후. 처음 한 번 `npx playwright install chromium`). 확장 테스트 빌드는 `packages/extension/dist-e2e`에 만들고 끝나면 지운다. `HASKP_E2E_DEBUG=1`이면 페이지 콘솔을 출력. `HASKP_E2E_CHANNEL=msedge`면 확장 e2e를 설치된 마이크로소프트 엣지에서 돌린다(M10, 같은 크롬 빌드) |
+| 파이어폭스판 e2e(가짜 HA) | `npm run e2e:firefox` (빌드 후. 처음 한 번 `npx playwright install firefox`). Playwright는 파이어폭스에 확장을 넣지 못하므로 테스트가 Playwright의 파이어폭스를 직접 띄우고 WebDriver BiDi `webExtension.install`로 `packages/extension/dist-firefox`를 임시 부가 기능으로 설치한다(`e2e/firefox/bidi.ts`, Node 내장 WebSocket — 새 패키지 없음). 결과는 `e2e/test-results-firefox` |
 | Python 테스트용 KDBX 픽스처 다시 만들기 | `npm run fixtures` |
-| Python 린트·테스트 | `ruff check custom_components tests scripts` · `pytest tests -v` (CI와 같게 `-v`: HA 테스트 플러그인은 `-v`일 때 처음부터 디버그 로그를 켠다. `-q`로는 디버그에서만 나는 로그 문제를 놓친다) |
+| Python 린트·테스트 | `ruff check custom_components tests scripts cli` · `pytest tests -v` (CI와 같게 `-v`: HA 테스트 플러그인은 `-v`일 때 처음부터 디버그 로그를 켠다. `-q`로는 디버그에서만 나는 로그 문제를 놓친다). 명령줄 도구 시험(`tests/test_cli.py`)은 통합을 띄운 HA 테스트 서버에 `cli/haskp.py`를 돌리고 keepassxc-cli 자리에 대역(`tests/fake_keepassxc.py`)을 쓴다. PATH에 실제 `keepassxc-cli`가 있으면 실제 병합 시험도 돌고, `HASKP_REQUIRE_KEEPASSXC=1`이면 없을 때 건너뛰지 않고 실패한다(CI) |
+| 명령줄 도구 | `python cli/haskp.py help` (설치할 것 없음. `cli/**`는 ruff가 파이썬 3.10 문법으로 검사하고, CI가 파이썬 3.10에서 따로 실행해 본다) |
 | 임시 브랜드 아이콘 다시 만들기 | `python scripts/make_brand_icons.py` |
 
 Windows에서 Python 쪽은 WSL에서 실행한다. Ubuntu 24.04에는 Python 3.14가 없으므로 [uv](https://docs.astral.sh/uv/)로 만든다.
@@ -27,7 +30,7 @@ wsl -d Ubuntu-24.04 -- bash -c "cd /mnt/c/<checkout> && uv venv --python 3.14 ~/
 ```
 
 ```powershell
-wsl -d Ubuntu-24.04 -- bash -c "cd /mnt/c/<checkout> && ~/.venvs/haskp-test/bin/ruff check custom_components tests scripts && ~/.venvs/haskp-test/bin/pytest tests -v --tb=short"
+wsl -d Ubuntu-24.04 -- bash -c "cd /mnt/c/<checkout> && ~/.venvs/haskp-test/bin/ruff check custom_components tests scripts cli && ~/.venvs/haskp-test/bin/pytest tests -v --tb=short"
 ```
 
 ## 개발용 Home Assistant
@@ -90,6 +93,16 @@ $env:HASKP_DEV_CREDS = '\\wsl.localhost\Ubuntu-24.04\home\<user>\haskp-dev\dev-c
 
 `HASKP_HA_URL`로 주소를 바꿀 수 있다(LAN 주소면 S5 경로). 실제 크롬에서 사람이 하는 확인은 [MANUAL_CHECKS.md](MANUAL_CHECKS.md).
 
+## 실제 HA에서 명령줄 도구 확인 (M10)
+
+개발용 HA를 띄운 뒤(위 A) Windows에서 실행한다. 스크립트가 하루짜리 장기 액세스 토큰과 합성 금고를 만들고 `cli/haskp.py`로 `info`(10초 안에 — 응답하지 않는 IPv6 `localhost`에 막히지 않는지)·`vaults`(영어·한국어)·`pull`, 그사이 다른 곳에서 바뀐 금고의 병합(412 → 최신 리비전 받기 → `keepassxc-cli merge` → 업로드, `updated_by.client`가 `cli`), `backups`·`backup-get`·`restore`, `db-edit --set-password`(새 `credentials_epoch`), `db-create`, 브라우저를 등록한 뒤 `devices`·`revoke`(리프레시 토큰 거부, 수리 항목 삭제), `lock-all`, 잘못된 토큰·없는 금고·일반 HTTP 거부, 출력에 비밀 없음까지 21개를 점검한다. 끝나면 금고·기기·토큰을 지우고, 점검 중 HA가 띄운 "로그인 실패" 알림을 닫는다. keepassxc-cli 자리에는 `tests/fake_keepassxc.py`를 쓴다(실제 keepassxc-cli의 병합은 CI의 pytest가 본다).
+
+```powershell
+$env:HASKP_DEV_CREDS = '\\wsl.localhost\Ubuntu-24.04\home\<user>\haskp-dev\dev-credentials.json'; npm run verify:ha-cli
+```
+
+`HASKP_PYTHON`으로 파이썬을 고른다(기본은 Windows `python`, 그 밖 `python3`). 스크립트는 파이썬을 `-I -X utf8`로 실행한다. Windows의 파이썬은 UTF-8 모드가 아니어서 파이프로 받은 출력이 시스템 코드 페이지로 나와 한국어가 깨진다.
+
 ## 확장프로그램 로드
 
 ```powershell
@@ -97,6 +110,8 @@ npm run build -w @haskp/extension
 ```
 
 크롬 `chrome://extensions` → 개발자 모드 → "압축해제된 확장 프로그램 로드" → `packages/extension/dist`. 개발 매니페스트의 고정 공개키 때문에 ID는 항상 `onfkapiodcjnciimcdbocncnjpalhgbb`이다. 브랜드 크롬은 `--load-extension` 플래그를 무시하므로 자동화(Playwright)는 Chrome for Testing을 쓴다.
+
+파이어폭스(M10): 같은 빌드가 `packages/extension/dist-firefox`(Manifest V2, 백그라운드 페이지)도 만든다(`build/build-firefox.mjs`. 그것만 다시 만들려면 `npm run build:firefox -w @haskp/extension`). `about:debugging#/runtime/this-firefox` → **임시 부가 기능 로드** → `dist-firefox/manifest.json`. 파이어폭스를 다시 시작하면 다시 로드한다. 매니페스트의 고정 gecko id 덕분에 로그인 창의 돌아올 주소(`https://<해시>.extensions.allizom.org/`)가 바뀌지 않는다.
 
 ## 스파이크 다시 돌리기
 

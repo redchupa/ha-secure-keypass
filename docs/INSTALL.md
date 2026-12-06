@@ -13,7 +13,9 @@ English: see [the English section](#english) at the end.
   - 역방향 프록시(NGINX, Caddy, Traefik 등)나 Let's Encrypt 앱
   - 그다음 설정 › 시스템 › 네트워크에 HTTPS 주소를 넣습니다. 넣지 않으면 수리 항목
     "HA Secure KeyPass에는 HTTPS 주소가 필요합니다"가 알려 줍니다
-- 확장프로그램: 크롬 또는 마이크로소프트 엣지 120 이상(같은 확장 파일)
+- 확장프로그램: 크롬 또는 마이크로소프트 엣지 120 이상(같은 확장 파일), 또는 파이어폭스 153
+  이상(파이어폭스용 빌드, [아래](#파이어폭스))
+- 명령줄 도구(선택): 파이썬 3.10 이상과 KeePassXC 2.7 이상([3. 명령줄 도구](#3-명령줄-도구선택))
 
 ## 1. 통합 설치
 
@@ -53,6 +55,14 @@ HACS는 릴리스의 `ha_secure_keypass.zip`(패널 파일 포함)을 설치합�
 모든 Home Assistant 사용자가 패널을 쓸 수 있고, 각자 자기 금고만 봅니다. 관리자도 다른 사람의
 금고를 열 수 없습니다.
 
+### Home Assistant 로그인에 패스키(선택)
+
+이 통합은 금고만 다루고 Home Assistant 로그인은 바꾸지 않습니다. 로그인 자체를 패스키(Windows
+Hello, 보안 키 등)로 하려면 [ha-webauthn-mfa](https://github.com/anrolosia/ha-webauthn-mfa)를 그
+안내대로 함께 설치하세요. 두 통합은 서로를 건드리지 않습니다. 확장의 로그인 창도 같은 Home
+Assistant 로그인 화면이라, 그 창에서 패스키 로그인이 되지 않으면 비밀번호로 로그인하거나 확장
+옵션에서 장기 액세스 토큰을 쓰세요. 금고의 간편 잠금 해제 패스키와는 별개입니다.
+
 ## 2. 크롬 확장프로그램 설치
 
 1. [릴리스](https://github.com/redchupa/ha-secure-keypass/releases)에서
@@ -65,6 +75,21 @@ HACS는 릴리스의 `ha_secure_keypass.zip`(패널 파일 포함)을 설치합�
 마이크로소프트 엣지도 같은 zip을 씁니다. `edge://extensions`에서 **개발자 모드**를 켜고 압축을 푼
 확장을 로드(영어 화면 **Load unpacked**)로 그 폴더를 고릅니다. 연결과 쓰는 법은 아래와 같고,
 "크롬"을 "엣지"로 읽으면 됩니다.
+
+### 파이어폭스
+
+파이어폭스 153 이상은 파이어폭스용 빌드를 씁니다(같은 코드, Manifest V2). 모질라 서명을 받기
+전이라 지금은 **임시 부가 기능**으로만 올릴 수 있고, 파이어폭스를 다시 시작하면 다시 올려야 합니다.
+
+1. 저장소를 받아 `npm ci`, `npm run build`(Node.js 24)를 실행합니다.
+   `packages/extension/dist-firefox/`가 생깁니다
+2. `about:debugging#/runtime/this-firefox` › **임시 부가 기능 로드** › 그 폴더의 `manifest.json`
+3. 연결은 아래 크롬과 같습니다(옵션 › 주소 추가 › 접근 허용 › Home Assistant로 로그인)
+
+파이어폭스판은 웹 페이지 안에 아무것도 그리지 않습니다(칸 아이콘, 계정 메뉴, 저장 제안.
+클릭재킹을 막는 보임 검사를 파이어폭스가 지원하지 않음). 툴바 팝업, 오른쪽 클릭 메뉴, 단축키로
+넣고, 페이지에 입력한 로그인은 팝업의 "현재 페이지에서 가져오기"로 저장합니다. 웹사이트 패스키,
+HTTP 인증, 패스키 간편 잠금 해제(세션 PIN은 됨), 화면 잠금 시 잠금도 없습니다.
 
 ### 연결
 
@@ -87,6 +112,39 @@ HACS는 릴리스의 `ha_secure_keypass.zip`(패널 파일 포함)을 설치합�
 
 자동 입력, 자동 제출, HTTP 인증 자동 전송, 일회용 코드 자동 입력은 기본으로 꺼져 있습니다.
 
+## 3. 명령줄 도구(선택)
+
+터미널에서 금고를 다룰 수 있습니다. 항목을 읽고 바꾸는 일은 KeePassXC의 `keepassxc-cli`가 하고
+(마스터 비밀번호도 keepassxc-cli가 직접 묻습니다), `haskp`는 Home Assistant와 금고 파일을
+주고받습니다. 공유 금고는 패널과 확장에서만 열립니다.
+
+1. 파이썬 3.10 이상과 [KeePassXC](https://keepassxc.org/)를 설치합니다. `keepassxc-cli`가 PATH에
+   없으면 `--keepassxc-cli 경로`나 `HASKP_KEEPASSXC_CLI`로 알려 줍니다(Windows의
+   `C:\Program Files\KeePassXC`와 macOS의 `/Applications/KeePassXC.app`은 스스로 찾습니다)
+2. 저장소를 받습니다(`git clone` 또는 릴리스의 소스 코드 zip). 따로 설치할 패키지는 없습니다
+3. Home Assistant 프로필 › 보안 › **장기 액세스 토큰**을 만들고, `python3 cli/haskp.py login`
+   (Windows는 `py cli\haskp.py login`)에서 주소와 토큰을 넣습니다. 토큰은 나만 읽는 파일에
+   저장됩니다. 환경 변수 `HASKP_SERVER`·`HASKP_TOKEN`을 써도 됩니다
+
+```
+haskp vaults                         금고 목록 (마스터 비밀번호 없이)
+haskp ls 개인                        항목 목록 (keepassxc-cli가 마스터 비밀번호를 물음)
+haskp show 개인 Example -s           항목 보기, 비밀번호 포함
+haskp add 개인 새항목 -u alex@example.com -g     항목 추가, 비밀번호 생성
+haskp open 개인                      keepassxc-cli 대화형 세션
+haskp backups 개인                   백업 목록 (restore 개인 12 로 되돌리기)
+haskp devices                        연결된 브라우저 (revoke "이름" 으로 해지)
+haskp lock-all                       열린 모든 패널·브라우저의 금고 잠그기
+haskp help                           모든 명령
+```
+
+(`haskp`는 `python3 cli/haskp.py`를 줄여 쓴 것입니다.) 바꾼 금고는 명령이 끝날 때 Home
+Assistant에 올라갑니다. 그사이 다른 곳에서 바뀌었으면 keepassxc-cli로 합친 뒤 올리고(비밀번호를
+한 번 더 묻습니다), 그래도 올리지 못한 변경은 설정 폴더의 `kept/`에 남기고 합치는 명령을 알려
+줍니다. 일반 HTTP 주소는 이 컴퓨터가 아니면 `--allow-http`를 붙여야 합니다(토큰이 암호화 없이
+갑니다). 사설 인증 기관을 쓰면 `--cafile`. 언어는 시스템 언어를 따르고 `HASKP_LANG=ko`로 정할 수
+있습니다.
+
 ## 업데이트
 
 - **통합**: HACS에 업데이트가 뜨면 설치하고 Home Assistant를 다시 시작한 뒤, 열려 있던 Home Assistant
@@ -96,6 +154,8 @@ HACS는 릴리스의 `ha_secure_keypass.zip`(패널 파일 포함)을 설치합�
   남습니다. 릴리스 zip은 모두 같은 확장 ID를 씁니다
 - 확장을 **제거**했다가 다시 넣으면 설정, 로그인, 캐시, 이 브라우저의 패스키 간편 잠금 해제가
   지워집니다. 업데이트에는 새로고침을 쓰세요
+- **파이어폭스판**: 저장소를 새로 받아 다시 빌드하고 `about:debugging`에서 **다시 불러오기**
+- **명령줄 도구**: 저장소를 새로 받으면(`git pull`) 됩니다. 설정과 토큰은 그대로입니다
 
 ## 백업
 
@@ -115,6 +175,8 @@ HACS는 릴리스의 `ha_secure_keypass.zip`(패널 파일 포함)을 설치합�
    시작합니다
 4. 금고 파일은 `<config>/ha_secure_keypass/`에 남습니다. 필요 없으면 이 폴더를 직접 지웁니다
 5. 크롬: `chrome://extensions`에서 **삭제**. 크롬이 확장의 저장 데이터를 모두 지웁니다
+6. 명령줄 도구: `haskp logout`으로 저장한 토큰을 지우고, Home Assistant 프로필에서 그 장기
+   액세스 토큰도 삭제합니다
 
 ## 문제 해결
 
@@ -128,6 +190,10 @@ HACS는 릴리스의 `ha_secure_keypass.zip`(패널 파일 포함)을 설치합�
 | "용량 초과"로 저장 실패 | 큰 첨부 파일을 지우거나 옵션의 최대 금고 크기를 올림 |
 | "이전 리비전" 경고 | 서버가 이 브라우저가 본 것보다 오래된 금고를 줌. 일부러 백업을 되돌린 게 아니면 백업 목록을 확인 |
 | "동기화 충돌" 그룹이 생김 | 다른 곳에서 지운 항목을 이쪽에서 고쳤을 때 고친 사본을 버리지 않고 모아 둔 곳. 확인 후 옮기거나 지움 |
+| 파이어폭스를 다시 시작하니 확장이 없음 | 임시 부가 기능이라 다시 올려야 함(모질라 서명 전까지) |
+| `haskp`가 keepassxc-cli를 찾지 못함 | KeePassXC 설치, 또는 `--keepassxc-cli 경로` |
+| `haskp`가 인증서를 믿지 못함 | 사설 인증 기관이면 `--cafile 인증서.pem` |
+| `haskp`가 바꾼 사본을 `kept/`에 남김 | 알려 준 `haskp merge 금고 "파일"`로 합침. 사본은 암호문 그대로 |
 | 오류를 알리고 싶음 | 설정 › 기기 및 서비스 › HA Secure KeyPass › ⋮ › **진단 다운로드**(비밀 없음)와 확장 옵션의 진단 정보를 이슈에 첨부 |
 
 ---
@@ -137,7 +203,9 @@ HACS는 릴리스의 `ha_secure_keypass.zip`(패널 파일 포함)을 설치합�
 **Requirements**: Home Assistant 2026.10.0 or later; Home Assistant reached
 over **HTTPS** (Home Assistant Cloud, a reverse proxy, the Let's Encrypt app;
 then enter the HTTPS URL under Settings › System › Network); Chrome or
-Microsoft Edge 120 or later for the extension (the same extension files).
+Microsoft Edge 120 or later for the extension (the same extension files), or
+Firefox 153 or later (a Firefox build, below); for the optional command-line
+tool, Python 3.10 or later and KeePassXC 2.7 or later.
 
 **Integration (HACS)**: HACS › ⋮ › Custom repositories ›
 `https://github.com/redchupa/ha-secure-keypass`, type Integration. Download
@@ -158,6 +226,16 @@ daily backups to keep (30 days), show in sidebar (on; the panel is also at
 user can use the panel and sees only their own vaults; administrators can't
 open other people's vaults.
 
+**Passkeys for the Home Assistant login** (optional): this integration keeps
+vaults and doesn't change how you sign in to Home Assistant. To sign in with
+a passkey (Windows Hello, a security key), install
+[ha-webauthn-mfa](https://github.com/anrolosia/ha-webauthn-mfa) alongside it
+as its guide says; the two don't touch each other. The extension's sign-in
+window shows the same Home Assistant login page; if a passkey login doesn't
+work there, sign in with your password or use a long-lived access token in
+the extension's options. This is separate from the passkeys that unlock a
+vault.
+
 **Extension**: unzip `ha-secure-keypass-extension-<version>.zip` into a folder
 you keep, open `chrome://extensions`, turn on **Developer mode**, **Load
 unpacked** and choose the folder (in Microsoft Edge: `edge://extensions`,
@@ -170,12 +248,48 @@ from the toolbar button. Field icons, the account menu and save offers need
 the optional "all sites" permission under Options › Page integration.
 Autofill, auto-submit and automatic one-time codes are off by default.
 
+**Firefox** (153 or later): a Firefox build of the same code (Manifest V2).
+Until it is signed by Mozilla, Firefox loads it only as a temporary add-on,
+which is gone after a restart. Build it from the repository (`npm ci`,
+`npm run build` with Node.js 24; the result is
+`packages/extension/dist-firefox/`), then `about:debugging#/runtime/this-firefox`
+› **Load Temporary Add-on** › its `manifest.json`. Connect as above. The
+Firefox build draws nothing in web pages (no field icons, account menu or
+save offers: Firefox lacks the visibility check they need against
+click-jacking); fill from the toolbar popup, the context menu or a shortcut,
+and save a login you typed with "Get from this page" in the popup. It has no
+website passkeys, HTTP authentication, passkey quick unlock (a session PIN
+works) or locking when the screen locks.
+
+**Command-line tool** (optional): `haskp` works with vaults in a terminal.
+KeePassXC's `keepassxc-cli` reads and changes entries and asks for the master
+password itself; `haskp` moves the encrypted file to and from Home Assistant.
+Install Python 3.10+ and [KeePassXC](https://keepassxc.org/) (`keepassxc-cli`
+on the PATH, in `C:\Program Files\KeePassXC` or in
+`/Applications/KeePassXC.app`, or give `--keepassxc-cli PATH`), get the
+repository (nothing else to install), create a long-lived access token in
+your Home Assistant profile › Security, and run `python3 cli/haskp.py login`
+(Windows: `py cli\haskp.py login`); or set `HASKP_SERVER` and `HASKP_TOKEN`.
+Then for example `haskp vaults`, `haskp ls Personal`,
+`haskp show Personal Example -s`, `haskp add Personal New -u alex@example.com -g`,
+`haskp open Personal`, `haskp backups Personal`, `haskp devices`,
+`haskp lock-all`, `haskp help`. A changed vault is uploaded when the command
+ends; if it changed elsewhere meanwhile, keepassxc-cli merges both first, and
+a change that still can't be uploaded is kept in `kept/` in the settings
+folder with the command to merge it later. Plain HTTP is refused except to
+this computer unless you add `--allow-http`; use `--cafile` for a private
+certificate authority. Shared vaults open only in the panel and the
+extension.
+
 **Updating**: the integration updates through HACS (restart, then reload
 open Home Assistant tabs). For
 the extension, replace the contents of its folder with the new zip and press
 reload (⟳) on its card in `chrome://extensions`; settings, sign-in and cache
 stay. Every release zip has the same extension ID. Removing and re-adding the
-extension deletes its settings, sign-in, cache and passkey quick unlock.
+extension deletes its settings, sign-in, cache and passkey quick unlock. The
+Firefox build: rebuild and press **Reload** in `about:debugging`. The
+command-line tool: update the repository (`git pull`); settings and token
+stay.
 
 **Backups**: the integration keeps a backup ring per vault (panel › Vault
 settings › Backups to list, download and restore), and Home Assistant backups
@@ -186,7 +300,9 @@ password or a lost key file: print the emergency kit.
 **Removing**: export your vaults, revoke browsers in panel › Settings ›
 Connected browsers, delete the integration and remove it in HACS, restart.
 Vault files stay in `<config>/ha_secure_keypass/` until you delete the folder.
-Removing the extension in Chrome deletes everything it kept.
+Removing the extension in Chrome deletes everything it kept. For the
+command-line tool run `haskp logout` and delete its long-lived access token in
+your Home Assistant profile.
 
 **Troubleshooting**: "needs HTTPS" → open Home Assistant by its HTTPS address.
 Blank panel or the "panel files are missing" repair → reinstall the release
