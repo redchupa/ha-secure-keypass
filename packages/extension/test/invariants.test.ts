@@ -338,6 +338,24 @@ describe('I3 for cards and identities (M10)', () => {
     ]);
   });
 
+  it('a frame with no site of its own (sandboxed, data:) is never offered, asked about or filled', async () => {
+    const frames = [itemFrame(0, SHOP, ['email']), itemFrame(5, 'null', ['given-name'], true)];
+    const tabs = itemTabs([`${SHOP}/checkout`], frames);
+    const engine = itemEngine('identity');
+    expect(await fillTabItem(tabs, engine, 7, 'me-1', ['null'])).toEqual({ filled: 1 });
+    expect(engine.asked).toEqual([[], ['email']]);
+    expect(sentValues(tabs.calls)).toEqual([{ email: 'user@example.com' }]);
+    // Alone, such a frame offers nothing to the popup and takes nothing.
+    const only = itemTabs([`${SHOP}/checkout`], [itemFrame(5, 'null', ['email'], true)]);
+    expect(await tabLogins(only, engine, 7)).toMatchObject({
+      forms: { card: false, identity: false },
+    });
+    await expect(fillTabItem(only, engine, 7, 'me-1', ['null'])).rejects.toMatchObject({
+      code: 'no_fields',
+    });
+    expect(sentValues(only.calls)).toEqual([]);
+  });
+
   it('card values go only to secure pages and frames', async () => {
     const http = itemTabs(
       ['http://shop.example.com/checkout'],

@@ -525,7 +525,7 @@ offscreen 문서에는 `chrome.runtime`의 메시지 기능만 있다(`getURL`·
 
 1. 팝업은 `forms`에 그 종류가 있을 때만 카드·신원을 "이 페이지 양식에 넣기"에 보인다. 페이지 로드나 칸 포커스로는 아무것도 넣지 않는다(I10)
 2. 사용자가 누르면 `tab.fill_item{tabId, entryId}`. 서비스워커가 `chrome.tabs`로 탭의 출처를 읽고(I4) 엔진에 `item_values{tokens: []}` → 종류만
-3. 모든 프레임에 `itemFields('probe')`(값 없음): 프레임마다 출처, 보안 컨텍스트 여부, 칸 종류(WHATWG 자동완성 토큰. 결합 칸 `cc-exp`·`name`·`street-address`·`bday-*` 포함). 그 종류의 칸이 있는 프레임만 남긴다
+3. 모든 프레임에 `itemFields('probe')`(값 없음): 프레임마다 출처, 보안 컨텍스트 여부, 칸 종류(WHATWG 자동완성 토큰. 결합 칸 `cc-exp`·`name`·`street-address`·`bday-*` 포함). 그 종류의 칸이 있는 프레임만 남긴다. 출처가 불투명한 프레임(샌드박스·`data:`, `location.origin`이 `null`)은 물을 사이트가 없어 뺀다(팝업 제안에서도)
 4. 카드는 탭 출처가 보안 출처(https, 또는 이 컴퓨터의 http: `localhost`·`*.localhost`·127.0.0.0/8·`[::1]`)가 아니면 `card_insecure`. 프레임도 보안 컨텍스트이고 출처가 보안 출처여야 한다. 신원은 http 페이지에도 넣는다(브라우저 자체 주소 자동 완성과 같다)
 5. 탭과 다른 출처의 프레임이 `allow`에 없으면 값을 묻지 않고 `{confirm: 그 출처들}`로 답한다. 팝업이 사이트 이름을 보이고 사용자가 허용하면 `allow`를 붙여 다시 보낸다. `allow`는 찾은 프레임의 출처와 비교할 뿐이라 페이지에 없는 출처를 허용해도 아무것도 늘지 않는다
 6. 그때서야 엔진에 `item_values{tokens: 대상 프레임 칸들의 저장 토큰 합집합}`. 탭 출처가 그대로인지 다시 보고(`page_changed`), 프레임마다 `documentIds`로 그 문서에 **그 프레임 칸의 값만** `itemFields('fill', 그 프레임의 출처, 값)`. 함수는 실행 직전 `location.origin`을 다시 확인한다. 넣은 칸이 하나도 없으면 `no_fields`

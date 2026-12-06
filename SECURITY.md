@@ -204,6 +204,9 @@ forms the way it fills logins:
   if you allow them; before that nothing at all is filled. The page's own
   origin comes from Chrome (I4); "allow" is checked against the frames the
   extension found, so allowing a site the page doesn't show adds nothing.
+  Frames with no site of their own (sandboxed or `data:` frames, whose
+  origin is opaque) are never offered or filled: there is no site to ask
+  you about.
 - **Cards only on secure pages.** Card values go only into HTTPS pages (or
   http on this computer, which browsers treat as secure) and frames that
   are secure contexts. Identities also fill plain http pages, as browsers'

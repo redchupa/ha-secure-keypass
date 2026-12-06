@@ -281,7 +281,13 @@ async function probeItems(tabs: TabsApi, tabId: number): Promise<ItemFrame[]> {
     throw new ExtensionError('no_access');
   }
   return results.flatMap((item) =>
-    item.documentId !== undefined && item.result && Array.isArray(item.result.tokens)
+    item.documentId !== undefined &&
+    item.result &&
+    Array.isArray(item.result.tokens) &&
+    // An opaque origin (a sandboxed or data: frame) names no site: the popup
+    // could not ask about it, and the fill's origin check could not tell such
+    // frames apart. Those frames are left out.
+    originOf(item.result.origin) === item.result.origin
       ? [{ frameId: item.frameId, documentId: item.documentId, result: item.result }]
       : [],
   );
