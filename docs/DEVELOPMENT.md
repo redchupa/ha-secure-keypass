@@ -15,7 +15,7 @@
 | JS 린트(Prettier + TypeScript strict) | `npm run lint` |
 | JS 테스트(Vitest) | `npm test` |
 | 프런트 빌드(프레임·셸·확장) → `custom_components/ha_secure_keypass/frontend/` | `npm run build` |
-| 패널·확장 e2e(Chromium, 가짜 HA) | `npm run e2e` (빌드 후. 처음 한 번 `npx playwright install chromium`). 확장 테스트 빌드는 `packages/extension/dist-e2e`에 만들고 끝나면 지운다. `HASKP_E2E_DEBUG=1`이면 페이지 콘솔을 출력 |
+| 패널·확장 e2e(Chromium, 가짜 HA) | `npm run e2e` (빌드 후. 처음 한 번 `npx playwright install chromium`). 확장 테스트 빌드는 `packages/extension/dist-e2e`에 만들고 끝나면 지운다. `HASKP_E2E_DEBUG=1`이면 페이지 콘솔을 출력. `HASKP_E2E_CHANNEL=msedge`면 확장 e2e를 설치된 마이크로소프트 엣지에서 돌린다(M10, 같은 크롬 빌드) |
 | Python 테스트용 KDBX 픽스처 다시 만들기 | `npm run fixtures` |
 | Python 린트·테스트 | `ruff check custom_components tests scripts` · `pytest tests -v` (CI와 같게 `-v`: HA 테스트 플러그인은 `-v`일 때 처음부터 디버그 로그를 켠다. `-q`로는 디버그에서만 나는 로그 문제를 놓친다) |
 | 임시 브랜드 아이콘 다시 만들기 | `python scripts/make_brand_icons.py` |

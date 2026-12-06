@@ -170,7 +170,7 @@
 | 전역 Auto-Type 요청 | `request-autotype` | ❌ | — | |
 | 네이티브 메시징 프록시·설치기 | `src/proxy/`, `NativeMessageInstaller` | ❌ | — | HTTPS API로 대신한다 |
 | 메시지 암호화(NaCl box) | `BrowserMessageBuilder` | 🔁 | M1 | TLS + 금고 자체의 종단간 암호화 |
-| 브라우저 종류 선택 | `BrowserShared` | 🔁 | M10 | 크롬 계열 우선, Firefox는 M10 |
+| 브라우저 종류 선택 | `BrowserShared` | 🔁 | M10 | 크롬과 마이크로소프트 엣지는 같은 확장 파일이다(엣지 158에서 확장 e2e 전체 통과, CI 작업 `extension-edge`). 파이어폭스판은 아직 없다 · `e2e/browser-channel.ts`, `.github/workflows/js.yml` |
 
 ### G-2. 확장프로그램 쪽 기능 (KeePassXC-Browser)
 
@@ -299,4 +299,4 @@
 | 접근성(WCAG 2.2 AA 대비, 키보드만으로 사용, 이름·역할·상태) | M7 | 모든 사람이 쓰도록. HA 테마에서 대비를 맞춘 팔레트를 만들고(밝게·어둡게), 의존성 없는 자체 검사로 모든 화면을 확인 · `e2e/a11y.ts`, `e2e/a11y.spec.ts`, `packages/core/test/contrast.test.ts`, `packages/frame/test/theme.test.ts` |
 | 오프라인 캐시(HA가 꺼져도 조회) | M2 | 가정용 서버의 가용성 보완 · `packages/extension/test/engine.test.ts`, `e2e/extension.spec.ts` |
 | 서버 백업 링과 복원 화면 | M1, M3 | |
-| 항목 유형(카드·신원·보안 메모·와이파이) | M10 | 1Password와 비슷한 사용성 |
+| 항목 유형(카드·신원·보안 메모·와이파이) | M10 | 1Password와 비슷한 사용성. 종류는 항목 사용자 데이터 `HASKP_TYPE`, 값은 `card_*`·`identity_*`·`wifi_*` 속성이라 KeePassXC에서는 평범한 추가 속성으로 보이고 그대로 남는다(로그인은 표시 없음). 패널: 새 항목에서 종류 고르기, 종류별 편집 칸(가린 칸·월·연도·국가 등), 사이드바 종류 필터, 목록 줄(카드 브랜드와 끝 4자리, 이름, 네트워크 이름), 와이파이 QR. 가져오기: Bitwarden·1PUX·Proton Pass의 카드·신원·메모를 종류로 (KeePassXC는 일반 속성으로 가져온다). 확장: 팝업에서 이 페이지 양식에 카드·신원 넣기(누를 때만 I10, 다른 사이트 프레임은 묻고 나서 그 프레임의 칸 값만 I3, 카드는 보안 연결 페이지와 프레임에만), 종류 필터, 상세(가린 칸은 하나씩 보기·복사, 수정은 패널) · `packages/core/test/item-types.test.ts`, `packages/extension/test/invariants.test.ts`, `packages/extension/test/engine.test.ts`, `e2e/panel-m10.spec.ts`, `e2e/extension-m10.spec.ts`, `e2e/fields-m10.spec.ts`(칸 분류기) |

@@ -13,7 +13,7 @@ English: see [the English section](#english) at the end.
   - 역방향 프록시(NGINX, Caddy, Traefik 등)나 Let's Encrypt 앱
   - 그다음 설정 › 시스템 › 네트워크에 HTTPS 주소를 넣습니다. 넣지 않으면 수리 항목
     "HA Secure KeyPass에는 HTTPS 주소가 필요합니다"가 알려 줍니다
-- 확장프로그램: 크롬 120 이상
+- 확장프로그램: 크롬 또는 마이크로소프트 엣지 120 이상(같은 확장 파일)
 
 ## 1. 통합 설치
 
@@ -61,6 +61,10 @@ HACS는 릴리스의 `ha_secure_keypass.zip`(패널 파일 포함)을 설치합�
 2. `chrome://extensions`를 열고 오른쪽 위 **개발자 모드**를 켠 뒤 **압축해제된 확장 프로그램을
    로드합니다**로 그 폴더를 고릅니다
 3. 툴바의 퍼즐 아이콘에서 HA Secure KeyPass를 고정해 두면 편합니다
+
+마이크로소프트 엣지도 같은 zip을 씁니다. `edge://extensions`에서 **개발자 모드**를 켜고 압축을 푼
+확장을 로드(영어 화면 **Load unpacked**)로 그 폴더를 고릅니다. 연결과 쓰는 법은 아래와 같고,
+"크롬"을 "엣지"로 읽으면 됩니다.
 
 ### 연결
 
@@ -132,8 +136,8 @@ HACS는 릴리스의 `ha_secure_keypass.zip`(패널 파일 포함)을 설치합�
 
 **Requirements**: Home Assistant 2026.10.0 or later; Home Assistant reached
 over **HTTPS** (Home Assistant Cloud, a reverse proxy, the Let's Encrypt app;
-then enter the HTTPS URL under Settings › System › Network); Chrome 120 or
-later for the extension.
+then enter the HTTPS URL under Settings › System › Network); Chrome or
+Microsoft Edge 120 or later for the extension (the same extension files).
 
 **Integration (HACS)**: HACS › ⋮ › Custom repositories ›
 `https://github.com/redchupa/ha-secure-keypass`, type Integration. Download
@@ -156,7 +160,8 @@ open other people's vaults.
 
 **Extension**: unzip `ha-secure-keypass-extension-<version>.zip` into a folder
 you keep, open `chrome://extensions`, turn on **Developer mode**, **Load
-unpacked** and choose the folder. In the options: add your address
+unpacked** and choose the folder (in Microsoft Edge: `edge://extensions`,
+**Developer mode**, **Load unpacked**). In the options: add your address
 (`https://your_ha_url`; add both a home and an outside address if you have
 them), **Allow access**, **Sign in with Home Assistant** (two-factor
 authentication works; a long-lived access token is the alternative), check the

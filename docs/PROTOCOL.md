@@ -493,3 +493,47 @@ offscreen 문서에는 `chrome.runtime`의 메시지 기능만 있다(`getURL`·
 **그룹 컨테이너(KeeShare)**: 서버와 상관없는 파일. 내보내기 = 그 그룹을 루트로 한 새 KDBX 4(비밀번호, 서명 없음, 그룹 밖 참조는 값으로, 휴지통 제외). 가져오기 = `.kdbx` 또는 `.kdbx.share` zip 안의 `container.share.kdbx`(서명 파일은 무시), UUID로 그 그룹에 병합(동기화 방식).
 
 **키 제한(`BrowserRestrictKey`)**: 그룹의 사용자 데이터. 값 = HA가 그 브라우저에 준 기기 id(`devices/list`). 가장 가까운 그룹의 값이 이긴다. 확장은 자기 기기 id와 다르면 그 그룹의 항목을 페이지 로그인·검색·입력에서 뺀다.
+
+## 12. 항목 유형과 카드·신원 입력 (M10)
+
+코드: core `vault/item-types.ts`(종류·칸 목록·입력 토큰. kdbxweb 없이 서비스워커·팝업도 쓴다), `vault/item-values.ts`(종류 읽기·쓰기, 목록 줄), `vault/item-fill.ts`(입력 값·보기 값), 패널 `frame/src/ui/item-types-ui.ts`·`entry-editor.ts`·`vault-view.ts`, 확장 `shared/page-functions.ts`(`itemFields`), `background/tabs.ts`(`fillTabItem`), `offscreen/engine.ts`.
+
+**저장**: 종류는 항목 사용자 데이터 `HASKP_TYPE` = `card`·`identity`·`note`·`wifi`(없으면 로그인, 모르는 값도 로그인으로 읽는다). 값은 평범한 속성이라 KeePassXC와 다른 앱에서는 추가 속성이 있는 항목으로 보이고 그대로 남는다.
+
+| 종류 | 속성 (보호 = KDBX 보호 값) |
+|---|---|
+| 카드 | `card_cardholderName`, `card_number`(보호), `card_expMonth`, `card_expYear`, `card_code`(보호), `card_brand`, `card_pin`(보호) |
+| 신원 | `identity_title`, `identity_firstName`, `identity_middleName`, `identity_lastName`, `identity_company`, `identity_email`, `identity_phone`, `identity_address1`–`3`, `identity_city`, `identity_state`, `identity_postalCode`, `identity_country`, `identity_birthDate`(YYYY-MM-DD), `identity_ssn`·`identity_passportNumber`·`identity_licenseNumber`(보호) |
+| 와이파이 | `UserName` = 네트워크 이름(SSID), `Password`(보호), `URL` = 공유기 관리 주소, `wifi_security`(WPA3·WPA2·WPA·WEP·None), `wifi_hidden` |
+| 보안 메모 | `Notes`만 |
+
+목록 줄(비밀 없음): 카드는 브랜드와 끝 4자리, 신원은 이름(없으면 이메일), 와이파이는 네트워크 이름. 검색은 이 줄도 본다(카드 번호 전체·보안 코드는 보지 않는다).
+
+**확장 메시지** (모양 검사는 §5와 같다)
+
+| 메시지 | 필드 | 결과 |
+|---|---|---|
+| `tab.logins` 응답 | + `forms: {card, identity}` | 페이지(모든 프레임)에 그 종류의 칸이 있는지. 값 없이 `itemFields('probe')`로 본다. 닿지 않는 페이지는 둘 다 false |
+| `entry.search` | + 선택 `type` | 그 종류만. `type`이 있으면 빈 검색어로 그 종류를 모두 |
+| `tab.fill_item` | `tabId`, `entryId`, 선택 `allow`(출처 1–20개) | `{filled}` 또는 `{confirm: [출처]}`. URL·값 필드는 없다(있으면 버린다) |
+| `entry.reveal_field` | `entryId`, `field` | `{value}`. 그 항목 종류의 칸 이름만(다른 속성·로그인 항목은 `not_found`) |
+| `entry.copy_field` | `entryId`, `field` | `{copied}`. 가린 칸은 비밀번호처럼 설정한 초 뒤 클립보드를 지운다 |
+| 엔진 `item_values` | `entryId`, `tokens`(입력 토큰, 빈 배열 가능) | `{type, values}`. 빈 배열이면 종류만, 아니면 요청한 토큰의 값만(월 `09`, 연도 `2031`, 카드 번호는 숫자만). 카드·신원이 아니면 `not_fillable` |
+| 엔진 `reveal_field`·`copy_field` | 위와 같음 | |
+
+**입력 흐름** (I3·I4·I10)
+
+1. 팝업은 `forms`에 그 종류가 있을 때만 카드·신원을 "이 페이지 양식에 넣기"에 보인다. 페이지 로드나 칸 포커스로는 아무것도 넣지 않는다(I10)
+2. 사용자가 누르면 `tab.fill_item{tabId, entryId}`. 서비스워커가 `chrome.tabs`로 탭의 출처를 읽고(I4) 엔진에 `item_values{tokens: []}` → 종류만
+3. 모든 프레임에 `itemFields('probe')`(값 없음): 프레임마다 출처, 보안 컨텍스트 여부, 칸 종류(WHATWG 자동완성 토큰. 결합 칸 `cc-exp`·`name`·`street-address`·`bday-*` 포함). 그 종류의 칸이 있는 프레임만 남긴다
+4. 카드는 탭 출처가 보안 출처(https, 또는 이 컴퓨터의 http: `localhost`·`*.localhost`·127.0.0.0/8·`[::1]`)가 아니면 `card_insecure`. 프레임도 보안 컨텍스트이고 출처가 보안 출처여야 한다. 신원은 http 페이지에도 넣는다(브라우저 자체 주소 자동 완성과 같다)
+5. 탭과 다른 출처의 프레임이 `allow`에 없으면 값을 묻지 않고 `{confirm: 그 출처들}`로 답한다. 팝업이 사이트 이름을 보이고 사용자가 허용하면 `allow`를 붙여 다시 보낸다. `allow`는 찾은 프레임의 출처와 비교할 뿐이라 페이지에 없는 출처를 허용해도 아무것도 늘지 않는다
+6. 그때서야 엔진에 `item_values{tokens: 대상 프레임 칸들의 저장 토큰 합집합}`. 탭 출처가 그대로인지 다시 보고(`page_changed`), 프레임마다 `documentIds`로 그 문서에 **그 프레임 칸의 값만** `itemFields('fill', 그 프레임의 출처, 값)`. 함수는 실행 직전 `location.origin`을 다시 확인한다. 넣은 칸이 하나도 없으면 `no_fields`
+
+다른 출처 프레임(결제 대행사 등)은 그 출처의 호스트 권한이 있을 때만 닿는다(2단계 "모든 사이트" 권한). `activeTab`은 탭의 최상위 출처만 준다.
+
+**칸 분류와 결합 칸** (`itemFields`, 페이지에 주입하는 독립 함수): 보이는 칸만(숨김·비활성·읽기 전용·아주 작은 칸 제외). 종류는 `autocomplete`가 먼저(로그인·일회용 코드 토큰이면 제외), 없으면 이름·id·placeholder·라벨·`aria-label`·`aria-labelledby`의 영어·한국어 낱말(낱말 경계로 본다: `ship-address`는 IP 주소가 아니고 "생년월일"은 월이 아니다). 넣을 때 결합 칸을 만든다: 유효기간 `MM/YY`·`MM / YYYY`·`MMYY`·`type=month`, 여러 칸으로 나눈 카드 번호, 월 이름·두 자리 연도 목록, 한·중·일 이름은 성 먼저 붙여 쓰기, 주소 줄 합치기(textarea는 줄바꿈), 생일 나누기, `<select>`는 값·글자·숫자로 고른다. 칸이 받지 않는 값은 넣은 것으로 세지 않는다. 시험: `e2e/fields-m10.spec.ts`.
+
+**팝업**: 검색 아래 종류 필터(로그인·카드·신원·보안 메모·와이파이, 고른 종류를 다시 누르면 모두). 상세는 그 종류의 칸을 보이고 가린 칸은 하나씩 보기·복사(`entry.reveal_field`·`entry.copy_field`, 상세 자체에는 가린 칸 값이 없다). 카드·신원·메모·와이파이의 추가·수정은 패널에서("패널에서 수정"). 와이파이·메모는 페이지에 넣지 않는다.
+
+**패널**: 새 항목에서 종류 고르기, 편집기는 그 종류의 칸(가린 칸, 월·연도, 브랜드·보안 방식 목록), 사이드바 "종류" 필터, 목록·미리보기의 목록 줄. 와이파이 QR(`WIFI:` 형식, 비밀번호 포함)은 미리보기에서 비밀번호 보기가 허용될 때만, 누른 뒤에 경고와 함께 보인다.

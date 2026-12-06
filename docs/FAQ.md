@@ -29,9 +29,10 @@ Home Assistant에는 암호문(KDBX 4)만 있습니다. 마스터 비밀번호, 
 개발자 모드로 로드합니다([설치](INSTALL.md)). 릴리스 파일은 GitHub Actions가 태그된 코드에서
 만들고 `SHA256SUMS.txt`를 함께 올립니다.
 
-### 파이어폭스, 사파리, 휴대폰에서는요?
+### 엣지, 파이어폭스, 사파리, 휴대폰에서는요?
 
-확장프로그램은 크롬용입니다. 패널은 웹 페이지라 HTTPS로 연 Home Assistant라면 휴대폰
+확장프로그램은 크롬과 마이크로소프트 엣지에서 씁니다(같은 파일, [설치](INSTALL.md)). 파이어폭스와
+사파리용은 아직 없습니다. 패널은 웹 페이지라 HTTPS로 연 Home Assistant라면 휴대폰
 브라우저나 Home Assistant 앱에서도 쓸 수 있습니다. 휴대폰의 다른 앱에 자동으로 입력하려면 KDBX
 파일을 KeePassDX(안드로이드)나 Strongbox(iOS)에서 여세요.
 
@@ -124,7 +125,9 @@ between several apps is not supported.
 in developer mode ([INSTALL](INSTALL.md)). Release files are built by GitHub
 Actions from the tagged code, with `SHA256SUMS.txt`.
 
-**Firefox, Safari, phones?** The extension is for Chrome. The panel is a web
+**Edge, Firefox, Safari, phones?** The extension works in Chrome and
+Microsoft Edge (the same files, see [installing](INSTALL.md)); there is no
+Firefox or Safari version yet. The panel is a web
 page, so it works in a phone browser or the Home Assistant app when Home
 Assistant is on HTTPS. To fill other apps on a phone, open the KDBX file in
 KeePassDX (Android) or Strongbox (iOS).

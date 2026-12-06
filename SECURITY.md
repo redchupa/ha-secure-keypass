@@ -16,6 +16,9 @@ passkeys in the vault since M8 (off by default, see
 [Website passkeys](#website-passkeys)). Since M9 several vaults can be open
 at once, and Home Assistant users can share a vault without sharing a
 password, see [Several vaults and shared vaults](#several-vaults-and-shared-vaults).
+M10 adds item types (cards, identities, secure notes, Wi-Fi networks) and
+filling cards and addresses into page forms, see
+[Cards and identities in page forms](#cards-and-identities-in-page-forms).
 What the integration and the extension keep, and where, is in
 [PRIVACY.md](PRIVACY.md).
 
@@ -179,6 +182,40 @@ page integration (permission for all sites).
   format. The panel warns before exporting one (or a zip of several), and
   makes the file inside the vault frame (I2). Delete it once it has been
   imported.
+
+## Cards and identities in page forms
+
+Cards, identities, secure notes and Wi-Fi networks are ordinary KDBX entries
+with a type mark (`HASKP_TYPE` custom data) and their values in attributes;
+card numbers, security codes, PINs and identity document numbers are
+protected attributes. The extension fills cards and identities into page
+forms the way it fills logins:
+
+- **Only on your click** in the popup, which lists a card or an identity
+  only when the page has fields of that kind. Nothing is filled when a page
+  loads or a field gets focus (I10).
+- **Values go out last, and only what each frame's fields take** (I3). The
+  service worker first finds the frames with such fields (no values in that
+  step), then asks the vault engine for the values those fields need, and
+  gives each frame only the values of its own fields: a payment frame gets
+  the card number, not your address.
+- **Another site's frame needs your answer.** Card fields often sit in a
+  payment provider's frame. The popup names such sites and fills them only
+  if you allow them; before that nothing at all is filled. The page's own
+  origin comes from Chrome (I4); "allow" is checked against the frames the
+  extension found, so allowing a site the page doesn't show adds nothing.
+- **Cards only on secure pages.** Card values go only into HTTPS pages (or
+  http on this computer, which browsers treat as secure) and frames that
+  are secure contexts. Identities also fill plain http pages, as browsers'
+  own address autofill does.
+- **Field detection is guesswork.** The extension reads `autocomplete`
+  attributes first, then names and labels (English and Korean words). A
+  page can label a field misleadingly, so check what was filled before you
+  submit, as with any autofill. Hidden, disabled and read-only fields are
+  never filled.
+- **The popup's details** show concealed fields one at a time on request;
+  the details themselves carry no concealed values. Copied concealed
+  values are cleared from the clipboard like passwords.
 
 ## Rollback detection
 
