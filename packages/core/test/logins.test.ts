@@ -119,18 +119,21 @@ describe('loginCandidates', () => {
 describe('loginsForPage', () => {
   it('lists the best matches first without passwords', () => {
     const db = vault();
-    addEntry(db, { title: 'Root', url: 'https://example.com', userName: 'a', password: 'pa' });
+    // '-' and '!' never occur in the random base64 entry ids, so these
+    // passwords can't turn up in the list by chance (two letters such as
+    // 'pc' did, about once in thirty-five runs).
+    addEntry(db, { title: 'Root', url: 'https://example.com', userName: 'a', password: 'pw-a!' });
     addEntry(db, {
       title: 'Exact',
       url: 'https://shop.example.com/login',
       userName: 'b',
-      password: 'pb',
+      password: 'pw-b!',
     });
-    addEntry(db, { title: 'Other', url: 'https://example.org', userName: 'c', password: 'pc' });
+    addEntry(db, { title: 'Other', url: 'https://example.org', userName: 'c', password: 'pw-c!' });
     const logins = loginsForPage(db, 'https://shop.example.com/login');
     expect(logins.map((login) => login.title)).toEqual(['Exact', 'Root']);
     expect(logins[0]).toMatchObject({ userName: 'b', priority: 100, insecure: false });
-    expect(JSON.stringify(logins)).not.toMatch(/pa|pb|pc/);
+    expect(JSON.stringify(logins)).not.toMatch(/pw-[abc]!/);
   });
 
   it('re-checks one entry against a page before filling', () => {
