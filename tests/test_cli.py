@@ -18,6 +18,7 @@ import functools
 import importlib.util
 import ipaddress
 import json
+import logging
 import os
 from pathlib import Path
 import re
@@ -63,6 +64,11 @@ REAL_KEEPASSXC = shutil.which("keepassxc-cli")
 # The synthetic fixture vaults' password (scripts/make-fixtures.mjs).
 PASSWORD = "fixture-password"  # noqa: S105 - synthetic test vaults
 EXTENSION_CLIENT_ID = "https://abcdefghijklmnopabcdefghijklmnop.chromiumapp.org/"
+# Home Assistant core logs each WebSocket message here at debug level, the
+# sign-in with its access token included (SECURITY.md, known limits). pytest
+# -v turns debug on, and the test server shares this process's output with
+# the tool, whose own output is what these tests check.
+WS_TRANSCRIPT_LOGGER = "homeassistant.components.websocket_api.http.connection"
 
 
 def load_cli() -> ModuleType:
@@ -167,8 +173,10 @@ async def world(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capfd: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
 ) -> World:
     """The owner's vault "Personal" (revision 1) and the tool's settings."""
+    caplog.set_level(logging.INFO, logger=WS_TRANSCRIPT_LOGGER)
     http = await hass_client()
     server = str(http.make_url("/")).rstrip("/")
     data = fixture_bytes()
