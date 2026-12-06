@@ -321,9 +321,11 @@ describe('Bitwarden JSON', () => {
     );
     expect(entryHistory(db, chat.id)).toHaveLength(1);
     const card = readEntry(db, rows.find((r) => r.title === 'Card')!.id)!;
+    // M10: a typed card; its number is protected like the code.
+    expect(card.type).toBe('card');
     expect(card.attributes).toEqual(
       expect.arrayContaining([
-        { name: 'card_number', value: '4111111111111111', protected: false },
+        { name: 'card_number', value: '4111111111111111', protected: true },
         { name: 'card_code', value: '123', protected: true },
       ]),
     );

@@ -27,6 +27,8 @@ import {
   ICON_KEY,
 } from './groups';
 import { isExcludedFromReports, setExcludedFromReports } from '../reports/flags';
+import { cardExpiryEnd, type ItemType } from './item-types';
+import { entryType, setEntryType } from './item-values';
 import { pushHistory, type Kdbx, type KdbxEntry, type KdbxGroup } from './kdbx';
 
 export const STANDARD_FIELDS = ['Title', 'UserName', 'Password', 'URL', 'Notes'] as const;
@@ -68,6 +70,8 @@ export interface EntryEdit {
   browser?: EntryBrowserOptions;
   /** "Exclude from database reports" (M6); left as it is when missing. */
   excludeFromReports?: boolean;
+  /** Item type (M10, `HASKP_TYPE`); left as it is when missing. */
+  type?: ItemType;
 }
 
 export interface EntryData extends EntryEdit {
@@ -184,6 +188,7 @@ function editOf(entry: KdbxEntry): EntryEdit {
     attributes: customAttributes(entry),
     browser: entryBrowserOptions(entry),
     excludeFromReports: isExcludedFromReports(entry),
+    type: entryType(entry),
   };
 }
 
@@ -292,6 +297,20 @@ function applyEdit(db: Kdbx, entry: KdbxEntry, edit: Partial<EntryEdit>): void {
   if (edit.excludeFromReports !== undefined) {
     setExcludedFromReports(db, entry, edit.excludeFromReports);
   }
+  if (edit.type !== undefined && edit.type !== entryType(entry)) setEntryType(entry, edit.type);
+}
+
+/**
+ * A card is good through the end of its expiry month, so a card's expiry
+ * month and year make the entry's expiry (M10): the expiry notice, the
+ * reports and the Home Assistant expiry sensors then count cards too.
+ * Returns the edit unchanged when the attributes hold no readable expiry.
+ */
+export function withCardExpiry(edit: EntryEdit): EntryEdit {
+  const value = (name: string) =>
+    edit.attributes.find((attribute) => attribute.name === name)?.value ?? '';
+  const end = cardExpiryEnd(value('card_expMonth'), value('card_expYear'));
+  return end === null ? edit : { ...edit, expires: true, expiryTime: end };
 }
 
 async function applyAttachments(

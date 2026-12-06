@@ -8,10 +8,16 @@
  * → HKDF-Expand("enc"/"mac") → AES-256-CBC with an HMAC-SHA256 over IV and
  * ciphertext. Only existing primitives are used (WebCrypto, hash-wasm); both
  * MACs are checked before anything is decrypted.
+ *
+ * Unlike KeePassXC, cards, identities and secure notes become typed items
+ * (M10, `HASKP_TYPE`) with the identity's name and address kept in parts,
+ * so the item forms and page fill can use them.
  */
 import { argon2id } from 'hash-wasm';
 import * as kdbxweb from 'kdbxweb';
 import { fieldValue } from '../vault/entry-data';
+import { normalizeMonth, normalizeYear, TYPE_ICONS, type ItemType } from '../vault/item-types';
+import { setEntryType } from '../vault/item-values';
 import type { Kdbx, KdbxEntry } from '../vault/kdbx';
 import { ImportBuilder } from './build';
 import { ImportError } from './errors';
@@ -143,6 +149,12 @@ function parseDate(value: unknown): Date | null {
   return text(value) && !Number.isNaN(date.getTime()) ? date : null;
 }
 
+/** Marks an imported item with its type and the type's icon (M10). */
+function typeItem(entry: KdbxEntry, type: ItemType): void {
+  setEntryType(entry, type);
+  entry.icon = TYPE_ICONS[type];
+}
+
 function readItem(
   builder: ImportBuilder,
   item: Json,
@@ -150,6 +162,8 @@ function readItem(
   labels: BitwardenLabels,
 ): void {
   if (item.favorite === true) builder.tag(entry, labels.favorite);
+  // Bitwarden item type 2: secure note (only notes and custom fields).
+  if (item.type === 2 && !isObject(item.login)) typeItem(entry, 'note');
   const login = item.login;
   if (isObject(login)) {
     entry.fields.set('UserName', text(login.username));
@@ -189,20 +203,27 @@ function readItem(
   }
   const identity = item.identity;
   if (isObject(identity)) {
-    const name = ['title', 'firstName', 'middleName', 'lastName']
-      .map((k) => text(identity[k]))
-      .filter(Boolean);
-    builder.attribute(entry, 'identity_name', name.join(' '));
-    const street = ['address1', 'address2', 'address3']
-      .map((k) => text(identity[k]))
-      .filter(Boolean);
-    builder.attribute(
-      entry,
-      'identity_address',
-      `${street.join('\n')}\n${text(identity.city)}, ${text(identity.state)} ${text(identity.postalCode)}\n${text(identity.country)}`,
-    );
+    typeItem(entry, 'identity');
     const sensitive = new Set(['ssn', 'passportNumber', 'licenseNumber']);
-    for (const key of ['company', 'email', 'phone', 'ssn', 'passportNumber', 'licenseNumber']) {
+    for (const key of [
+      'title',
+      'firstName',
+      'middleName',
+      'lastName',
+      'company',
+      'email',
+      'phone',
+      'address1',
+      'address2',
+      'address3',
+      'city',
+      'state',
+      'postalCode',
+      'country',
+      'ssn',
+      'passportNumber',
+      'licenseNumber',
+    ]) {
       const value = text(identity[key]);
       if (value) builder.attribute(entry, `identity_${key}`, value, sensitive.has(key));
     }
@@ -214,9 +235,12 @@ function readItem(
   }
   const card = item.card;
   if (isObject(card)) {
+    typeItem(entry, 'card');
     for (const key of ['cardholderName', 'brand', 'number', 'expMonth', 'expYear', 'code']) {
-      const value = text(card[key]);
-      if (value) builder.attribute(entry, `card_${key}`, value, key === 'code');
+      let value = text(card[key]);
+      if (key === 'expMonth') value = normalizeMonth(value);
+      if (key === 'expYear') value = normalizeYear(value);
+      if (value) builder.attribute(entry, `card_${key}`, value, key === 'code' || key === 'number');
     }
   }
   for (const field of list(item.fields)) {

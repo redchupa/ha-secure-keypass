@@ -4,9 +4,16 @@
  * of a GPL-3.0-or-later work). Accepts the unencrypted `data.json` or the zip
  * Proton Pass writes around it (`Proton Pass/data.json`). PGP-encrypted
  * exports are refused, as in KeePassXC.
+ *
+ * Unlike KeePassXC, cards, identities, notes and Wi-Fi networks become typed
+ * items (M10, `HASKP_TYPE`): a card keeps its number and security code in
+ * `card_number` and `card_code` (not in UserName and Password, where every
+ * card's three-digit code would show up as a weak password).
  */
 import * as kdbxweb from 'kdbxweb';
 import { fieldValue } from '../vault/entry-data';
+import { parseExpiry, TYPE_ICONS, type ItemType } from '../vault/item-types';
+import { setEntryType } from '../vault/item-values';
 import type { Kdbx, KdbxEntry } from '../vault/kdbx';
 import { ImportBuilder } from './build';
 import { ImportError } from './errors';
@@ -30,6 +37,32 @@ export const DEFAULT_PROTONPASS_LABELS: ProtonPassLabels = {
   rootName: 'Proton Pass Import',
   favorite: 'Favorite',
   unknownType: "Unknown entry type '{type}'. Content data fields have been added as attributes.",
+};
+
+/** Marks an imported item with its type and the type's icon (M10). */
+function typeItem(entry: KdbxEntry, type: ItemType): void {
+  setEntryType(entry, type);
+  entry.icon = TYPE_ICONS[type];
+}
+
+/** Proton Pass identity fields → this project's identity fields (others stay `content_*`). */
+const IDENTITY_KEYS: Record<string, [string, boolean]> = {
+  firstName: ['identity_firstName', false],
+  middleName: ['identity_middleName', false],
+  lastName: ['identity_lastName', false],
+  organization: ['identity_company', false],
+  email: ['identity_email', false],
+  phoneNumber: ['identity_phone', false],
+  streetAddress: ['identity_address1', false],
+  floor: ['identity_address2', false],
+  city: ['identity_city', false],
+  stateOrProvince: ['identity_state', false],
+  zipOrPostalCode: ['identity_postalCode', false],
+  countryOrRegion: ['identity_country', false],
+  birthdate: ['identity_birthDate', false],
+  socialSecurityNumber: ['identity_ssn', true],
+  passportNumber: ['identity_passportNumber', true],
+  licenseNumber: ['identity_licenseNumber', true],
 };
 
 function readItem(
@@ -59,20 +92,61 @@ function readItem(
     }
     builder.additionalUrls(entry, list(content.urls).map(text));
   } else if (type === 'creditcard') {
-    entry.fields.set('UserName', text(content.number));
-    setPassword(text(content.verificationNumber));
-    for (const key of ['cardholderName', 'pin', 'expirationDate']) {
+    typeItem(entry, 'card');
+    const card: [string, string, boolean][] = [
+      ['cardholderName', 'card_cardholderName', false],
+      ['number', 'card_number', true],
+      ['verificationNumber', 'card_code', true],
+      ['pin', 'card_pin', true],
+    ];
+    for (const [key, name, protect] of card) {
       const value = text(content[key]);
-      if (value) builder.attribute(entry, `card_${key}`, value, key === 'pin');
+      if (value) builder.attribute(entry, name, value, protect);
     }
+    const expiry = text(content.expirationDate);
+    const parsed = parseExpiry(expiry);
+    if (parsed) {
+      builder.attribute(entry, 'card_expMonth', parsed.month);
+      builder.attribute(entry, 'card_expYear', parsed.year);
+    } else if (expiry) builder.attribute(entry, 'card_expirationDate', expiry);
   } else if (type === 'wifi') {
+    typeItem(entry, 'wifi');
     entry.fields.set('UserName', text(content.ssid));
     setPassword(text(content.password));
     builder.attribute(entry, 'wifi_security', text(content.security));
+  } else if (type === 'identity') {
+    typeItem(entry, 'identity');
+    for (const [key, value] of Object.entries(content)) {
+      if (key === 'fullName') continue;
+      const known = Object.hasOwn(IDENTITY_KEYS, key) ? IDENTITY_KEYS[key] : undefined;
+      if (Array.isArray(value)) {
+        // extraPersonalDetails, extraAddressDetails, …: lists of extra fields.
+        for (const raw of value) {
+          if (!isObject(raw)) continue;
+          const data = isObject(raw.data) ? raw.data : {};
+          const content = text(data.content);
+          if (content) {
+            builder.attribute(entry, text(raw.fieldName), content, text(raw.type) === 'hidden');
+          }
+        }
+      } else if (text(value)) {
+        if (known) builder.attribute(entry, known[0], text(value), known[1]);
+        else builder.attribute(entry, `content_${key}`, text(value));
+      }
+    }
+    const fullName = text(content.fullName);
+    if (fullName) {
+      // Kept whole when there are no parts; next to the parts it may say more (a title).
+      const parts =
+        fieldValue(entry, 'identity_firstName') || fieldValue(entry, 'identity_lastName');
+      builder.attribute(entry, parts ? 'content_fullName' : 'identity_firstName', fullName);
+    }
   } else if (type === 'sshkey') {
     builder.attribute(entry, 'ssh_public_key', text(content.publicKey));
     builder.attribute(entry, 'ssh_private_key', text(content.privateKey), true);
-  } else if (type !== 'custom' && type !== 'note') {
+  } else if (type === 'note') {
+    typeItem(entry, 'note');
+  } else if (type !== 'custom') {
     entry.fields.set(
       'Notes',
       `${labels.unknownType.replace('{type}', text(data.type))}\n\n${fieldValue(entry, 'Notes')}`,

@@ -8,6 +8,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./vault": "./src/vault/index.ts",
+    "./vault/item-types": "./src/vault/item-types.ts",
     "./sync": "./src/sync/index.ts",
     "./frame-protocol": "./src/frame-protocol.ts",
     "./contrast": "./src/contrast.ts",

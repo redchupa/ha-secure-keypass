@@ -18,6 +18,8 @@ import {
   rootGroup,
   searchingEnabled,
 } from './groups';
+import type { ItemType } from './item-types';
+import { entrySubtitle, entryType } from './item-values';
 import type { Kdbx, KdbxEntry, KdbxGroup } from './kdbx';
 import { addEntry, editEntry, fieldText, type EntryFields } from './kdbx';
 
@@ -51,6 +53,10 @@ export interface EntrySummary {
   inRecycleBin: boolean;
   /** Excluded from searches by its group (EnableSearching = false). */
   searchable: boolean;
+  /** Item type (M10). */
+  type: ItemType;
+  /** What the list shows for a typed item in place of the username (card network and last digits, a name). */
+  subtitle: string;
 }
 
 function summarize(
@@ -61,6 +67,7 @@ function summarize(
   now: number,
 ): EntrySummary {
   const root = rootGroup(db);
+  const type = entryType(entry);
   return {
     id: entry.uuid.id,
     title: fieldValue(entry, 'Title'),
@@ -87,6 +94,8 @@ function summarize(
     bgColor: entry.bgColor ?? '',
     inRecycleBin: inBin,
     searchable: searchingEnabled(group),
+    type,
+    subtitle: type === 'login' ? '' : entrySubtitle(entry, type),
   };
 }
 

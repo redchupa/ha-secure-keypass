@@ -28,6 +28,8 @@ import {
   visibleToBrowser,
 } from './browser-options';
 import { addCustomIcon } from './settings';
+import type { ItemType } from './item-types';
+import { entrySubtitle, entryType, typedValues, type TypedValue } from './item-values';
 import {
   editEntry,
   fieldText,
@@ -62,6 +64,10 @@ export interface LoginSummary {
   insecure: boolean;
   /** The entry has TOTP settings. */
   hasTotp: boolean;
+  /** Item type (M10); pages only ever get logins. */
+  type: ItemType;
+  /** A typed item's list line (card network and last digits, a name, a network name). */
+  subtitle: string;
 }
 
 export interface LoginDetail extends LoginSummary {
@@ -70,6 +76,8 @@ export interface LoginDetail extends LoginSummary {
   additionalUrls: string[];
   created: number;
   modified: number;
+  /** A typed item's fields that hold a value; concealed ones without their value. */
+  fields: TypedValue[];
 }
 
 function hostOf(url: string): string {
@@ -231,6 +239,8 @@ export function loginCandidates(
   visitLiveEntries(
     db,
     (entry, group) => {
+      // Cards, identities, notes and Wi-Fi networks are never offered as page logins (M10).
+      if (entryType(entry) !== 'login') return;
       const onlyHttpGroup = groupOption(group, OPTION_ONLY_HTTP_AUTH);
       if (httpAuth && resolvedFlag(entry, group, OPTION_NOT_HTTP_AUTH)) return;
       out.push({
@@ -266,6 +276,7 @@ function groupNameOf(db: Kdbx, entry: KdbxEntry): string {
 }
 
 function summary(db: Kdbx, entry: KdbxEntry, priority = 0, insecure = false): LoginSummary {
+  const type = entryType(entry);
   return {
     id: entry.uuid.id,
     title: fieldText(entry, 'Title'),
@@ -275,6 +286,8 @@ function summary(db: Kdbx, entry: KdbxEntry, priority = 0, insecure = false): Lo
     priority,
     insecure,
     hasTotp: entryTotp(entry) !== null,
+    type,
+    subtitle: type === 'login' ? '' : entrySubtitle(entry, type),
   };
 }
 
@@ -363,12 +376,18 @@ export function needsAccessConfirmation(
   return entry ? checkAccess(entry, pageUrl, formUrl) !== 'allowed' : false;
 }
 
-/** Case-insensitive search over title, username, URL and notes (no secrets). */
+/**
+ * Case-insensitive search over title, username, URL and notes, and a typed
+ * item's list line (card network and last digits, a name), never secrets.
+ * With a type only items of that type come back (M10: the popup's type
+ * filter); an empty query then lists them all.
+ */
 export function searchLogins(
   db: Kdbx,
   query: string,
   limit = 50,
   browserKey?: string,
+  type?: ItemType,
 ): LoginSummary[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const rows: LoginSummary[] = [];
@@ -376,9 +395,12 @@ export function searchLogins(
     db,
     (entry) => {
       if (rows.length >= limit) return;
+      const entryKind = entryType(entry);
+      if (type !== undefined && entryKind !== type) return;
       const haystack = ['Title', 'UserName', 'URL', 'Notes']
         .map((name) => fieldText(entry, name))
         .concat(additionalUrls(entry))
+        .concat(entryKind === 'login' ? [] : [entrySubtitle(entry, entryKind)])
         .join('\n')
         .toLowerCase();
       if (words.every((word) => haystack.includes(word))) rows.push(summary(db, entry));
@@ -398,6 +420,7 @@ export function loginDetail(db: Kdbx, entryId: string): LoginDetail | null {
     additionalUrls: additionalUrls(entry),
     created: entry.times.creationTime?.getTime() ?? 0,
     modified: entry.times.lastModTime?.getTime() ?? 0,
+    fields: typedValues(entry),
   };
 }
 
@@ -421,7 +444,7 @@ export function findSameLogin(
   visitLiveEntries(
     db,
     (entry) => {
-      if (found) return;
+      if (found || entryType(entry) !== 'login') return;
       if (fieldText(entry, 'UserName') !== userName) return;
       const urls = [fieldText(entry, 'URL'), ...additionalUrls(entry)];
       if (urls.some((candidate) => isUrlIdentical(candidate, url))) found = entry.uuid.id;

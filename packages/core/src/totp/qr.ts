@@ -20,6 +20,21 @@ export function qrMatrix(text: string): QrMatrix {
   return { size: qr.getModuleCount(), isDark: (row, column) => qr.isDark(row, column) };
 }
 
+/**
+ * QR matrix for any text, as UTF-8 bytes (M10 Wi-Fi codes: network names and
+ * passwords may be Korean or carry emoji). The library's byte mode takes one
+ * character per byte, so the UTF-8 bytes go in as such characters.
+ */
+export function qrMatrixText(text: string): QrMatrix {
+  const bytes = new TextEncoder().encode(text);
+  let binary = '';
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  const qr = qrcode(0, 'M');
+  qr.addData(binary, 'Byte');
+  qr.make();
+  return { size: qr.getModuleCount(), isDark: (row, column) => qr.isDark(row, column) };
+}
+
 /** SVG path data drawing every dark module as a 1×1 square (viewBox 0 0 size size). */
 export function qrPath(matrix: QrMatrix): string {
   const parts: string[] = [];

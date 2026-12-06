@@ -4,11 +4,18 @@
  * of a GPL-3.0-or-later work). A 1PUX file is a zip with `export.data`
  * (JSON) and attachments under `files/<documentId>__<fileName>`; `fflate`
  * (MIT) reads the zip.
+ *
+ * Unlike KeePassXC, credit cards (category 002), secure notes (003),
+ * identities (004) and wireless routers (109) become typed items (M10,
+ * `HASKP_TYPE`): the fields the item forms and page fill use are read by
+ * their 1Password field id; every other field is kept as before.
  */
 import { unzipSync } from 'fflate';
 import * as kdbxweb from 'kdbxweb';
 import { fieldValue } from '../vault/entry-data';
 import { hasTotpFields } from '../totp/index';
+import { TYPE_ICONS, type ItemType } from '../vault/item-types';
+import { setEntryType } from '../vault/item-values';
 import type { Kdbx, KdbxEntry } from '../vault/kdbx';
 import { ImportBuilder } from './build';
 import { ImportError } from './errors';
@@ -51,6 +58,98 @@ export function unzip(bytes: Uint8Array): Record<string, Uint8Array> {
   }
 }
 
+/** 1Password categories (1PUX `categoryUuid`) that become typed items (M10). */
+const CATEGORY_TYPES: Record<string, ItemType> = {
+  '002': 'card',
+  '003': 'note',
+  '004': 'identity',
+  '109': 'wifi',
+};
+
+const CARD_BRAND_NAMES: Record<string, string> = {
+  visa: 'Visa',
+  mc: 'Mastercard',
+  mastercard: 'Mastercard',
+  amex: 'Amex',
+  discover: 'Discover',
+  diners: 'Diners Club',
+  jcb: 'JCB',
+  maestro: 'Maestro',
+  unionpay: 'UnionPay',
+};
+
+function wifiSecurity(value: string): string {
+  if (/^wpa3/i.test(value)) return 'WPA3';
+  if (/^wpa2/i.test(value)) return 'WPA2';
+  if (/^wpa/i.test(value)) return 'WPA';
+  if (/^wep/i.test(value)) return 'WEP';
+  if (/^(none|no)/i.test(value)) return 'None';
+  return value;
+}
+
+/**
+ * A 1Password field of a typed category as this project's fields (name,
+ * value, protected), or null to keep it under its section title.
+ */
+function typedFields(
+  type: ItemType,
+  id: string,
+  key: string,
+  value: unknown,
+): [string, string, boolean][] | null {
+  const plain = text(value);
+  if (type === 'card') {
+    if (id === 'cardholder') return [['card_cardholderName', plain, false]];
+    if (id === 'ccnum') return [['card_number', plain, true]];
+    if (id === 'cvv') return [['card_code', plain, true]];
+    if (id === 'pin') return [['card_pin', plain, true]];
+    if (id === 'type') {
+      return [['card_brand', CARD_BRAND_NAMES[plain.toLowerCase()] ?? plain, false]];
+    }
+    if (id === 'expiry' && key === 'monthYear') {
+      const match = /^(\d{4})(\d{2})$/.exec(plain);
+      return match
+        ? [
+            ['card_expMonth', match[2]!, false],
+            ['card_expYear', match[1]!, false],
+          ]
+        : null;
+    }
+  } else if (type === 'identity') {
+    const simple: Record<string, string> = {
+      firstname: 'identity_firstName',
+      initial: 'identity_middleName',
+      lastname: 'identity_lastName',
+      company: 'identity_company',
+      defphone: 'identity_phone',
+    };
+    if (Object.hasOwn(simple, id)) return [[simple[id]!, plain, false]];
+    if (id === 'email') {
+      return [['identity_email', isObject(value) ? text(value.email_address) : plain, false]];
+    }
+    if (id === 'birthdate' && key === 'date') {
+      const date = new Date(Number(value) * 1000);
+      return Number.isNaN(date.getTime())
+        ? null
+        : [['identity_birthDate', date.toISOString().slice(0, 10), false]];
+    }
+    if (id === 'address' && key === 'address' && isObject(value)) {
+      return [
+        ['identity_address1', text(value.street), false],
+        ['identity_city', text(value.city), false],
+        ['identity_state', text(value.state), false],
+        ['identity_postalCode', text(value.zip), false],
+        ['identity_country', text(value.country), false],
+      ];
+    }
+  } else if (type === 'wifi') {
+    if (id === 'network_name') return [['UserName', plain, false]];
+    if (id === 'wireless_password') return [['Password', plain, true]];
+    if (id === 'wireless_security') return [['wifi_security', wifiSecurity(plain), false]];
+  }
+  return null;
+}
+
 async function readItem(
   builder: ImportBuilder,
   item: Json,
@@ -60,6 +159,12 @@ async function readItem(
 ): Promise<void> {
   const overview = isObject(item.overview) ? item.overview : {};
   const details = isObject(item.details) ? item.details : {};
+  const category = text(item.categoryUuid);
+  const type = Object.hasOwn(CATEGORY_TYPES, category) ? CATEGORY_TYPES[category]! : null;
+  if (type) {
+    setEntryType(entry, type);
+    entry.icon = TYPE_ICONS[type];
+  }
   entry.fields.set('Title', text(overview.title));
   entry.fields.set('URL', text(overview.url));
   let extra = 1;
@@ -98,6 +203,17 @@ async function readItem(
       const key = Object.keys(valueMap)[0];
       if (key === undefined) continue;
       const value = valueMap[key];
+      const typed = type ? typedFields(type, text(rawField.id), key, value) : null;
+      if (typed) {
+        for (const [field, content, protect] of typed) {
+          if (!content) continue;
+          if (field === 'UserName') entry.fields.set('UserName', content);
+          else if (field === 'Password') {
+            entry.fields.set('Password', kdbxweb.ProtectedValue.fromString(content));
+          } else builder.attribute(entry, field, content, protect);
+        }
+        continue;
+      }
       if (key === 'totp') {
         if (!hasTotpFields(entry.fields.keys())) {
           builder.totp(entry, text(value));
