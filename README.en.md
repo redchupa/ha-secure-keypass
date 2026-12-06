@@ -127,6 +127,17 @@ Without HACS, unzip `ha_secure_keypass.zip` from the
    (`https://your_ha_url`), choose **Allow access**, then **Sign in with Home
    Assistant**
 
+### Passkeys for the Home Assistant login (optional)
+
+This integration keeps vaults and doesn't change how you sign in to Home
+Assistant. To sign in with a passkey too (Windows Hello, a security key),
+install [ha-webauthn-mfa](https://github.com/anrolosia/ha-webauthn-mfa)
+alongside it as its guide says; the two don't touch each other. If a passkey
+login doesn't work in the extension's sign-in window, sign in with your
+password or use a long-lived access token in the extension's options
+([details](docs/INSTALL.md#english)). This is separate from the passkeys that
+unlock a vault.
+
 Updating, removing and troubleshooting are covered in
 [docs/INSTALL.md](docs/INSTALL.md).
 

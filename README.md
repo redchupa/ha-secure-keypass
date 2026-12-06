@@ -87,6 +87,10 @@ HACS 없이 설치하려면 [릴리스](https://github.com/redchupa/ha-secure-ke
 2. 크롬 주소창에 `chrome://extensions` → 오른쪽 위 **개발자 모드** 켜기 → **압축해제된 확장 프로그램 로드** → 푼 폴더 선택
 3. 확장 옵션에서 Home Assistant 주소(`https://your_ha_url`)를 추가하고 **접근 허용** → **Home Assistant로 로그인**
 
+### Home Assistant 로그인에 패스키(선택)
+
+이 통합은 금고만 다루고 Home Assistant 로그인은 바꾸지 않습니다. 로그인도 패스키(Windows Hello, 보안 키 등)로 하려면 [ha-webauthn-mfa](https://github.com/anrolosia/ha-webauthn-mfa)를 그 안내대로 함께 설치하세요. 두 통합은 서로를 건드리지 않습니다. 확장의 로그인 창에서 패스키 로그인이 되지 않으면 비밀번호로 로그인하거나 확장 옵션에서 장기 액세스 토큰을 쓰세요([자세히](docs/INSTALL.md#home-assistant-로그인에-패스키선택)). 금고를 여는 간편 잠금 해제 패스키와는 별개입니다.
+
 업데이트, 삭제, 문제 해결까지 자세한 절차는 [docs/INSTALL.md](docs/INSTALL.md)에 있습니다.
 
 ## 처음 쓰기

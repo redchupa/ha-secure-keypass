@@ -150,7 +150,7 @@ HA 프런트엔드에는 HACS 카드 같은 서드파티 JS가 같은 영역에�
 HTTP에서는 브라우저가 WebCrypto를 주지 않고, 같은 네트워크의 공격자가 페이지에 스크립트를 주입할 수 있다. HTTP로 접속하면 패널은 잠금 해제 화면 대신 안내를 보여준다. 확장프로그램은 내용이 종단간 암호화되어 있으므로 LAN의 HTTP 주소도 허용하되 경고를 띄운다(부록 A-3).
 
 **D8. 서버 의존성 0, 프런트 의존성 최소·버전 고정.**
-비밀번호 관리자에서 공급망은 가장 큰 공격면이다. 허용 목록은 부록 C. 목록 밖 패키지를 추가하려면 사용자 승인이 필요하다.
+비밀번호 관리자에서 공급망은 가장 큰 공격면이다. 허용 목록은 부록 C. 목록 밖 패키지를 추가하려면 사용자 승인이 필요하다. M10의 명령줄 도구는 파이썬 표준 라이브러리만 쓰고(복호화는 사용자가 설치한 `keepassxc-cli`), 파이어폭스판 시험은 `web-ext`·`geckodriver` 없이 Node 내장 WebSocket으로 WebDriver BiDi를 쓴다(2026-12-06 사용자 결정, 부록 C 기록).
 
 **D9. 모노레포(npm workspaces) + 공용 `core`.**
 패널과 확장프로그램이 URL 매칭·생성기·TOTP·병합 로직을 따로 구현하면 동작이 어긋난다. 한 번 구현하고 한 번 테스트한다.
@@ -816,7 +816,7 @@ ha-secure-keypass/
 
 HA 로그인 패스키 내장(`webauthn_mfa`가 있으면 비활성 + 수리 항목) · 항목 유형(카드, 신원, 보안 메모, 와이파이)과 해당 자동 입력 · Firefox·Edge 포팅 · 파이썬 CLI
 
-(2026-12-06 사용자 결정 "모두 추천안으로": HA 로그인 패스키는 내장하지 않는다, 파이썬 CLI는 표준 라이브러리만 쓰고 복호화는 `keepassxc-cli`, 파이어폭스는 파이어폭스판만 Manifest V2 + 지속 배경 페이지. 아래 메모)
+(2026-12-06 사용자 결정 "모두 추천안으로", 네 가지: HA 로그인 패스키는 내장하지 않는다(부록 A-4 그대로, README·INSTALL·FAQ에 ha-webauthn-mfa를 함께 쓰는 법), 파이썬 CLI는 표준 라이브러리만 쓰고 복호화·편집·병합은 `keepassxc-cli`(공유 금고는 다루지 않는다), 파이어폭스는 파이어폭스판만 Manifest V2 + 지속 배경 페이지(페이지 안 계정 메뉴 없이 팝업·오른쪽 클릭·단축키로 입력), 파이어폭스판 시험은 새 패키지 없이 Node 내장 WebSocket + WebDriver BiDi(부록 C 그대로). 아래 메모)
 
 **구현 메모 — 항목 유형** (2026-12-06, 사용자 승인 "M10 시작해". 명세는 [docs/PROTOCOL.md](docs/PROTOCOL.md) §12)
 - 저장: 종류는 항목 사용자 데이터 `HASKP_TYPE`(§4.4)이고 값은 평범한 속성이다(`card_*`·`identity_*`·`wifi_*`, 카드 번호·보안 코드·PIN·신분증 번호는 보호 값). 로그인은 표시가 없고 모르는 값은 로그인으로 읽는다(이후 버전과 섞여도 잃지 않음). 와이파이는 네트워크 이름·비밀번호·공유기 주소를 표준 칸(`UserName`·`Password`·`URL`)에 둬 KeePassXC에서도 뜻이 통한다. 보안 메모는 `Notes`만이다. 이전 가져오기가 만든 `identity_name`·`identity_address`(합친 값)는 그대로 남는 평범한 속성이다(옮기지 않음)
@@ -1068,3 +1068,8 @@ ha-secure-keypass 프로젝트를 이어서 개발한다.
 - 새 패키지 없음. 이 부록을 `packages/core/test/supply-chain.test.ts`가 코드로 검사한다: 직접 의존성 허용 목록, 정확한 버전(`overrides` 포함), 번들에 들어가는 패키지 집합과 라이선스, npm 레지스트리 주소와 `sha512` 무결성, 설치 스크립트, CI의 `npm ci`·`npm audit`. 패키지를 더하거나 올리면 이 테스트와 부록을 함께 고쳐야 통과한다.
 - 기록 보완: M0부터 쓰던 간접 의존성 `@xmldom/xmldom` 0.8.15(`kdbxweb`, MIT, `overrides`로 고정)와 `@lit-labs/ssr-dom-shim` 1.6.0(`lit`, BSD-3-Clause)을 적는다. 번들에는 `fflate`가 두 판 들어간다(직접 0.8.3, `kdbxweb`의 0.7.5).
 - 위 표의 개발용 `eslint`는 쓰지 않는다(2026-12-01 기록).
+
+**목록 변경 기록** (2026-12-06, M10, 사용자 결정 "모두 추천안으로")
+- 새 패키지 없음. 파이어폭스판 e2e는 `web-ext`·`geckodriver`·`selenium-webdriver` 없이 Playwright가 받는 파이어폭스를 직접 띄우고 Node 24 내장 `WebSocket`으로 WebDriver BiDi `webExtension.install`을 쓴다(`e2e/firefox/bidi.ts`). 엣지 e2e는 Playwright의 `msedge` 채널로 CI 러너에 깔린 엣지를 쓴다
+- 명령줄 도구 `cli/haskp.py`는 파이썬 3.10 이상 표준 라이브러리만 쓴다(PyPI 배포 없음). 복호화·편집·병합은 사용자가 설치한 KeePassXC의 `keepassxc-cli`가 하며 저장소 의존성이 아니다. CI는 상호 운용 시험처럼 KeePassXC를 운영체제 패키지(`apt-get install keepassxc`)로 설치해 실제 병합을 시험한다
+- HA 로그인 패스키를 내장하지 않으므로(부록 A-4) 서버 쪽 WebAuthn 패키지(`webauthn` 등)를 들이지 않는다. 서버 런타임 의존성은 그대로 0이다
