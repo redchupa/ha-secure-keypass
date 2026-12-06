@@ -1,0 +1,95 @@
+{
+  "usage": "haskp {version}: cofres do HA Secure KeyPass na linha de comando\n\nUso: haskp [--server URL] [--cafile ARQUIVO] [--allow-http] [--keepassxc-cli CAMINHO] COMANDO ...\n\nEntrar\n  login                   Salvar o endereço do Home Assistant e um token de acesso de longa duração\n  logout                  Apagar o token salvo\n\nHome Assistant (sem senha mestra)\n  info                    Versão e limites da integração\n  vaults                  Seus cofres\n  pull COFRE              Baixar o arquivo criptografado do cofre\n  backups COFRE           Os backups do cofre\n  backup-get COFRE REV    Baixar um backup (criptografado)\n  restore COFRE REV       Tornar um backup o cofre atual\n  devices                 Navegadores conectados\n  revoke NAVEGADOR        Revogar um navegador (encerrar a sessão dele)\n  lock-all                Bloquear seus cofres em todos os painéis e navegadores abertos\n\nEntradas: o keepassxc-cli do KeePassXC abre uma cópia e pede a senha mestra\n  COMANDO COFRE [ARGS]    ls, show, search, clip, add, edit, rm, mv, mkdir, rmdir,\n                          analyze, export, merge, db-info, db-edit, attachment-*\n  open COFRE              Uma sessão interativa do keepassxc-cli\n  db-create NOME          Um cofre novo\n  import XML NOME         Um cofre novo a partir de um arquivo XML do KeePass\n  generate, diceware, estimate   Repassados ao keepassxc-cli\n  help COMANDO            A ajuda do keepassxc-cli para um comando\n\nCOFRE é o nome ou o id de um cofre. info, vaults, backups e devices aceitam\n--json; pull e backup-get aceitam -o ARQUIVO e --force; restore e revoke aceitam\n--yes. Uma cópia alterada pelo keepassxc-cli é enviada; se nesse meio-tempo o\ncofre mudou no Home Assistant, o keepassxc-cli merge junta os dois antes.\nO token vem de HASKP_TOKEN ou do arquivo que o haskp login grava.",
+  "cancelled": "Nada foi alterado.",
+  "saved_file": "{path} foi salvo (criptografado: abra no KeePassXC com a senha mestra do cofre).",
+  "login": {
+    "server_prompt": "Endereço do Home Assistant (https://…): ",
+    "token_hint": "Crie um token no Home Assistant: seu perfil › Segurança › Tokens de acesso de longa duração.",
+    "token_prompt": "Token de acesso de longa duração (não aparece enquanto você digita): ",
+    "saved": "Conectado: HA Secure KeyPass {version} em {server}. O token foi salvo onde só você pode lê-lo."
+  },
+  "logout": {
+    "done": "O token salvo foi apagado. Ele continua válido até você excluí-lo no seu perfil do Home Assistant.",
+    "nothing": "Nenhum token salvo."
+  },
+  "info": {
+    "line": "HA Secure KeyPass {version} · API {api} · até {vaults} cofres de {size} cada"
+  },
+  "columns": {
+    "id": "ID",
+    "revision": "Revisão",
+    "size": "Tamanho",
+    "updated": "Alterado",
+    "name": "Nome",
+    "created": "Criado",
+    "last_used": "Último uso",
+    "client": "Cliente"
+  },
+  "vaults": {
+    "shared": "compartilhado",
+    "none": "Ainda não há cofres. Crie um no painel ou com: haskp db-create NOME"
+  },
+  "backups": {
+    "none": "Ainda não há backups."
+  },
+  "devices": {
+    "none": "Nenhum navegador conectado."
+  },
+  "restore": {
+    "confirm": "Tornar a revisão {revision} de {name} o cofre atual? A versão atual continua nos backups. [y/N] ",
+    "done": "A revisão {revision} foi restaurada. O cofre agora está na revisão {new}."
+  },
+  "revoke": {
+    "confirm": "Revogar {name}? Os cofres abertos nele são bloqueados e será preciso entrar de novo. [y/N] ",
+    "done": "{name} foi revogado."
+  },
+  "lock_all": {
+    "done": "Seus cofres foram bloqueados em todos os painéis e navegadores abertos."
+  },
+  "create": {
+    "done": "{name} foi adicionado ao Home Assistant (id {id})."
+  },
+  "sync": {
+    "uploaded": "Salvo no Home Assistant: {name}, revisão {revision}.",
+    "conflict": "{name} mudou no Home Assistant nesse meio-tempo (agora revisão {revision}). O keepassxc-cli merge junta os dois e pede a senha mestra de novo.",
+    "already": "{name} no Home Assistant já tem estas alterações.",
+    "key_question": "Você alterou a chave mestra nesta sessão (db-edit)? [y/N] ",
+    "key_again": "A mesma alteração da chave mestra está sendo feita de novo na revisão mais recente de {name}.",
+    "key_not_kept": "Suas entradas foram juntadas à revisão mais recente, que mantém a chave mestra dela. Para alterá-la, execute: haskp db-edit \"{vault}\" --set-password"
+  },
+  "errors": {
+    "token_refused": "O Home Assistant recusou o token de acesso. Entre de novo com: haskp login",
+    "not_found": "Não encontrado no Home Assistant (o cofre, o backup ou a integração).",
+    "too_large": "O arquivo do cofre é maior do que a integração permite.",
+    "rate_limited": "Solicitações demais. Tente de novo daqui a um minuto.",
+    "not_loaded": "O HA Secure KeyPass não está carregado neste Home Assistant.",
+    "http": "O Home Assistant respondeu {status} ({code}).",
+    "quota": "Seu espaço de cofres no Home Assistant está cheio.",
+    "forbidden": "Sua conta do Home Assistant não pode fazer isso.",
+    "no_token": "Não há token de acesso. Execute haskp login ou defina HASKP_TOKEN.",
+    "token_file_open": "Outros usuários podem ler {path}. Permita o acesso só a você (chmod 600) e tente de novo.",
+    "bad_server": "Não é um endereço do Home Assistant: {server}. Informe só o esquema, o host e a porta, como https://ha.example.com:8123",
+    "plain_http": "{server} usa HTTP sem criptografia, então o token de acesso trafegaria desprotegido. Use https, ou acrescente --allow-http se você aceitar isso.",
+    "cafile": "Não foi possível ler o arquivo de certificado {path}: {reason}",
+    "checksum": "O arquivo baixado não confere com a soma de verificação. Nada foi alterado.",
+    "certificate": "O certificado de {server} não é confiável: {reason}. Para uma autoridade certificadora privada, use --cafile.",
+    "unreachable": "Não foi possível acessar {server}: {reason}",
+    "protocol": "Resposta inesperada do Home Assistant ({detail}).",
+    "ws": "O Home Assistant recusou a solicitação: {message} ({code}).",
+    "no_server": "Não há endereço do Home Assistant. Execute haskp login, ou informe --server ou HASKP_SERVER.",
+    "kept_copy": "Sua cópia alterada de {vault} foi guardada (criptografada) em {path}. Junte-a depois com: haskp merge \"{vault}\" \"{path}\"",
+    "keepassxc_missing": "O keepassxc-cli não foi encontrado. Instale o KeePassXC, ou informe o caminho com --keepassxc-cli ou HASKP_KEEPASSXC_CLI.",
+    "no_vault": "Não há nenhum cofre chamado {name}.",
+    "ambiguous_vault": "Há mais de um cofre chamado {name}. Use o id: {ids}",
+    "shared_vault": "{name} é compartilhado. Abra-o no painel ou na extensão do navegador: a chave dele é selada para cada pessoa.",
+    "not_kdbx": "O arquivo não é um banco de dados KDBX. Nada foi enviado.",
+    "merge_failed": "O keepassxc-cli não conseguiu juntar as duas versões.",
+    "too_many_conflicts": "O cofre não parou de mudar no Home Assistant. Tente de novo.",
+    "no_device": "Não há nenhum navegador conectado chamado {name}.",
+    "os": "{reason}",
+    "usage": "Argumentos incorretos. Veja: haskp help",
+    "file_exists": "{path} já existe. Acrescente --force para substituí-lo, ou use -o para escolher outro arquivo.",
+    "session_only": "{command} só funciona dentro do haskp open.",
+    "unknown_command": "Comando desconhecido: {command}. Veja: haskp help"
+  }
+}

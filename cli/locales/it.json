@@ -1,0 +1,95 @@
+{
+  "usage": "haskp {version}: le casseforti di HA Secure KeyPass dalla riga di comando\n\nUso: haskp [--server URL] [--cafile FILE] [--allow-http] [--keepassxc-cli PERCORSO] COMANDO ...\n\nAccesso\n  login                   Salva l'indirizzo di Home Assistant e un token di accesso a lunga durata\n  logout                  Elimina il token salvato\n\nHome Assistant (senza password principale)\n  info                    Versione e limiti dell'integrazione\n  vaults                  Le tue casseforti\n  pull CASSAFORTE         Scarica il file cifrato della cassaforte\n  backups CASSAFORTE      I backup della cassaforte\n  backup-get CASSAFORTE REV   Scarica un backup (cifrato)\n  restore CASSAFORTE REV  Rende un backup la cassaforte attuale\n  devices                 Browser collegati\n  revoke BROWSER          Revoca un browser (lo disconnette)\n  lock-all                Blocca le tue casseforti in tutti i pannelli e browser aperti\n\nVoci: keepassxc-cli di KeePassXC apre una copia e chiede la password principale\n  COMANDO CASSAFORTE [ARGS]   ls, show, search, clip, add, edit, rm, mv, mkdir, rmdir,\n                          analyze, export, merge, db-info, db-edit, attachment-*\n  open CASSAFORTE         Una sessione interattiva di keepassxc-cli\n  db-create NOME          Una nuova cassaforte\n  import XML NOME         Una nuova cassaforte da un file XML di KeePass\n  generate, diceware, estimate   Passati così come sono a keepassxc-cli\n  help COMANDO            L'aiuto di keepassxc-cli per un comando\n\nCASSAFORTE è il nome o l'id di una cassaforte. info, vaults, backups e devices\naccettano --json; pull e backup-get accettano -o FILE e --force; restore e revoke\naccettano --yes. Una copia modificata da keepassxc-cli viene caricata; se nel\nfrattempo la cassaforte è cambiata in Home Assistant, keepassxc-cli merge unisce\nprima le due.\nIl token viene da HASKP_TOKEN o dal file scritto da haskp login.",
+  "cancelled": "Non è stato cambiato nulla.",
+  "saved_file": "{path} salvato (cifrato: aprilo con KeePassXC e la password principale della cassaforte).",
+  "login": {
+    "server_prompt": "Indirizzo di Home Assistant (https://…): ",
+    "token_hint": "Crea un token in Home Assistant: il tuo profilo › Sicurezza › Token di accesso a lunga durata.",
+    "token_prompt": "Token di accesso a lunga durata (non viene mostrato mentre scrivi): ",
+    "saved": "Accesso eseguito: HA Secure KeyPass {version} su {server}. Il token è salvato dove solo tu puoi leggerlo."
+  },
+  "logout": {
+    "done": "Il token salvato è stato eliminato. Resta valido finché non lo elimini nel tuo profilo di Home Assistant.",
+    "nothing": "Nessun token salvato."
+  },
+  "info": {
+    "line": "HA Secure KeyPass {version} · API {api} · fino a {vaults} casseforti da {size} ciascuna"
+  },
+  "columns": {
+    "id": "ID",
+    "revision": "Revisione",
+    "size": "Dimensione",
+    "updated": "Modificata",
+    "name": "Nome",
+    "created": "Creata",
+    "last_used": "Ultimo uso",
+    "client": "Client"
+  },
+  "vaults": {
+    "shared": "condivisa",
+    "none": "Ancora nessuna cassaforte. Creane una nel pannello o con: haskp db-create NOME"
+  },
+  "backups": {
+    "none": "Ancora nessun backup."
+  },
+  "devices": {
+    "none": "Nessun browser collegato."
+  },
+  "restore": {
+    "confirm": "Rendere la revisione {revision} di {name} la cassaforte attuale? La versione attuale resta nei backup. [y/N] ",
+    "done": "Revisione {revision} ripristinata. La cassaforte ora è alla revisione {new}."
+  },
+  "revoke": {
+    "confirm": "Revocare {name}? Le sue casseforti aperte vengono bloccate e dovrà accedere di nuovo. [y/N] ",
+    "done": "{name} è stato revocato."
+  },
+  "lock_all": {
+    "done": "Le tue casseforti sono bloccate in tutti i pannelli e browser aperti."
+  },
+  "create": {
+    "done": "{name} aggiunta a Home Assistant (id {id})."
+  },
+  "sync": {
+    "uploaded": "Salvato in Home Assistant: {name}, revisione {revision}.",
+    "conflict": "Nel frattempo {name} è cambiata in Home Assistant (ora revisione {revision}). keepassxc-cli merge unisce le due versioni e chiede di nuovo la password principale.",
+    "already": "{name} in Home Assistant contiene già queste modifiche.",
+    "key_question": "Hai cambiato la chiave principale in questa sessione (db-edit)? [y/N] ",
+    "key_again": "La stessa modifica della chiave principale viene ripetuta sulla revisione più recente di {name}.",
+    "key_not_kept": "Le tue voci sono state unite nella revisione più recente, che mantiene la sua chiave principale. Per cambiarla, esegui: haskp db-edit \"{vault}\" --set-password"
+  },
+  "errors": {
+    "token_refused": "Home Assistant ha rifiutato il token di accesso. Accedi di nuovo con: haskp login",
+    "not_found": "Non trovato in Home Assistant (la cassaforte, il backup o l'integrazione).",
+    "too_large": "Il file della cassaforte è più grande di quanto l'integrazione consenta.",
+    "rate_limited": "Troppe richieste. Riprova tra un minuto.",
+    "not_loaded": "HA Secure KeyPass non è caricato in questo Home Assistant.",
+    "http": "Home Assistant ha risposto {status} ({code}).",
+    "quota": "Il tuo spazio per le casseforti in Home Assistant è pieno.",
+    "forbidden": "Il tuo account di Home Assistant non può farlo.",
+    "no_token": "Nessun token di accesso. Esegui haskp login o imposta HASKP_TOKEN.",
+    "token_file_open": "Altri utenti possono leggere {path}. Consenti l'accesso solo a te (chmod 600) e riprova.",
+    "bad_server": "Non è un indirizzo di Home Assistant: {server}. Indica solo schema, host e porta, ad esempio https://ha.example.com:8123",
+    "plain_http": "{server} usa HTTP non cifrato, quindi il token di accesso viaggerebbe in chiaro. Usa https, oppure aggiungi --allow-http se lo accetti.",
+    "cafile": "Impossibile leggere il file del certificato {path}: {reason}",
+    "checksum": "Il file scaricato non corrisponde al suo checksum. Non è stato cambiato nulla.",
+    "certificate": "Il certificato di {server} non è attendibile: {reason}. Per un'autorità di certificazione privata usa --cafile.",
+    "unreachable": "Impossibile raggiungere {server}: {reason}",
+    "protocol": "Risposta inattesa da Home Assistant ({detail}).",
+    "ws": "Home Assistant ha rifiutato la richiesta: {message} ({code}).",
+    "no_server": "Nessun indirizzo di Home Assistant. Esegui haskp login, oppure indica --server o HASKP_SERVER.",
+    "kept_copy": "La tua copia modificata di {vault} è conservata (cifrata) in {path}. Uniscila più tardi con: haskp merge \"{vault}\" \"{path}\"",
+    "keepassxc_missing": "keepassxc-cli non è stato trovato. Installa KeePassXC, oppure indica il percorso con --keepassxc-cli o HASKP_KEEPASSXC_CLI.",
+    "no_vault": "Nessuna cassaforte di nome {name}.",
+    "ambiguous_vault": "Più di una cassaforte si chiama {name}. Usa il suo id: {ids}",
+    "shared_vault": "{name} è condivisa. Aprila nel pannello o nell'estensione del browser: la sua chiave è sigillata per ogni persona.",
+    "not_kdbx": "Il file non è un database KDBX. Non è stato caricato nulla.",
+    "merge_failed": "keepassxc-cli non è riuscito a unire le due versioni.",
+    "too_many_conflicts": "La cassaforte ha continuato a cambiare in Home Assistant. Riprova.",
+    "no_device": "Nessun browser collegato di nome {name}.",
+    "os": "{reason}",
+    "usage": "Argomenti errati. Vedi: haskp help",
+    "file_exists": "{path} esiste già. Aggiungi --force per sostituirlo, oppure usa -o per scegliere un altro file.",
+    "session_only": "{command} funziona solo dentro haskp open.",
+    "unknown_command": "Comando sconosciuto: {command}. Vedi: haskp help"
+  }
+}

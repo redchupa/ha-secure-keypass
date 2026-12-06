@@ -1,0 +1,95 @@
+{
+  "usage": "haskp {version}: コマンドラインで使う HA Secure KeyPass の保管庫\n\n使い方: haskp [--server URL] [--cafile ファイル] [--allow-http] [--keepassxc-cli パス] コマンド ...\n\nサインイン\n  login                   Home Assistant のアドレスと長期アクセストークンを保存\n  logout                  保存したトークンを削除\n\nHome Assistant（マスターパスワード不要）\n  info                    統合のバージョンと上限\n  vaults                  自分の保管庫\n  pull 保管庫             暗号化された保管庫ファイルをダウンロード\n  backups 保管庫          保管庫のバックアップ\n  backup-get 保管庫 REV   バックアップをダウンロード（暗号化済み）\n  restore 保管庫 REV      バックアップを現在の保管庫にする\n  devices                 接続済みのブラウザー\n  revoke ブラウザー       ブラウザーを取り消す（サインアウト）\n  lock-all                開いているすべてのパネルとブラウザーで自分の保管庫をロック\n\nエントリー: KeePassXC の keepassxc-cli がコピーを開き、マスターパスワードを尋ねます\n  コマンド 保管庫 [引数]  ls, show, search, clip, add, edit, rm, mv, mkdir, rmdir,\n                          analyze, export, merge, db-info, db-edit, attachment-*\n  open 保管庫             keepassxc-cli の対話セッション\n  db-create 名前          新しい保管庫\n  import XML 名前         KeePass XML ファイルから新しい保管庫\n  generate, diceware, estimate   そのまま keepassxc-cli に渡す\n  help コマンド           そのコマンドの keepassxc-cli ヘルプ\n\n保管庫は名前か ID で指定します。info, vaults, backups, devices は --json を、\npull と backup-get は -o ファイルと --force を、restore と revoke は --yes を受け付けます。\nkeepassxc-cli が変更したコピーはアップロードされます。その間に Home Assistant の\n保管庫が変わっていた場合は、先に keepassxc-cli merge で両方をまとめます。\nトークンは HASKP_TOKEN か、haskp login が保存したファイルから読みます。",
+  "cancelled": "何も変更しませんでした。",
+  "saved_file": "{path} に保存しました（暗号化済み: KeePassXC で保管庫のマスターパスワードを使って開いてください）。",
+  "login": {
+    "server_prompt": "Home Assistant のアドレス (https://…): ",
+    "token_hint": "Home Assistant の「プロフィール › セキュリティ › 長期アクセストークン」でトークンを作成してください。",
+    "token_prompt": "長期アクセストークン（入力は表示されません）: ",
+    "saved": "サインインしました: {server} の HA Secure KeyPass {version}。トークンは自分だけが読める場所に保存しました。"
+  },
+  "logout": {
+    "done": "保存したトークンを削除しました。トークン自体は Home Assistant のプロフィールで削除するまで有効です。",
+    "nothing": "保存したトークンはありません。"
+  },
+  "info": {
+    "line": "HA Secure KeyPass {version} · API {api} · 保管庫は最大 {vaults} 個、各 {size} まで"
+  },
+  "columns": {
+    "id": "ID",
+    "revision": "リビジョン",
+    "size": "サイズ",
+    "updated": "変更日時",
+    "name": "名前",
+    "created": "作成日時",
+    "last_used": "最終使用",
+    "client": "クライアント"
+  },
+  "vaults": {
+    "shared": "共有",
+    "none": "保管庫はまだありません。パネルか次のコマンドで作成してください: haskp db-create 名前"
+  },
+  "backups": {
+    "none": "バックアップはまだありません。"
+  },
+  "devices": {
+    "none": "接続済みのブラウザーはありません。"
+  },
+  "restore": {
+    "confirm": "{name} のリビジョン {revision} を現在の保管庫にしますか？今のバージョンはバックアップに残ります。[y/N] ",
+    "done": "リビジョン {revision} を復元しました。保管庫は現在リビジョン {new} です。"
+  },
+  "revoke": {
+    "confirm": "{name} を取り消しますか？開いている保管庫はロックされ、もう一度サインインが必要になります。[y/N] ",
+    "done": "{name} を取り消しました。"
+  },
+  "lock_all": {
+    "done": "開いているすべてのパネルとブラウザーで自分の保管庫をロックしました。"
+  },
+  "create": {
+    "done": "{name} を Home Assistant に追加しました（ID {id}）。"
+  },
+  "sync": {
+    "uploaded": "Home Assistant に保存しました: {name}、リビジョン {revision}。",
+    "conflict": "その間に Home Assistant で {name} が変更されました（現在リビジョン {revision}）。keepassxc-cli merge で両方をまとめます。マスターパスワードをもう一度尋ねます。",
+    "already": "Home Assistant の {name} にはすでにこの変更があります。",
+    "key_question": "このセッションでマスターキーを変更しましたか（db-edit）？[y/N] ",
+    "key_again": "{name} の最新リビジョンに同じマスターキーの変更をもう一度行います。",
+    "key_not_kept": "エントリーは最新リビジョンにまとめました。そのリビジョンのマスターキーはそのままです。変更するには次を実行してください: haskp db-edit \"{vault}\" --set-password"
+  },
+  "errors": {
+    "token_refused": "Home Assistant がアクセストークンを拒否しました。もう一度サインインしてください: haskp login",
+    "not_found": "Home Assistant で見つかりません（保管庫、バックアップ、または統合）。",
+    "too_large": "保管庫ファイルが統合の上限より大きいです。",
+    "rate_limited": "リクエストが多すぎます。1 分後にもう一度試してください。",
+    "not_loaded": "この Home Assistant では HA Secure KeyPass が読み込まれていません。",
+    "http": "Home Assistant の応答: {status}（{code}）。",
+    "quota": "Home Assistant の保管庫の保存容量がいっぱいです。",
+    "forbidden": "あなたの Home Assistant アカウントではこの操作はできません。",
+    "no_token": "アクセストークンがありません。haskp login を実行するか、HASKP_TOKEN を設定してください。",
+    "token_file_open": "ほかのユーザーが {path} を読めます。自分だけが読めるようにして（chmod 600）もう一度試してください。",
+    "bad_server": "Home Assistant のアドレスではありません: {server}。https://ha.example.com:8123 のようにスキーム、ホスト、ポートだけを指定してください。",
+    "plain_http": "{server} は暗号化されていない HTTP なので、アクセストークンがそのまま送られます。https を使うか、それを受け入れる場合は --allow-http を付けてください。",
+    "cafile": "証明書ファイル {path} を読めませんでした: {reason}",
+    "checksum": "ダウンロードしたファイルがチェックサムと一致しません。何も変更しませんでした。",
+    "certificate": "{server} の証明書は信頼できません: {reason}。プライベート認証局の場合は --cafile を使ってください。",
+    "unreachable": "{server} に接続できませんでした: {reason}",
+    "protocol": "Home Assistant から予期しない応答がありました（{detail}）。",
+    "ws": "Home Assistant がリクエストを拒否しました: {message}（{code}）。",
+    "no_server": "Home Assistant のアドレスがありません。haskp login を実行するか、--server か HASKP_SERVER を指定してください。",
+    "kept_copy": "変更した {vault} のコピーを {path} に（暗号化したまま）残しました。あとで次のコマンドでまとめてください: haskp merge \"{vault}\" \"{path}\"",
+    "keepassxc_missing": "keepassxc-cli が見つかりません。KeePassXC をインストールするか、--keepassxc-cli か HASKP_KEEPASSXC_CLI でパスを指定してください。",
+    "no_vault": "{name} という保管庫はありません。",
+    "ambiguous_vault": "{name} という保管庫が複数あります。ID を使ってください: {ids}",
+    "shared_vault": "{name} は共有の保管庫です。パネルかブラウザー拡張機能で開いてください。保管庫のキーは人ごとに封印されています。",
+    "not_kdbx": "KDBX データベースではありません。何もアップロードしませんでした。",
+    "merge_failed": "keepassxc-cli は 2 つのバージョンをまとめられませんでした。",
+    "too_many_conflicts": "Home Assistant で保管庫が変わり続けました。もう一度試してください。",
+    "no_device": "{name} という接続済みのブラウザーはありません。",
+    "os": "{reason}",
+    "usage": "引数が正しくありません。使い方: haskp help",
+    "file_exists": "{path} はすでにあります。置き換えるには --force を、別のファイルにするには -o を使ってください。",
+    "session_only": "{command} は haskp open の中でのみ使えます。",
+    "unknown_command": "不明なコマンド: {command}。使い方: haskp help"
+  }
+}

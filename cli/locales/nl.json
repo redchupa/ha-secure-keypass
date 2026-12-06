@@ -1,0 +1,95 @@
+{
+  "usage": "haskp {version}: HA Secure KeyPass-kluizen op de opdrachtregel\n\nGebruik: haskp [--server URL] [--cafile BESTAND] [--allow-http] [--keepassxc-cli PAD] OPDRACHT ...\n\nAanmelden\n  login                   Het Home Assistant-adres en een toegangstoken met lange levensduur opslaan\n  logout                  Het opgeslagen token verwijderen\n\nHome Assistant (geen hoofdwachtwoord nodig)\n  info                    Versie en limieten van de integratie\n  vaults                  Je kluizen\n  pull KLUIS              Het versleutelde kluisbestand downloaden\n  backups KLUIS           De back-ups van de kluis\n  backup-get KLUIS REV    Een back-up downloaden (versleuteld)\n  restore KLUIS REV       Een back-up de huidige kluis maken\n  devices                 Verbonden browsers\n  revoke BROWSER          Een browser intrekken (afmelden)\n  lock-all                Je kluizen vergrendelen in alle open panelen en browsers\n\nItems: keepassxc-cli van KeePassXC opent een kopie en vraagt om het hoofdwachtwoord\n  OPDRACHT KLUIS [ARGS]   ls, show, search, clip, add, edit, rm, mv, mkdir, rmdir,\n                          analyze, export, merge, db-info, db-edit, attachment-*\n  open KLUIS              Een interactieve keepassxc-cli-sessie\n  db-create NAAM          Een nieuwe kluis\n  import XML NAAM         Een nieuwe kluis uit een KeePass-XML-bestand\n  generate, diceware, estimate   Ongewijzigd doorgegeven aan keepassxc-cli\n  help OPDRACHT           De keepassxc-cli-hulp bij een opdracht\n\nKLUIS is de naam of het id van een kluis. info, vaults, backups en devices\nnemen --json; pull en backup-get nemen -o BESTAND en --force; restore en revoke\nnemen --yes. Een kopie die keepassxc-cli heeft gewijzigd, wordt geüpload; is de\nkluis intussen in Home Assistant gewijzigd, dan voegt keepassxc-cli merge eerst\nbeide samen.\nHet token komt uit HASKP_TOKEN of uit het bestand dat haskp login schrijft.",
+  "cancelled": "Er is niets gewijzigd.",
+  "saved_file": "{path} opgeslagen (versleuteld: open het met KeePassXC en het hoofdwachtwoord van de kluis).",
+  "login": {
+    "server_prompt": "Home Assistant-adres (https://…): ",
+    "token_hint": "Maak een token in Home Assistant: je profiel › Beveiliging › Toegangstokens met lange levensduur.",
+    "token_prompt": "Toegangstoken met lange levensduur (niet zichtbaar tijdens het typen): ",
+    "saved": "Aangemeld: HA Secure KeyPass {version} op {server}. Het token is opgeslagen waar alleen jij het kunt lezen."
+  },
+  "logout": {
+    "done": "Het opgeslagen token is verwijderd. Het blijft geldig tot je het in je Home Assistant-profiel verwijdert.",
+    "nothing": "Geen opgeslagen token."
+  },
+  "info": {
+    "line": "HA Secure KeyPass {version} · API {api} · tot {vaults} kluizen van elk {size}"
+  },
+  "columns": {
+    "id": "ID",
+    "revision": "Revisie",
+    "size": "Grootte",
+    "updated": "Gewijzigd",
+    "name": "Naam",
+    "created": "Gemaakt",
+    "last_used": "Laatst gebruikt",
+    "client": "Client"
+  },
+  "vaults": {
+    "shared": "gedeeld",
+    "none": "Nog geen kluizen. Maak er een in het paneel of met: haskp db-create NAAM"
+  },
+  "backups": {
+    "none": "Nog geen back-ups."
+  },
+  "devices": {
+    "none": "Geen verbonden browsers."
+  },
+  "restore": {
+    "confirm": "Revisie {revision} van {name} de huidige kluis maken? De huidige versie blijft bij de back-ups. [y/N] ",
+    "done": "Revisie {revision} teruggezet. De kluis staat nu op revisie {new}."
+  },
+  "revoke": {
+    "confirm": "{name} intrekken? De geopende kluizen daarin worden vergrendeld en er moet opnieuw worden aangemeld. [y/N] ",
+    "done": "{name} is ingetrokken."
+  },
+  "lock_all": {
+    "done": "Je kluizen zijn vergrendeld in alle open panelen en browsers."
+  },
+  "create": {
+    "done": "{name} is toegevoegd aan Home Assistant (id {id})."
+  },
+  "sync": {
+    "uploaded": "Opgeslagen in Home Assistant: {name}, revisie {revision}.",
+    "conflict": "{name} is intussen in Home Assistant gewijzigd (nu revisie {revision}). keepassxc-cli merge voegt beide samen en vraagt opnieuw om het hoofdwachtwoord.",
+    "already": "{name} in Home Assistant bevat deze wijzigingen al.",
+    "key_question": "Heb je in deze sessie de hoofdsleutel gewijzigd (db-edit)? [y/N] ",
+    "key_again": "Dezelfde wijziging van de hoofdsleutel wordt herhaald op de nieuwste revisie van {name}.",
+    "key_not_kept": "Je items zijn samengevoegd in de nieuwste revisie, die haar hoofdsleutel houdt. Wijzig die met: haskp db-edit \"{vault}\" --set-password"
+  },
+  "errors": {
+    "token_refused": "Home Assistant heeft het toegangstoken geweigerd. Meld je opnieuw aan met: haskp login",
+    "not_found": "Niet gevonden in Home Assistant (de kluis, de back-up of de integratie).",
+    "too_large": "Het kluisbestand is groter dan de integratie toestaat.",
+    "rate_limited": "Te veel verzoeken. Probeer het over een minuut opnieuw.",
+    "not_loaded": "HA Secure KeyPass is niet geladen in deze Home Assistant.",
+    "http": "Home Assistant antwoordde {status} ({code}).",
+    "quota": "Je kluisopslag in Home Assistant is vol.",
+    "forbidden": "Je Home Assistant-account mag dat niet.",
+    "no_token": "Geen toegangstoken. Voer haskp login uit of stel HASKP_TOKEN in.",
+    "token_file_open": "Andere gebruikers kunnen {path} lezen. Geef alleen jezelf toegang (chmod 600) en probeer het opnieuw.",
+    "bad_server": "Geen Home Assistant-adres: {server}. Geef alleen schema, host en poort op, zoals https://ha.example.com:8123",
+    "plain_http": "{server} gebruikt onversleuteld HTTP, waardoor het toegangstoken onbeschermd verstuurd zou worden. Gebruik https, of voeg --allow-http toe als je dat accepteert.",
+    "cafile": "Het certificaatbestand {path} kon niet worden gelezen: {reason}",
+    "checksum": "Het gedownloade bestand komt niet overeen met de controlesom. Er is niets gewijzigd.",
+    "certificate": "Het certificaat van {server} wordt niet vertrouwd: {reason}. Gebruik --cafile voor een eigen certificaatautoriteit.",
+    "unreachable": "{server} is niet bereikbaar: {reason}",
+    "protocol": "Onverwacht antwoord van Home Assistant ({detail}).",
+    "ws": "Home Assistant heeft het verzoek geweigerd: {message} ({code}).",
+    "no_server": "Geen Home Assistant-adres. Voer haskp login uit, of geef --server of HASKP_SERVER op.",
+    "kept_copy": "Je gewijzigde kopie van {vault} is (versleuteld) bewaard in {path}. Voeg die later samen met: haskp merge \"{vault}\" \"{path}\"",
+    "keepassxc_missing": "keepassxc-cli is niet gevonden. Installeer KeePassXC, of geef het pad op met --keepassxc-cli of HASKP_KEEPASSXC_CLI.",
+    "no_vault": "Geen kluis met de naam {name}.",
+    "ambiguous_vault": "Meer dan één kluis heet {name}. Gebruik het id: {ids}",
+    "shared_vault": "{name} is gedeeld. Open hem in het paneel of de browserextensie: zijn sleutel is voor iedere persoon apart verzegeld.",
+    "not_kdbx": "Het bestand is geen KDBX-database. Er is niets geüpload.",
+    "merge_failed": "keepassxc-cli kon de twee versies niet samenvoegen.",
+    "too_many_conflicts": "De kluis bleef in Home Assistant veranderen. Probeer het opnieuw.",
+    "no_device": "Geen verbonden browser met de naam {name}.",
+    "os": "{reason}",
+    "usage": "Verkeerde argumenten. Zie: haskp help",
+    "file_exists": "{path} bestaat al. Voeg --force toe om het te vervangen, of kies met -o een ander bestand.",
+    "session_only": "{command} werkt alleen binnen haskp open.",
+    "unknown_command": "Onbekende opdracht: {command}. Zie: haskp help"
+  }
+}

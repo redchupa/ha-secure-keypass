@@ -1,0 +1,95 @@
+{
+  "usage": "haskp {version}: HA Secure KeyPass vaults on the command line\n\nUsage: haskp [--server URL] [--cafile FILE] [--allow-http] [--keepassxc-cli PATH] COMMAND ...\n\nSign in\n  login                   Save the Home Assistant address and a long-lived access token\n  logout                  Delete the saved token\n\nHome Assistant (no master password needed)\n  info                    Integration version and limits\n  vaults                  Your vaults\n  pull VAULT              Download the encrypted vault file\n  backups VAULT           The vault's backups\n  backup-get VAULT REV    Download a backup (encrypted)\n  restore VAULT REV       Make a backup the current vault\n  devices                 Connected browsers\n  revoke DEVICE           Sign a browser out\n  lock-all                Lock your vaults in every open panel and browser\n\nEntries: KeePassXC's keepassxc-cli opens a copy and asks for the master password\n  COMMAND VAULT [ARGS]    ls, show, search, clip, add, edit, rm, mv, mkdir, rmdir,\n                          analyze, export, merge, db-info, db-edit, attachment-*\n  open VAULT              An interactive keepassxc-cli session\n  db-create NAME          A new vault\n  import XML NAME         A new vault from a KeePass XML file\n  generate, diceware, estimate   Passed on to keepassxc-cli\n  help COMMAND            keepassxc-cli's help for a command\n\nVAULT is a vault's name or id. info, vaults, backups and devices take --json;\npull and backup-get take -o FILE and --force; restore and revoke take --yes.\nA copy that keepassxc-cli changed is uploaded; if the vault changed on Home\nAssistant meanwhile, keepassxc-cli merge combines both first.\nThe token comes from HASKP_TOKEN or the file that haskp login writes.",
+  "cancelled": "Nothing was changed.",
+  "saved_file": "Saved {path} (encrypted: open it with KeePassXC and the vault's master password).",
+  "login": {
+    "server_prompt": "Home Assistant address (https://…): ",
+    "token_hint": "Create a token in Home Assistant: your profile › Security › Long-lived access tokens.",
+    "token_prompt": "Long-lived access token (not shown as you type): ",
+    "saved": "Signed in: HA Secure KeyPass {version} at {server}. The token is saved where only you can read it."
+  },
+  "logout": {
+    "done": "The saved token is deleted. It stays valid until you delete it in your Home Assistant profile.",
+    "nothing": "No saved token."
+  },
+  "info": {
+    "line": "HA Secure KeyPass {version} · API {api} · up to {vaults} vaults of {size} each"
+  },
+  "columns": {
+    "id": "ID",
+    "revision": "Revision",
+    "size": "Size",
+    "updated": "Changed",
+    "name": "Name",
+    "created": "Created",
+    "last_used": "Last used",
+    "client": "Client"
+  },
+  "vaults": {
+    "shared": "shared",
+    "none": "No vaults yet. Create one in the panel or with: haskp db-create NAME"
+  },
+  "backups": {
+    "none": "No backups yet."
+  },
+  "devices": {
+    "none": "No connected browsers."
+  },
+  "restore": {
+    "confirm": "Make revision {revision} of {name} the current vault? The current version stays in the backups. [y/N] ",
+    "done": "Restored revision {revision}. The vault is now at revision {new}."
+  },
+  "revoke": {
+    "confirm": "Sign out {name}? Its open vaults lock and it has to sign in again. [y/N] ",
+    "done": "{name} is signed out."
+  },
+  "lock_all": {
+    "done": "Your vaults are locked in every open panel and browser."
+  },
+  "create": {
+    "done": "Added {name} to Home Assistant (id {id})."
+  },
+  "sync": {
+    "uploaded": "Saved to Home Assistant: {name}, revision {revision}.",
+    "conflict": "{name} changed on Home Assistant meanwhile (now revision {revision}). keepassxc-cli merge combines both; it asks for the master password again.",
+    "already": "{name} on Home Assistant already has these changes.",
+    "key_question": "Did you change the master key in this session (db-edit)? [y/N] ",
+    "key_again": "Making the same master key change on the newest revision of {name}.",
+    "key_not_kept": "Your entries are merged into the newest revision, which keeps its master key. To change it, run: haskp db-edit \"{vault}\" --set-password"
+  },
+  "errors": {
+    "token_refused": "Home Assistant refused the access token. Sign in again with: haskp login",
+    "not_found": "Not found on Home Assistant (the vault, the backup or the integration).",
+    "too_large": "The vault file is larger than the integration allows.",
+    "rate_limited": "Too many requests. Try again in a minute.",
+    "not_loaded": "HA Secure KeyPass is not loaded on this Home Assistant.",
+    "http": "Home Assistant answered {status} ({code}).",
+    "quota": "Your vault storage on Home Assistant is full.",
+    "forbidden": "Your Home Assistant account may not do that.",
+    "no_token": "No access token. Run haskp login or set HASKP_TOKEN.",
+    "token_file_open": "Other users can read {path}. Allow only yourself (chmod 600) and try again.",
+    "bad_server": "Not a Home Assistant address: {server}. Give the scheme, host and port only, such as https://ha.example.com:8123",
+    "plain_http": "{server} uses plain HTTP, so the access token would travel unencrypted. Use https, or add --allow-http if you accept that.",
+    "cafile": "Could not read the certificate file {path}: {reason}",
+    "checksum": "The downloaded file does not match its checksum. Nothing was changed.",
+    "certificate": "The certificate of {server} is not trusted: {reason}. For a private certificate authority, use --cafile.",
+    "unreachable": "Could not reach {server}: {reason}",
+    "protocol": "Unexpected answer from Home Assistant ({detail}).",
+    "ws": "Home Assistant refused the request: {message} ({code}).",
+    "no_server": "No Home Assistant address. Run haskp login, or give --server or HASKP_SERVER.",
+    "kept_copy": "Your changed copy of {vault} is kept (encrypted) at {path}. Merge it later with: haskp merge \"{vault}\" \"{path}\"",
+    "keepassxc_missing": "keepassxc-cli was not found. Install KeePassXC, or give its path with --keepassxc-cli or HASKP_KEEPASSXC_CLI.",
+    "no_vault": "No vault called {name}.",
+    "ambiguous_vault": "More than one vault is called {name}. Use its id: {ids}",
+    "shared_vault": "{name} is shared. Open it in the panel or the browser extension: its key is sealed for each person.",
+    "not_kdbx": "The file is not a KDBX database. Nothing was uploaded.",
+    "merge_failed": "keepassxc-cli could not merge the two versions.",
+    "too_many_conflicts": "The vault kept changing on Home Assistant. Try again.",
+    "no_device": "No connected browser called {name}.",
+    "os": "{reason}",
+    "usage": "Wrong arguments. See: haskp help",
+    "file_exists": "{path} exists already. Add --force to replace it, or -o to choose another file.",
+    "session_only": "{command} works only inside haskp open.",
+    "unknown_command": "Unknown command: {command}. See: haskp help"
+  }
+}

@@ -1,0 +1,95 @@
+{
+  "usage": "haskp {version}：在命令行中使用 HA Secure KeyPass 密码库\n\n用法：haskp [--server 地址] [--cafile 文件] [--allow-http] [--keepassxc-cli 路径] 命令 ...\n\n登录\n  login                   保存 Home Assistant 地址和长期访问令牌\n  logout                  删除已保存的令牌\n\nHome Assistant（无需主密码）\n  info                    集成的版本和限制\n  vaults                  你的密码库\n  pull 密码库             下载加密的密码库文件\n  backups 密码库          密码库的备份\n  backup-get 密码库 REV   下载备份（已加密）\n  restore 密码库 REV      将备份设为当前密码库\n  devices                 已连接的浏览器\n  revoke 浏览器           撤销浏览器（退出登录）\n  lock-all                在所有打开的面板和浏览器中锁定你的密码库\n\n条目：由 KeePassXC 的 keepassxc-cli 打开副本并询问主密码\n  命令 密码库 [参数]      ls, show, search, clip, add, edit, rm, mv, mkdir, rmdir,\n                          analyze, export, merge, db-info, db-edit, attachment-*\n  open 密码库             keepassxc-cli 交互式会话\n  db-create 名称          新建密码库\n  import XML 名称         从 KeePass XML 文件新建密码库\n  generate, diceware, estimate   直接交给 keepassxc-cli\n  help 命令               该命令的 keepassxc-cli 帮助\n\n密码库可用名称或 ID 指定。info、vaults、backups、devices 接受 --json；\npull 和 backup-get 接受 -o 文件和 --force；restore 和 revoke 接受 --yes。\nkeepassxc-cli 修改过的副本会被上传；如果其间 Home Assistant 上的密码库\n已更改，会先用 keepassxc-cli merge 合并两者。\n令牌来自 HASKP_TOKEN 或 haskp login 保存的文件。",
+  "cancelled": "未做任何更改。",
+  "saved_file": "已保存到 {path}（已加密：请用 KeePassXC 和密码库的主密码打开）。",
+  "login": {
+    "server_prompt": "Home Assistant 地址 (https://…)：",
+    "token_hint": "请在 Home Assistant 的“个人资料 › 安全 › 长期访问令牌”中创建令牌。",
+    "token_prompt": "长期访问令牌（输入时不显示）：",
+    "saved": "已登录：{server} 上的 HA Secure KeyPass {version}。令牌已保存在只有你能读取的位置。"
+  },
+  "logout": {
+    "done": "已删除保存的令牌。在 Home Assistant 个人资料中删除之前，令牌本身仍然有效。",
+    "nothing": "没有已保存的令牌。"
+  },
+  "info": {
+    "line": "HA Secure KeyPass {version} · API {api} · 最多 {vaults} 个密码库，每个不超过 {size}"
+  },
+  "columns": {
+    "id": "ID",
+    "revision": "修订版本",
+    "size": "大小",
+    "updated": "修改时间",
+    "name": "名称",
+    "created": "创建时间",
+    "last_used": "上次使用",
+    "client": "客户端"
+  },
+  "vaults": {
+    "shared": "共享",
+    "none": "还没有密码库。请在面板中创建，或运行：haskp db-create 名称"
+  },
+  "backups": {
+    "none": "还没有备份。"
+  },
+  "devices": {
+    "none": "没有已连接的浏览器。"
+  },
+  "restore": {
+    "confirm": "要将 {name} 的修订版本 {revision} 设为当前密码库吗？当前版本会保留在备份中。[y/N] ",
+    "done": "已恢复修订版本 {revision}。密码库现在是修订版本 {new}。"
+  },
+  "revoke": {
+    "confirm": "要撤销 {name} 吗？它打开的密码库会被锁定，需要重新登录。[y/N] ",
+    "done": "已撤销 {name}。"
+  },
+  "lock_all": {
+    "done": "已在所有打开的面板和浏览器中锁定你的密码库。"
+  },
+  "create": {
+    "done": "已将 {name} 添加到 Home Assistant（ID {id}）。"
+  },
+  "sync": {
+    "uploaded": "已保存到 Home Assistant：{name}，修订版本 {revision}。",
+    "conflict": "其间 Home Assistant 上的 {name} 已更改（现在是修订版本 {revision}）。keepassxc-cli merge 会合并两者，并再次询问主密码。",
+    "already": "Home Assistant 上的 {name} 已包含这些更改。",
+    "key_question": "你在此会话中更改了主密钥吗（db-edit）？[y/N] ",
+    "key_again": "正在 {name} 的最新修订版本上再次进行相同的主密钥更改。",
+    "key_not_kept": "你的条目已合并到最新修订版本，该版本保留其主密钥。要更改主密钥，请运行：haskp db-edit \"{vault}\" --set-password"
+  },
+  "errors": {
+    "token_refused": "Home Assistant 拒绝了访问令牌。请重新登录：haskp login",
+    "not_found": "在 Home Assistant 上找不到（密码库、备份或集成）。",
+    "too_large": "密码库文件超过了集成允许的大小。",
+    "rate_limited": "请求过多。请一分钟后再试。",
+    "not_loaded": "此 Home Assistant 未加载 HA Secure KeyPass。",
+    "http": "Home Assistant 返回 {status}（{code}）。",
+    "quota": "你在 Home Assistant 上的密码库存储空间已满。",
+    "forbidden": "你的 Home Assistant 帐户不能执行此操作。",
+    "no_token": "没有访问令牌。请运行 haskp login 或设置 HASKP_TOKEN。",
+    "token_file_open": "其他用户可以读取 {path}。请只允许你自己读取（chmod 600）后重试。",
+    "bad_server": "不是 Home Assistant 地址：{server}。只写协议、主机和端口，例如 https://ha.example.com:8123",
+    "plain_http": "{server} 使用未加密的 HTTP，访问令牌会以明文传输。请使用 https；如果你接受这一点，请加上 --allow-http。",
+    "cafile": "无法读取证书文件 {path}：{reason}",
+    "checksum": "下载的文件与校验和不符。未做任何更改。",
+    "certificate": "{server} 的证书不受信任：{reason}。如果是私有证书颁发机构，请使用 --cafile。",
+    "unreachable": "无法连接 {server}：{reason}",
+    "protocol": "Home Assistant 返回了意外的应答（{detail}）。",
+    "ws": "Home Assistant 拒绝了请求：{message}（{code}）。",
+    "no_server": "没有 Home Assistant 地址。请运行 haskp login，或提供 --server 或 HASKP_SERVER。",
+    "kept_copy": "你修改过的 {vault} 副本已（加密）保留在 {path}。之后可用以下命令合并：haskp merge \"{vault}\" \"{path}\"",
+    "keepassxc_missing": "找不到 keepassxc-cli。请安装 KeePassXC，或用 --keepassxc-cli 或 HASKP_KEEPASSXC_CLI 指定其路径。",
+    "no_vault": "没有名为 {name} 的密码库。",
+    "ambiguous_vault": "有多个名为 {name} 的密码库。请使用 ID：{ids}",
+    "shared_vault": "{name} 是共享密码库。请在面板或浏览器扩展中打开：它的密钥是为每个人单独封装的。",
+    "not_kdbx": "该文件不是 KDBX 数据库。未上传任何内容。",
+    "merge_failed": "keepassxc-cli 无法合并这两个版本。",
+    "too_many_conflicts": "Home Assistant 上的密码库一直在变化。请重试。",
+    "no_device": "没有名为 {name} 的已连接浏览器。",
+    "os": "{reason}",
+    "usage": "参数有误。用法：haskp help",
+    "file_exists": "{path} 已存在。要替换请加 --force，要另存请用 -o。",
+    "session_only": "{command} 只能在 haskp open 中使用。",
+    "unknown_command": "未知命令：{command}。用法：haskp help"
+  }
+}

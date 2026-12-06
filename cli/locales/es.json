@@ -1,0 +1,95 @@
+{
+  "usage": "haskp {version}: las bóvedas de HA Secure KeyPass en la línea de comandos\n\nUso: haskp [--server URL] [--cafile ARCHIVO] [--allow-http] [--keepassxc-cli RUTA] COMANDO ...\n\nIniciar sesión\n  login                   Guardar la dirección de Home Assistant y un token de acceso de larga duración\n  logout                  Borrar el token guardado\n\nHome Assistant (sin contraseña maestra)\n  info                    Versión y límites de la integración\n  vaults                  Tus bóvedas\n  pull BÓVEDA             Descargar el archivo cifrado de la bóveda\n  backups BÓVEDA          Las copias de seguridad de la bóveda\n  backup-get BÓVEDA REV   Descargar una copia de seguridad (cifrada)\n  restore BÓVEDA REV      Convertir una copia de seguridad en la bóveda actual\n  devices                 Navegadores conectados\n  revoke NAVEGADOR        Revocar un navegador (cerrar su sesión)\n  lock-all                Bloquear tus bóvedas en todos los paneles y navegadores abiertos\n\nEntradas: keepassxc-cli de KeePassXC abre una copia y pide la contraseña maestra\n  COMANDO BÓVEDA [ARGS]   ls, show, search, clip, add, edit, rm, mv, mkdir, rmdir,\n                          analyze, export, merge, db-info, db-edit, attachment-*\n  open BÓVEDA             Una sesión interactiva de keepassxc-cli\n  db-create NOMBRE        Una bóveda nueva\n  import XML NOMBRE       Una bóveda nueva a partir de un archivo XML de KeePass\n  generate, diceware, estimate   Se pasan tal cual a keepassxc-cli\n  help COMANDO            La ayuda de keepassxc-cli para un comando\n\nBÓVEDA es el nombre o el id de una bóveda. info, vaults, backups y devices\naceptan --json; pull y backup-get aceptan -o ARCHIVO y --force; restore y\nrevoke aceptan --yes. Una copia que keepassxc-cli cambió se sube; si mientras\ntanto la bóveda cambió en Home Assistant, keepassxc-cli merge junta antes ambas.\nEl token sale de HASKP_TOKEN o del archivo que escribe haskp login.",
+  "cancelled": "No se cambió nada.",
+  "saved_file": "Se guardó {path} (cifrado: ábrelo con KeePassXC y la contraseña maestra de la bóveda).",
+  "login": {
+    "server_prompt": "Dirección de Home Assistant (https://…): ",
+    "token_hint": "Crea un token en Home Assistant: tu perfil › Seguridad › Tokens de acceso de larga duración.",
+    "token_prompt": "Token de acceso de larga duración (no se muestra al escribir): ",
+    "saved": "Sesión iniciada: HA Secure KeyPass {version} en {server}. El token se guardó donde solo tú puedes leerlo."
+  },
+  "logout": {
+    "done": "Se borró el token guardado. Sigue siendo válido hasta que lo elimines en tu perfil de Home Assistant.",
+    "nothing": "No hay ningún token guardado."
+  },
+  "info": {
+    "line": "HA Secure KeyPass {version} · API {api} · hasta {vaults} bóvedas de {size} cada una"
+  },
+  "columns": {
+    "id": "ID",
+    "revision": "Revisión",
+    "size": "Tamaño",
+    "updated": "Modificada",
+    "name": "Nombre",
+    "created": "Creada",
+    "last_used": "Último uso",
+    "client": "Cliente"
+  },
+  "vaults": {
+    "shared": "compartida",
+    "none": "Todavía no hay bóvedas. Crea una en el panel o con: haskp db-create NOMBRE"
+  },
+  "backups": {
+    "none": "Todavía no hay copias de seguridad."
+  },
+  "devices": {
+    "none": "No hay navegadores conectados."
+  },
+  "restore": {
+    "confirm": "¿Convertir la revisión {revision} de {name} en la bóveda actual? La versión actual se queda en las copias de seguridad. [y/N] ",
+    "done": "Se restauró la revisión {revision}. La bóveda está ahora en la revisión {new}."
+  },
+  "revoke": {
+    "confirm": "¿Revocar {name}? Sus bóvedas abiertas se bloquean y tendrá que volver a iniciar sesión. [y/N] ",
+    "done": "Se revocó {name}."
+  },
+  "lock_all": {
+    "done": "Tus bóvedas están bloqueadas en todos los paneles y navegadores abiertos."
+  },
+  "create": {
+    "done": "Se añadió {name} a Home Assistant (id {id})."
+  },
+  "sync": {
+    "uploaded": "Guardado en Home Assistant: {name}, revisión {revision}.",
+    "conflict": "Mientras tanto, {name} cambió en Home Assistant (ahora revisión {revision}). keepassxc-cli merge junta ambas y vuelve a pedir la contraseña maestra.",
+    "already": "{name} en Home Assistant ya tiene estos cambios.",
+    "key_question": "¿Cambiaste la clave maestra en esta sesión (db-edit)? [y/N] ",
+    "key_again": "Se repite el mismo cambio de la clave maestra en la revisión más reciente de {name}.",
+    "key_not_kept": "Tus entradas se juntaron en la revisión más reciente, que conserva su clave maestra. Para cambiarla, ejecuta: haskp db-edit \"{vault}\" --set-password"
+  },
+  "errors": {
+    "token_refused": "Home Assistant rechazó el token de acceso. Vuelve a iniciar sesión con: haskp login",
+    "not_found": "No se encontró en Home Assistant (la bóveda, la copia de seguridad o la integración).",
+    "too_large": "El archivo de la bóveda es más grande de lo que permite la integración.",
+    "rate_limited": "Demasiadas solicitudes. Vuelve a intentarlo en un minuto.",
+    "not_loaded": "HA Secure KeyPass no está cargado en este Home Assistant.",
+    "http": "Home Assistant respondió {status} ({code}).",
+    "quota": "Tu espacio para bóvedas en Home Assistant está lleno.",
+    "forbidden": "Tu cuenta de Home Assistant no puede hacer eso.",
+    "no_token": "No hay token de acceso. Ejecuta haskp login o define HASKP_TOKEN.",
+    "token_file_open": "Otros usuarios pueden leer {path}. Permite el acceso solo a ti (chmod 600) y vuelve a intentarlo.",
+    "bad_server": "No es una dirección de Home Assistant: {server}. Indica solo el esquema, el host y el puerto, como https://ha.example.com:8123",
+    "plain_http": "{server} usa HTTP sin cifrar, así que el token de acceso viajaría sin protección. Usa https, o añade --allow-http si lo aceptas.",
+    "cafile": "No se pudo leer el archivo de certificado {path}: {reason}",
+    "checksum": "El archivo descargado no coincide con su suma de comprobación. No se cambió nada.",
+    "certificate": "El certificado de {server} no es de confianza: {reason}. Para una autoridad de certificación privada, usa --cafile.",
+    "unreachable": "No se pudo conectar con {server}: {reason}",
+    "protocol": "Respuesta inesperada de Home Assistant ({detail}).",
+    "ws": "Home Assistant rechazó la solicitud: {message} ({code}).",
+    "no_server": "No hay dirección de Home Assistant. Ejecuta haskp login, o indica --server o HASKP_SERVER.",
+    "kept_copy": "Tu copia modificada de {vault} se guardó (cifrada) en {path}. Júntala más tarde con: haskp merge \"{vault}\" \"{path}\"",
+    "keepassxc_missing": "No se encontró keepassxc-cli. Instala KeePassXC, o indica su ruta con --keepassxc-cli o HASKP_KEEPASSXC_CLI.",
+    "no_vault": "No hay ninguna bóveda llamada {name}.",
+    "ambiguous_vault": "Hay más de una bóveda llamada {name}. Usa su id: {ids}",
+    "shared_vault": "{name} es compartida. Ábrela en el panel o en la extensión del navegador: su clave está sellada para cada persona.",
+    "not_kdbx": "El archivo no es una base de datos KDBX. No se subió nada.",
+    "merge_failed": "keepassxc-cli no pudo juntar las dos versiones.",
+    "too_many_conflicts": "La bóveda no dejó de cambiar en Home Assistant. Vuelve a intentarlo.",
+    "no_device": "No hay ningún navegador conectado llamado {name}.",
+    "os": "{reason}",
+    "usage": "Argumentos incorrectos. Consulta: haskp help",
+    "file_exists": "{path} ya existe. Añade --force para reemplazarlo, o usa -o para elegir otro archivo.",
+    "session_only": "{command} solo funciona dentro de haskp open.",
+    "unknown_command": "Comando desconocido: {command}. Consulta: haskp help"
+  }
+}

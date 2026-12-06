@@ -1,0 +1,95 @@
+{
+  "usage": "haskp {version} : les coffres HA Secure KeyPass en ligne de commande\n\nUtilisation : haskp [--server URL] [--cafile FICHIER] [--allow-http] [--keepassxc-cli CHEMIN] COMMANDE ...\n\nConnexion\n  login                   Enregistrer l'adresse de Home Assistant et un jeton d'accès longue durée\n  logout                  Supprimer le jeton enregistré\n\nHome Assistant (sans mot de passe principal)\n  info                    Version et limites de l'intégration\n  vaults                  Vos coffres\n  pull COFFRE             Télécharger le fichier chiffré du coffre\n  backups COFFRE          Les sauvegardes du coffre\n  backup-get COFFRE REV   Télécharger une sauvegarde (chiffrée)\n  restore COFFRE REV      Faire d'une sauvegarde le coffre actuel\n  devices                 Navigateurs connectés\n  revoke NAVIGATEUR       Révoquer un navigateur (le déconnecter)\n  lock-all                Verrouiller vos coffres dans tous les panneaux et navigateurs ouverts\n\nEntrées : keepassxc-cli de KeePassXC ouvre une copie et demande le mot de passe principal\n  COMMANDE COFFRE [ARGS]  ls, show, search, clip, add, edit, rm, mv, mkdir, rmdir,\n                          analyze, export, merge, db-info, db-edit, attachment-*\n  open COFFRE             Une session interactive de keepassxc-cli\n  db-create NOM           Un nouveau coffre\n  import XML NOM          Un nouveau coffre à partir d'un fichier XML KeePass\n  generate, diceware, estimate   Transmis tels quels à keepassxc-cli\n  help COMMANDE           L'aide de keepassxc-cli pour une commande\n\nCOFFRE est le nom ou l'identifiant d'un coffre. info, vaults, backups et devices\nacceptent --json ; pull et backup-get acceptent -o FICHIER et --force ; restore et\nrevoke acceptent --yes. Une copie modifiée par keepassxc-cli est envoyée ; si le\ncoffre a changé entre-temps dans Home Assistant, keepassxc-cli merge réunit d'abord\nles deux.\nLe jeton vient de HASKP_TOKEN ou du fichier écrit par haskp login.",
+  "cancelled": "Rien n'a été modifié.",
+  "saved_file": "{path} enregistré (chiffré : ouvrez-le avec KeePassXC et le mot de passe principal du coffre).",
+  "login": {
+    "server_prompt": "Adresse de Home Assistant (https://…) : ",
+    "token_hint": "Créez un jeton dans Home Assistant : votre profil › Sécurité › Jetons d'accès longue durée.",
+    "token_prompt": "Jeton d'accès longue durée (masqué pendant la saisie) : ",
+    "saved": "Connecté : HA Secure KeyPass {version} sur {server}. Le jeton est enregistré là où vous seul pouvez le lire."
+  },
+  "logout": {
+    "done": "Le jeton enregistré est supprimé. Il reste valide jusqu'à ce que vous le supprimiez dans votre profil Home Assistant.",
+    "nothing": "Aucun jeton enregistré."
+  },
+  "info": {
+    "line": "HA Secure KeyPass {version} · API {api} · jusqu'à {vaults} coffres de {size} chacun"
+  },
+  "columns": {
+    "id": "ID",
+    "revision": "Révision",
+    "size": "Taille",
+    "updated": "Modifié",
+    "name": "Nom",
+    "created": "Créé",
+    "last_used": "Dernière utilisation",
+    "client": "Client"
+  },
+  "vaults": {
+    "shared": "partagé",
+    "none": "Aucun coffre pour l'instant. Créez-en un dans le panneau ou avec : haskp db-create NOM"
+  },
+  "backups": {
+    "none": "Aucune sauvegarde pour l'instant."
+  },
+  "devices": {
+    "none": "Aucun navigateur connecté."
+  },
+  "restore": {
+    "confirm": "Faire de la révision {revision} de {name} le coffre actuel ? La version actuelle reste dans les sauvegardes. [y/N] ",
+    "done": "Révision {revision} restaurée. Le coffre est maintenant à la révision {new}."
+  },
+  "revoke": {
+    "confirm": "Révoquer {name} ? Ses coffres ouverts se verrouillent et il devra se reconnecter. [y/N] ",
+    "done": "{name} est révoqué."
+  },
+  "lock_all": {
+    "done": "Vos coffres sont verrouillés dans tous les panneaux et navigateurs ouverts."
+  },
+  "create": {
+    "done": "{name} ajouté à Home Assistant (ID {id})."
+  },
+  "sync": {
+    "uploaded": "Enregistré dans Home Assistant : {name}, révision {revision}.",
+    "conflict": "{name} a changé entre-temps dans Home Assistant (maintenant révision {revision}). keepassxc-cli merge réunit les deux et redemande le mot de passe principal.",
+    "already": "{name} dans Home Assistant contient déjà ces modifications.",
+    "key_question": "Avez-vous changé la clé principale pendant cette session (db-edit) ? [y/N] ",
+    "key_again": "La même modification de la clé principale est refaite sur la révision la plus récente de {name}.",
+    "key_not_kept": "Vos entrées sont fusionnées dans la révision la plus récente, qui garde sa clé principale. Pour la changer, exécutez : haskp db-edit \"{vault}\" --set-password"
+  },
+  "errors": {
+    "token_refused": "Home Assistant a refusé le jeton d'accès. Reconnectez-vous avec : haskp login",
+    "not_found": "Introuvable dans Home Assistant (le coffre, la sauvegarde ou l'intégration).",
+    "too_large": "Le fichier du coffre dépasse la taille autorisée par l'intégration.",
+    "rate_limited": "Trop de requêtes. Réessayez dans une minute.",
+    "not_loaded": "HA Secure KeyPass n'est pas chargé sur ce Home Assistant.",
+    "http": "Home Assistant a répondu {status} ({code}).",
+    "quota": "Votre espace de coffres sur Home Assistant est plein.",
+    "forbidden": "Votre compte Home Assistant ne peut pas faire cela.",
+    "no_token": "Aucun jeton d'accès. Exécutez haskp login ou définissez HASKP_TOKEN.",
+    "token_file_open": "D'autres utilisateurs peuvent lire {path}. N'autorisez que vous-même (chmod 600) et réessayez.",
+    "bad_server": "Ce n'est pas une adresse de Home Assistant : {server}. Indiquez seulement le schéma, l'hôte et le port, par exemple https://ha.example.com:8123",
+    "plain_http": "{server} utilise HTTP non chiffré : le jeton d'accès circulerait en clair. Utilisez https, ou ajoutez --allow-http si vous l'acceptez.",
+    "cafile": "Impossible de lire le fichier de certificat {path} : {reason}",
+    "checksum": "Le fichier téléchargé ne correspond pas à sa somme de contrôle. Rien n'a été modifié.",
+    "certificate": "Le certificat de {server} n'est pas approuvé : {reason}. Pour une autorité de certification privée, utilisez --cafile.",
+    "unreachable": "Impossible de joindre {server} : {reason}",
+    "protocol": "Réponse inattendue de Home Assistant ({detail}).",
+    "ws": "Home Assistant a refusé la requête : {message} ({code}).",
+    "no_server": "Aucune adresse de Home Assistant. Exécutez haskp login, ou indiquez --server ou HASKP_SERVER.",
+    "kept_copy": "Votre copie modifiée de {vault} est conservée (chiffrée) dans {path}. Fusionnez-la plus tard avec : haskp merge \"{vault}\" \"{path}\"",
+    "keepassxc_missing": "keepassxc-cli est introuvable. Installez KeePassXC, ou indiquez son chemin avec --keepassxc-cli ou HASKP_KEEPASSXC_CLI.",
+    "no_vault": "Aucun coffre nommé {name}.",
+    "ambiguous_vault": "Plusieurs coffres s'appellent {name}. Utilisez l'identifiant : {ids}",
+    "shared_vault": "{name} est partagé. Ouvrez-le dans le panneau ou l'extension de navigateur : sa clé est scellée pour chaque personne.",
+    "not_kdbx": "Le fichier n'est pas une base KDBX. Rien n'a été envoyé.",
+    "merge_failed": "keepassxc-cli n'a pas pu fusionner les deux versions.",
+    "too_many_conflicts": "Le coffre n'a pas cessé de changer dans Home Assistant. Réessayez.",
+    "no_device": "Aucun navigateur connecté nommé {name}.",
+    "os": "{reason}",
+    "usage": "Arguments incorrects. Voir : haskp help",
+    "file_exists": "{path} existe déjà. Ajoutez --force pour le remplacer, ou -o pour choisir un autre fichier.",
+    "session_only": "{command} ne fonctionne que dans haskp open.",
+    "unknown_command": "Commande inconnue : {command}. Voir : haskp help"
+  }
+}

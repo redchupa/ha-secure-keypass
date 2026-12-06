@@ -1,0 +1,95 @@
+{
+  "usage": "haskp {version}: HA-Secure-KeyPass-Tresore auf der Kommandozeile\n\nAufruf: haskp [--server URL] [--cafile DATEI] [--allow-http] [--keepassxc-cli PFAD] BEFEHL ...\n\nAnmelden\n  login                   Home-Assistant-Adresse und langlebiges Zugriffstoken speichern\n  logout                  Gespeichertes Token löschen\n\nHome Assistant (ohne Master-Passwort)\n  info                    Version und Grenzen der Integration\n  vaults                  Deine Tresore\n  pull TRESOR             Verschlüsselte Tresordatei herunterladen\n  backups TRESOR          Sicherungen des Tresors\n  backup-get TRESOR REV   Eine Sicherung herunterladen (verschlüsselt)\n  restore TRESOR REV      Eine Sicherung zum aktuellen Tresor machen\n  devices                 Verbundene Browser\n  revoke BROWSER          Einen Browser widerrufen (abmelden)\n  lock-all                Deine Tresore in allen offenen Panels und Browsern sperren\n\nEinträge: keepassxc-cli von KeePassXC öffnet eine Kopie und fragt nach dem Master-Passwort\n  BEFEHL TRESOR [ARGS]    ls, show, search, clip, add, edit, rm, mv, mkdir, rmdir,\n                          analyze, export, merge, db-info, db-edit, attachment-*\n  open TRESOR             Eine interaktive keepassxc-cli-Sitzung\n  db-create NAME          Ein neuer Tresor\n  import XML NAME         Ein neuer Tresor aus einer KeePass-XML-Datei\n  generate, diceware, estimate   Unverändert an keepassxc-cli weitergegeben\n  help BEFEHL             Die keepassxc-cli-Hilfe zu einem Befehl\n\nTRESOR ist der Name oder die ID eines Tresors. info, vaults, backups und devices\nnehmen --json; pull und backup-get nehmen -o DATEI und --force; restore und\nrevoke nehmen --yes. Eine von keepassxc-cli geänderte Kopie wird hochgeladen;\nhat sich der Tresor in Home Assistant inzwischen geändert, führt keepassxc-cli\nmerge vorher beide zusammen.\nDas Token kommt aus HASKP_TOKEN oder aus der Datei, die haskp login schreibt.",
+  "cancelled": "Es wurde nichts geändert.",
+  "saved_file": "{path} gespeichert (verschlüsselt: öffne die Datei mit KeePassXC und dem Master-Passwort des Tresors).",
+  "login": {
+    "server_prompt": "Home-Assistant-Adresse (https://…): ",
+    "token_hint": "Erstelle ein Token in Home Assistant unter Profil › Sicherheit › Langlebige Zugriffstoken.",
+    "token_prompt": "Langlebiges Zugriffstoken (wird bei der Eingabe nicht angezeigt): ",
+    "saved": "Angemeldet: HA Secure KeyPass {version} auf {server}. Das Token ist dort gespeichert, wo nur du es lesen kannst."
+  },
+  "logout": {
+    "done": "Das gespeicherte Token ist gelöscht. Es bleibt gültig, bis du es in deinem Home-Assistant-Profil löschst.",
+    "nothing": "Kein gespeichertes Token."
+  },
+  "info": {
+    "line": "HA Secure KeyPass {version} · API {api} · bis zu {vaults} Tresore mit je {size}"
+  },
+  "columns": {
+    "id": "ID",
+    "revision": "Revision",
+    "size": "Größe",
+    "updated": "Geändert",
+    "name": "Name",
+    "created": "Erstellt",
+    "last_used": "Zuletzt verwendet",
+    "client": "Client"
+  },
+  "vaults": {
+    "shared": "geteilt",
+    "none": "Noch keine Tresore. Erstelle einen im Panel oder mit: haskp db-create NAME"
+  },
+  "backups": {
+    "none": "Noch keine Sicherungen."
+  },
+  "devices": {
+    "none": "Keine verbundenen Browser."
+  },
+  "restore": {
+    "confirm": "Revision {revision} von {name} zum aktuellen Tresor machen? Die aktuelle Version bleibt in den Sicherungen. [y/N] ",
+    "done": "Revision {revision} wiederhergestellt. Der Tresor ist jetzt bei Revision {new}."
+  },
+  "revoke": {
+    "confirm": "{name} widerrufen? Seine offenen Tresore werden gesperrt und er muss sich neu anmelden. [y/N] ",
+    "done": "{name} ist widerrufen."
+  },
+  "lock_all": {
+    "done": "Deine Tresore sind in allen offenen Panels und Browsern gesperrt."
+  },
+  "create": {
+    "done": "{name} wurde zu Home Assistant hinzugefügt (ID {id})."
+  },
+  "sync": {
+    "uploaded": "In Home Assistant gespeichert: {name}, Revision {revision}.",
+    "conflict": "{name} wurde in Home Assistant inzwischen geändert (jetzt Revision {revision}). keepassxc-cli merge führt beide zusammen und fragt erneut nach dem Master-Passwort.",
+    "already": "{name} in Home Assistant enthält diese Änderungen bereits.",
+    "key_question": "Hast du in dieser Sitzung den Hauptschlüssel geändert (db-edit)? [y/N] ",
+    "key_again": "Die gleiche Änderung des Hauptschlüssels wird an der neuesten Revision von {name} wiederholt.",
+    "key_not_kept": "Deine Einträge sind in die neueste Revision eingeflossen, die ihren Hauptschlüssel behält. Um ihn zu ändern, führe aus: haskp db-edit \"{vault}\" --set-password"
+  },
+  "errors": {
+    "token_refused": "Home Assistant hat das Zugriffstoken abgelehnt. Melde dich erneut an: haskp login",
+    "not_found": "In Home Assistant nicht gefunden (der Tresor, die Sicherung oder die Integration).",
+    "too_large": "Die Tresordatei ist größer, als die Integration erlaubt.",
+    "rate_limited": "Zu viele Anfragen. Versuche es in einer Minute erneut.",
+    "not_loaded": "HA Secure KeyPass ist in diesem Home Assistant nicht geladen.",
+    "http": "Home Assistant hat mit {status} ({code}) geantwortet.",
+    "quota": "Dein Tresorspeicher in Home Assistant ist voll.",
+    "forbidden": "Dein Home-Assistant-Konto darf das nicht.",
+    "no_token": "Kein Zugriffstoken. Führe haskp login aus oder setze HASKP_TOKEN.",
+    "token_file_open": "Andere Benutzer können {path} lesen. Erlaube nur dir den Zugriff (chmod 600) und versuche es erneut.",
+    "bad_server": "Keine Home-Assistant-Adresse: {server}. Gib nur Schema, Host und Port an, etwa https://ha.example.com:8123",
+    "plain_http": "{server} verwendet unverschlüsseltes HTTP, das Zugriffstoken würde ungeschützt übertragen. Nutze https oder füge --allow-http hinzu, wenn du das in Kauf nimmst.",
+    "cafile": "Die Zertifikatsdatei {path} konnte nicht gelesen werden: {reason}",
+    "checksum": "Die heruntergeladene Datei passt nicht zu ihrer Prüfsumme. Es wurde nichts geändert.",
+    "certificate": "Dem Zertifikat von {server} wird nicht vertraut: {reason}. Verwende für eine private Zertifizierungsstelle --cafile.",
+    "unreachable": "{server} ist nicht erreichbar: {reason}",
+    "protocol": "Unerwartete Antwort von Home Assistant ({detail}).",
+    "ws": "Home Assistant hat die Anfrage abgelehnt: {message} ({code}).",
+    "no_server": "Keine Home-Assistant-Adresse. Führe haskp login aus oder gib --server oder HASKP_SERVER an.",
+    "kept_copy": "Deine geänderte Kopie von {vault} liegt (verschlüsselt) unter {path}. Führe sie später zusammen mit: haskp merge \"{vault}\" \"{path}\"",
+    "keepassxc_missing": "keepassxc-cli wurde nicht gefunden. Installiere KeePassXC oder gib den Pfad mit --keepassxc-cli oder HASKP_KEEPASSXC_CLI an.",
+    "no_vault": "Es gibt keinen Tresor namens {name}.",
+    "ambiguous_vault": "Mehrere Tresore heißen {name}. Verwende die ID: {ids}",
+    "shared_vault": "{name} ist geteilt. Öffne ihn im Panel oder in der Browsererweiterung: sein Schlüssel ist für jede Person einzeln versiegelt.",
+    "not_kdbx": "Die Datei ist keine KDBX-Datenbank. Es wurde nichts hochgeladen.",
+    "merge_failed": "keepassxc-cli konnte die beiden Versionen nicht zusammenführen.",
+    "too_many_conflicts": "Der Tresor hat sich in Home Assistant ständig geändert. Versuche es erneut.",
+    "no_device": "Es gibt keinen verbundenen Browser namens {name}.",
+    "os": "{reason}",
+    "usage": "Falsche Argumente. Siehe: haskp help",
+    "file_exists": "{path} existiert bereits. Mit --force ersetzen oder mit -o eine andere Datei wählen.",
+    "session_only": "{command} funktioniert nur innerhalb von haskp open.",
+    "unknown_command": "Unbekannter Befehl: {command}. Siehe: haskp help"
+  }
+}
