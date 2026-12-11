@@ -11,6 +11,7 @@ mode 0600) and never printed. Only use this against a throwaway dev instance.
 from __future__ import annotations
 
 import argparse
+from http import HTTPStatus
 import json
 from pathlib import Path
 import secrets
@@ -60,6 +61,23 @@ def _token(base: str, client_id: str, code: str) -> dict[str, Any]:
     )
 
 
+def _onboarded(base: str) -> bool:
+    """Whether onboarding is over.
+
+    Once every step is done, Home Assistant 2026.11 no longer serves the
+    onboarding API after a restart (HTTP 404), so 404 means "onboarded".
+    """
+    url = f"{base}/api/onboarding"
+    try:
+        with urlopen(Request(url), timeout=30) as response:  # noqa: S310
+            steps = json.loads(response.read())
+    except HTTPError as err:
+        if err.code == HTTPStatus.NOT_FOUND:
+            return True
+        raise SystemExit(f"GET {url} -> HTTP {err.code}: {err.read()[:300]!r}") from err
+    return next(s for s in steps if s["step"] == "user")["done"]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--url", default="http://localhost:8123")
@@ -70,9 +88,7 @@ def main() -> int:
     base = args.url.rstrip("/")
     client_id = f"{base}/"
 
-    steps = _call("GET", f"{base}/api/onboarding")
-    user_step = next(s for s in steps if s["step"] == "user")
-    if not user_step["done"]:
+    if not _onboarded(base):
         password = secrets.token_urlsafe(24)
         created = _call(
             "POST",
@@ -105,6 +121,8 @@ def main() -> int:
         )
         print(f"onboarded; credentials saved to {args.creds}")
     else:
+        if not args.creds.is_file():
+            raise SystemExit(f"already onboarded, but {args.creds} does not exist")
         print("already onboarded; logging in with saved credentials")
     creds = json.loads(args.creds.read_text())
 
