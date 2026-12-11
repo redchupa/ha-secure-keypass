@@ -879,6 +879,8 @@ HA 로그인 패스키 내장(`webauthn_mfa`가 있으면 비활성 + 수리 항
 
 **M10 수락** (2026-12-06): pytest 315(+1 CI 전용: 실제 keepassxc-cli 병합), vitest 997(+12 건너뜀), e2e 크롬 111(로컬 108 + CI 전용 3)·엣지 확장 59·파이어폭스판 8, 실제 HA 2026.11.3 패널 37/37·확장 36/36·명령줄 도구 21/21(같은 개발용 HA에서), npm audit 0, 발행 전 점검(§7) 0건. 남은 사람 확인은 [docs/MANUAL_CHECKS.md](docs/MANUAL_CHECKS.md) 49–61. 릴리스(M8–M10, 버전은 아직 1.0.0)·파이어폭스 AMO 서명·엣지 애드온은 사용자 승인 뒤(부록 A-5)
 
+**v1.1.0 릴리스 준비** (2026-12-12): M8–M10은 기능을 더했으므로 부 버전 1.1.0이다. `MIN_CLIENT_VERSION`은 0.1.0 그대로다(명령·필드·`info.features`를 더하기만 했고, 1.0.0 확장은 공유 금고를 열지 못할 뿐 나머지는 전처럼 쓴다). `make-release.mjs`는 `cli/haskp.py`의 `VERSION`도 다른 버전과 같은지 보고, 시험(`tests/test_init.py`, `e2e/extension.spec.ts`)은 manifest에서 버전을 읽는다. 릴리스 파일에 파이어폭스판 zip(`ha-secure-keypass-firefox-<버전>.zip`)을 더해 5개다. 서명 전이라 임시 부가 기능으로 로드하고, AMO에 올릴 때도 같은 파일을 쓴다(부록 A-5). README 기능 목록에 M8–M10을 넣었다. PRIVACY.md는 1.1.0 판이다(패스키를 켰을 때의 `/.well-known/webauthn` 요청, 공유 키·봉투, 파이어폭스판, 명령줄 도구). 태그와 GitHub 릴리스 발행은 사용자 승인 뒤.
+
 ---
 
 ## 7. 무료·보안 가드

@@ -81,8 +81,10 @@ Assistant 로그인 화면이라, 그 창에서 패스키 로그인이 되지 �
 파이어폭스 153 이상은 파이어폭스용 빌드를 씁니다(같은 코드, Manifest V2). 모질라 서명을 받기
 전이라 지금은 **임시 부가 기능**으로만 올릴 수 있고, 파이어폭스를 다시 시작하면 다시 올려야 합니다.
 
-1. 저장소를 받아 `npm ci`, `npm run build`(Node.js 24)를 실행합니다.
-   `packages/extension/dist-firefox/`가 생깁니다
+1. [릴리스](https://github.com/redchupa/ha-secure-keypass/releases)에서
+   `ha-secure-keypass-firefox-<버전>.zip`(1.1.0부터)을 받아 폴더에 풉니다. 저장소에서 직접
+   만들려면 `npm ci`, `npm run build`(Node.js 24) 뒤 생기는 `packages/extension/dist-firefox/`를
+   씁니다
 2. `about:debugging#/runtime/this-firefox` › **임시 부가 기능 로드** › 그 폴더의 `manifest.json`
 3. 연결은 아래 크롬과 같습니다(옵션 › 주소 추가 › 접근 허용 › Home Assistant로 로그인)
 
@@ -154,7 +156,8 @@ Assistant에 올라갑니다. 그사이 다른 곳에서 바뀌었으면 keepass
   남습니다. 릴리스 zip은 모두 같은 확장 ID를 씁니다
 - 확장을 **제거**했다가 다시 넣으면 설정, 로그인, 캐시, 이 브라우저의 패스키 간편 잠금 해제가
   지워집니다. 업데이트에는 새로고침을 쓰세요
-- **파이어폭스판**: 저장소를 새로 받아 다시 빌드하고 `about:debugging`에서 **다시 불러오기**
+- **파이어폭스판**: 새 릴리스의 zip을 같은 폴더에 풀고(직접 만들었으면 다시 빌드하고)
+  `about:debugging`에서 **다시 불러오기**
 - **명령줄 도구**: 저장소를 새로 받으면(`git pull`) 됩니다. 설정과 토큰은 그대로입니다
 
 ## 백업
@@ -250,10 +253,13 @@ Autofill, auto-submit and automatic one-time codes are off by default.
 
 **Firefox** (153 or later): a Firefox build of the same code (Manifest V2).
 Until it is signed by Mozilla, Firefox loads it only as a temporary add-on,
-which is gone after a restart. Build it from the repository (`npm ci`,
-`npm run build` with Node.js 24; the result is
-`packages/extension/dist-firefox/`), then `about:debugging#/runtime/this-firefox`
-› **Load Temporary Add-on** › its `manifest.json`. Connect as above. The
+which is gone after a restart. Unzip `ha-secure-keypass-firefox-<version>.zip`
+(from 1.1.0) from the
+[releases](https://github.com/redchupa/ha-secure-keypass/releases) into a
+folder, or build it from the repository (`npm ci`, `npm run build` with
+Node.js 24; the result is `packages/extension/dist-firefox/`). Then
+`about:debugging#/runtime/this-firefox` › **Load Temporary Add-on** › its
+`manifest.json`. Connect as above. The
 Firefox build draws nothing in web pages (no field icons, account menu or
 save offers: Firefox lacks the visibility check they need against
 click-jacking); fill from the toolbar popup, the context menu or a shortcut,
@@ -287,7 +293,8 @@ the extension, replace the contents of its folder with the new zip and press
 reload (⟳) on its card in `chrome://extensions`; settings, sign-in and cache
 stay. Every release zip has the same extension ID. Removing and re-adding the
 extension deletes its settings, sign-in, cache and passkey quick unlock. The
-Firefox build: rebuild and press **Reload** in `about:debugging`. The
+Firefox build: unzip the new release into the same folder (or rebuild) and
+press **Reload** in `about:debugging`. The
 command-line tool: update the repository (`git pull`); settings and token
 stay.
 

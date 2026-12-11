@@ -3,7 +3,8 @@
 [한국어](#한국어) | [English](#english)
 
 적용 대상: HA Secure KeyPass 통합(`ha_secure_keypass`), 사이드바 패널과 대시보드 카드,
-크롬 확장프로그램 "HA Secure KeyPass". 시행일: 2026-12-05(버전 1.0.0).
+브라우저 확장프로그램 "HA Secure KeyPass"(크롬·엣지, 파이어폭스판), 명령줄 도구 `haskp`.
+시행일: 2026-12-12(버전 1.1.0). 이전 판: 2026-12-05(버전 1.0.0).
 
 ---
 
@@ -22,8 +23,9 @@
 
 | 어디로 | 언제 | 무엇이 |
 |---|---|---|
-| 여러분의 Home Assistant | 로그인, 동기화, 패널 사용 | 로그인 토큰, 암호화된 금고 파일, 금고 이름·리비전 같은 관리 정보 |
+| 여러분의 Home Assistant | 로그인, 동기화, 패널·명령줄 도구 사용 | 로그인 토큰, 암호화된 금고 파일, 금고 이름·리비전 같은 관리 정보, 금고를 공유할 때 공개 공유 키와 봉한 금고 키(암호문) |
 | 로그인하려는 사이트(페이지 자신) | 확장 옵션 "새 계정에 사이트 아이콘 저장"을 켰을 때만(기본 꺼짐) | 그 사이트의 아이콘 요청 하나. 쿠키는 보내지 않습니다 |
+| 페이지가 패스키에 지정한 사이트 | 확장 옵션 "패스키에 금고 사용"을 켰고(기본 꺼짐), 페이지가 자기 도메인이 아닌 사이트의 패스키를 요청할 때만 | 그 사이트의 `/.well-known/webauthn` 요청 하나(두 사이트가 패스키를 함께 쓰는지 확인). 쿠키와 리퍼러는 보내지 않습니다 |
 | Have I Been Pwned(`api.pwnedpasswords.com`) | 패널에서 유출 확인을 직접 시작했을 때만 | 확인하는 비밀번호마다 SHA-1 해시의 **앞 5글자**. 비밀번호와 전체 해시는 보내지 않습니다. 이 서비스는 여러분의 IP 주소와, 브라우저가 붙이는 `Origin` 헤더로 Home Assistant 주소를 봅니다 |
 
 이 밖의 곳으로는 아무것도 보내지 않습니다. 확장프로그램은 원격 코드를 내려받거나 실행하지
@@ -40,19 +42,39 @@
   Assistant 로그인 토큰 ID
 - 간편 잠금 해제 묶음: 패스키나 PIN 없이는 열 수 없는 암호화된 데이터
 - 통계 공개를 켠 금고의 숫자(항목 수, 약한·재사용·만료된 비밀번호 수, 다음 만료 시각)
+- 공유 키를 만든 사용자: 공개 공유 키와, 개인 키를 둔 금고의 ID(개인 키는 그 금고 안에
+  암호문으로만 있습니다)
+- 공유 금고: 구성원(Home Assistant 사용자 ID)과, 사람마다 그 사람의 공유 키로 봉한 금고
+  키(암호문)
+
+공유 키를 만들면 같은 Home Assistant의 다른 사용자가 금고를 함께 쓸 사람을 고를 때 여러분의
+Home Assistant 이름과 공개 공유 키를 봅니다. 공유 키를 지우면 이 목록에서 빠집니다.
 
 통합을 지워도 이 폴더는 남습니다. 지우려면 폴더를 직접 삭제하세요. Home Assistant 백업에는
 이 폴더가 들어갑니다(금고는 암호문 그대로).
 
 **확장프로그램(이 브라우저 안)**
 
-- `chrome.storage.local`: 설정, Home Assistant 주소, Home Assistant 로그인 토큰, 브라우저 ID
+- `chrome.storage.local`(파이어폭스에서는 `browser.storage.local`): 설정, Home Assistant 주소,
+  Home Assistant 로그인 토큰, 브라우저 ID
 - IndexedDB: 마지막으로 받은 금고 암호문과 아직 올리지 못한 변경(암호문), 패스키 간편 잠금
   해제 묶음(암호화), "이 브라우저에 기억"을 고른 경우의 키 파일 값
 - `chrome.storage.session`: 세션 PIN으로 봉한 잠금 해제 정보. 브라우저를 닫으면 사라집니다
 
 로그아웃하거나 패널에서 이 브라우저를 해지하면 로그인 토큰, 금고 캐시, PIN, 기억한 키 파일이
-지워집니다. 확장프로그램을 제거하면 크롬이 남은 데이터를 모두 지웁니다.
+지워집니다. 확장프로그램을 제거하면 브라우저가 남은 데이터를 모두 지웁니다.
+
+**명령줄 도구(이 컴퓨터)**
+
+- 설정 폴더(Windows는 `%APPDATA%\haskp`, 그 밖은 `~/.config/haskp`):
+  - `config.json`: Home Assistant 주소 같은 설정
+  - `token`: 장기 액세스 토큰. 이 사용자만 읽을 수 있습니다
+  - `kept/`: Home Assistant에 올리지 못한 금고 사본(암호문)
+- 금고를 다루는 동안 내려받은 파일은 이 사용자만 여는 임시 폴더에 두고, 명령이 끝나면
+  지웁니다
+
+`haskp logout`은 토큰 파일을 지웁니다. 토큰 자체는 Home Assistant 프로필의 장기 액세스
+토큰에서 지웁니다. 복호화는 KeePassXC의 `keepassxc-cli`가 이 컴퓨터에서 합니다.
 
 ### 확장프로그램 권한과 쓰는 이유
 
@@ -68,6 +90,9 @@
 | 주소 권한(선택) | 여러분이 넣은 Home Assistant 주소에만 접속. "모든 사이트"는 페이지 연동을 켤 때만 |
 | `webRequest`, `webRequestAuthProvider`(선택) | HTTP 기본 인증 창에 계정 입력 |
 | `privacy`(선택) | 크롬 자체의 비밀번호 저장을 끄도록 요청할 때만 |
+
+파이어폭스판은 `offscreen`(배경 페이지가 대신합니다), `webRequest`, `webRequestAuthProvider`를
+쓰지 않습니다.
 
 ### 연락
 
@@ -93,8 +118,9 @@
 
 | To | When | What |
 |---|---|---|
-| Your Home Assistant | Sign-in, sync, using the panel | Sign-in tokens, encrypted vault files, housekeeping data such as vault names and revisions |
+| Your Home Assistant | Sign-in, sync, using the panel or the command-line tool | Sign-in tokens, encrypted vault files, housekeeping data such as vault names and revisions, and for shared vaults public sharing keys and sealed vault keys (ciphertext) |
 | The site you sign in to (the page itself) | Only with the extension option "Store the site icon with new logins" turned on (off by default) | One request for that site's icon, without cookies |
+| The site a page names for a passkey | Only with the extension option "Use the vault for passkeys" turned on (off by default), when a page asks for a passkey of a domain other than its own | One request for that site's `/.well-known/webauthn`, which says whether the two sites share passkeys; no cookies or referrer |
 | Have I Been Pwned (`api.pwnedpasswords.com`) | Only when you start a breach check in the panel | The **first five characters** of each checked password's SHA-1 hash; never the password or the full hash. The service sees your IP address, and your Home Assistant address in the `Origin` header the browser adds |
 
 Nothing is sent anywhere else. The extension never downloads or runs remote
@@ -112,14 +138,23 @@ code.
 - Quick-unlock bundles: encrypted data that opens only with your passkey or PIN
 - For vaults whose statistics you publish: counts (entries, weak, reused and
   expired passwords) and the next expiry time
+- For users who create a sharing key: the public key and the ID of the vault
+  that holds the private key (the private key exists only inside that vault,
+  encrypted)
+- For shared vaults: the members (Home Assistant user IDs) and, for each
+  person, the vault key sealed with their sharing key (ciphertext)
+
+Once you create a sharing key, other users of the same Home Assistant see
+your Home Assistant name and public sharing key when they pick people to
+share a vault with. Deleting the sharing key takes you off that list.
 
 Removing the integration leaves this folder in place; delete it yourself to
 remove the data. Home Assistant backups include it (vaults stay encrypted).
 
 **The extension (in this browser)**
 
-- `chrome.storage.local`: settings, Home Assistant addresses, the Home
-  Assistant sign-in token, the browser ID
+- `chrome.storage.local` (`browser.storage.local` in Firefox): settings, Home
+  Assistant addresses, the Home Assistant sign-in token, the browser ID
 - IndexedDB: the latest vault ciphertext and changes not uploaded yet
   (ciphertext), passkey quick-unlock bundles (encrypted), and a key file you
   chose to "remember in this browser"
@@ -128,7 +163,22 @@ remove the data. Home Assistant backups include it (vaults stay encrypted).
 
 Signing out, or revoking this browser in the panel, deletes the sign-in
 token, the vault cache, the PIN and remembered key files. Uninstalling the
-extension makes Chrome delete everything it kept.
+extension makes the browser delete everything it kept.
+
+**The command-line tool (on this computer)**
+
+- The settings folder (`%APPDATA%\haskp` on Windows, `~/.config/haskp`
+  elsewhere):
+  - `config.json`: settings such as the Home Assistant address
+  - `token`: a long-lived access token, readable only by your user
+  - `kept/`: vault copies that could not be uploaded to Home Assistant
+    (ciphertext)
+- Vault files downloaded while a command works on them stay in a temporary
+  folder only your user can open, deleted when the command ends
+
+`haskp logout` deletes the token file; delete the token itself under
+long-lived access tokens in your Home Assistant profile. KeePassXC's
+`keepassxc-cli` does the decryption on this computer.
 
 ### Extension permissions and why
 
@@ -144,6 +194,9 @@ extension makes Chrome delete everything it kept.
 | Host access (optional) | Only the Home Assistant addresses you enter; "all sites" only when you turn on page integration |
 | `webRequest`, `webRequestAuthProvider` (optional) | Filling HTTP basic authentication prompts |
 | `privacy` (optional) | Only to turn off Chrome's own password saving when you ask for it |
+
+The Firefox build doesn't use `offscreen` (a background page takes its
+place), `webRequest` or `webRequestAuthProvider`.
 
 ### Contact
 

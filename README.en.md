@@ -43,8 +43,19 @@ and backups. It never receives the master password or any plaintext.
   1Password (1PUX) and Proton Pass. Export KDBX, CSV, XML and HTML
 - Vault settings (cipher, KDF, compression, master key, key file), backups to
   list, download and restore, a printable emergency kit
+- Item types besides logins: cards, identities, secure notes and Wi-Fi (with
+  a Wi-Fi QR code). The values are plain KDBX fields, so KeePassXC keeps them
+- Website passkeys kept in the vault (the same format as KeePassXC), import
+  and export of `.passkey` files
+- Several vaults open side by side in tabs, KeePassXC-style linked vaults
+  (AutoOpen), groups exchanged as separate password-protected files
+  (KeeShare)
+- Family sharing: use a vault together with other Home Assistant users. The
+  vault key is sealed for each person with their own sharing key, so Home
+  Assistant can't open it, and you compare five-word fingerprints before
+  adding someone. Removing someone re-encrypts the vault with a new key
 
-**Chrome extension**
+**Browser extension (Chrome, Edge, Firefox)**
 
 - Sign in with your Home Assistant account (OAuth + PKCE). Toolbar button →
   this site's logins → fill
@@ -56,6 +67,17 @@ and backups. It never receives the master password or any plaintext.
   generator on sign-up forms, context menu and shortcuts, site rules, HTTP
   basic authentication. Autofill and auto-submit are off by default
 - Quick unlock with a passkey (WebAuthn PRF) or a session PIN
+- Cards and identities: the popup offers them only on pages with those
+  fields and fills them only when you click. A payment provider's frame shows
+  its site name and waits for your permission first
+- Website passkeys (optional, off by default): create a site's passkey in the
+  vault and sign in with it; when the vault has none, the browser's own
+  window takes over
+- Shared and linked vaults open along with yours, and entries can be limited
+  to chosen browsers (KeePassXC's `BrowserRestrictKey`)
+- Microsoft Edge uses the same extension as Chrome. Firefox gets a reduced
+  Firefox build (no in-page menu or passkeys, and a temporary add-on until
+  Mozilla signs it)
 
 **Home Assistant side**
 
@@ -68,6 +90,13 @@ and backups. It never receives the master password or any plaintext.
   `prune_backups`, diagnostics, repairs (weak KDF, storage limit, a newly
   connected browser and more)
 - See and revoke signed-in browsers in panel › Settings › Connected browsers
+
+**Command-line tool (optional)**
+
+- `haskp`: list vaults, show, add and edit entries, backups and restore,
+  connected browsers and lock-all from a terminal. It uses only Python's
+  standard library and leaves decryption, editing and merging to KeePassXC's
+  `keepassxc-cli`. Shared vaults open only in the panel and the extension
 
 **For everyone**
 
@@ -100,7 +129,10 @@ Every account in the screenshots is an example (`example.com`).
   proxy, Let's Encrypt and so on). Over plain HTTP the panel won't open a
   vault, because other devices on the network could read or change the page
   (`localhost` is the exception)
-- For the extension: Chrome 120 or later
+- For the extension: Chrome or Microsoft Edge 120 or later, or Firefox 153
+  or later (the Firefox build)
+- For the command-line tool (optional): Python 3.10 or later and KeePassXC
+  2.7 or later
 
 ## Installation
 
@@ -126,6 +158,9 @@ Without HACS, unzip `ha_secure_keypass.zip` from the
 3. In the extension's options, add your Home Assistant address
    (`https://your_ha_url`), choose **Allow access**, then **Sign in with Home
    Assistant**
+
+Edge loads the same zip the same way from `edge://extensions`. For Firefox and
+the command-line tool, see [installing](docs/INSTALL.md#english).
 
 ### Passkeys for the Home Assistant login (optional)
 
