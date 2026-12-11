@@ -8,13 +8,17 @@
  *   the same extension id and an update keeps its settings and sign-in
  * - `ha-secure-keypass-extension-<version>-chrome-web-store.zip` — the same
  *   without `key`, which the Chrome Web Store does not accept
+ * - `ha-secure-keypass-firefox-<version>.zip` — the Firefox build (Manifest
+ *   V2, M10), to load as a temporary add-on until Mozilla signs it; the same
+ *   zip is what an AMO upload takes
  * - `SHA256SUMS.txt`
  *
  *   node scripts/make-release.mjs [--tag v1.0.0] [--out dist/release]
  *
- * Every version (integration manifest, extension manifest, package.json)
- * must agree, and agree with the tag when one is given. The zips are
- * reproducible: sorted entries, a fixed timestamp, no build-machine paths.
+ * Every version (integration manifest, extension manifest, package.json, the
+ * command-line tool) must agree, and agree with the tag when one is given.
+ * The zips are reproducible: sorted entries, a fixed timestamp, no
+ * build-machine paths.
  */
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -25,6 +29,7 @@ import { crc32, deflateRawSync } from 'node:zlib';
 const REPO = resolve(import.meta.dirname, '..');
 const INTEGRATION = resolve(REPO, 'custom_components', 'ha_secure_keypass');
 const EXTENSION = resolve(REPO, 'packages', 'extension', 'dist');
+const FIREFOX = resolve(REPO, 'packages', 'extension', 'dist-firefox');
 const FRONTEND = ['frame.html', 'shell.js', 'card.js'];
 /** Never shipped: caches, editor and OS litter. */
 const SKIP = [/(^|\/)__pycache__\//, /\.py[cod]$/, /(^|\/)\.DS_Store$/, /(^|\/)Thumbs\.db$/];
@@ -51,6 +56,9 @@ const versions = {
   'packages/extension/manifest.json': readJson(resolve(REPO, 'packages/extension/manifest.json'))
     .version,
   'package.json': readJson(resolve(REPO, 'package.json')).version,
+  'cli/haskp.py': /^VERSION = "([^"]*)"$/m.exec(
+    readFileSync(resolve(REPO, 'cli', 'haskp.py'), 'utf8'),
+  )?.[1],
 };
 const version = versions['package.json'];
 for (const [file, value] of Object.entries(versions)) {
@@ -79,6 +87,26 @@ if (extensionManifest.host_permissions || /test build/i.test(extensionManifest.n
   fail('packages/extension/dist is a test build: run "npm run build" again');
 }
 if (!extensionManifest.key) fail('the extension manifest has no "key"');
+
+const firefoxManifest = existsSync(join(FIREFOX, 'manifest.json'))
+  ? readJson(join(FIREFOX, 'manifest.json'))
+  : fail('packages/extension/dist-firefox is missing: run "npm run build" first');
+if (firefoxManifest.version !== version) {
+  fail(`the Firefox build is version ${firefoxManifest.version}: run "npm run build" again`);
+}
+if (
+  firefoxManifest.manifest_version !== 2 ||
+  !firefoxManifest.browser_specific_settings?.gecko?.id
+) {
+  fail('packages/extension/dist-firefox is not the Firefox build');
+}
+// A test build grants hosts up front (Manifest V2 lists them in permissions).
+if (
+  /test build/i.test(firefoxManifest.name) ||
+  (firefoxManifest.permissions ?? []).some((permission) => /:\/\/|^<all_urls>$/.test(permission))
+) {
+  fail('packages/extension/dist-firefox is a test build: run "npm run build" again');
+}
 
 /** Every file under `root` as [zip path, bytes], sorted by path. */
 function filesOf(root) {
@@ -187,6 +215,7 @@ const files = [
   ['ha_secure_keypass.zip', zip(integration)],
   [`ha-secure-keypass-extension-${version}.zip`, zip(extension)],
   [`ha-secure-keypass-extension-${version}-chrome-web-store.zip`, zip(withoutKey)],
+  [`ha-secure-keypass-firefox-${version}.zip`, zip(filesOf(FIREFOX))],
 ];
 const sums = [];
 for (const [name, data] of files) {

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+import json
 import os
 from pathlib import Path
 
@@ -12,6 +13,10 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.ha_secure_keypass.const import DOMAIN, NAME
 from custom_components.ha_secure_keypass.models import HaSecureKeyPassData
+
+# Read once at import, outside the event loop.
+MANIFEST = Path(__file__).parents[1] / "custom_components" / DOMAIN / "manifest.json"
+MANIFEST_VERSION = json.loads(MANIFEST.read_text(encoding="utf-8"))["version"]
 
 
 async def test_setup_and_unload_entry(hass: HomeAssistant, frontend_dir: Path) -> None:
@@ -24,7 +29,7 @@ async def test_setup_and_unload_entry(hass: HomeAssistant, frontend_dir: Path) -
     assert entry.state is ConfigEntryState.LOADED
     assert isinstance(entry.runtime_data, HaSecureKeyPassData)
     assert entry.runtime_data.frame_html is not None
-    assert entry.runtime_data.integration_version == "1.0.0"
+    assert entry.runtime_data.integration_version == MANIFEST_VERSION
 
     assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()

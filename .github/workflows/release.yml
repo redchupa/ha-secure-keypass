@@ -2,8 +2,9 @@ name: Release
 
 # A published GitHub release gets its files: the HACS zip of the integration
 # (hacs.json `filename`), the extension zip to load unpacked, the same
-# extension for a Chrome Web Store upload and the SHA-256 sums. They are built
-# here from the tagged commit, never on a developer machine.
+# extension for a Chrome Web Store upload, the Firefox build (M10) and the
+# SHA-256 sums. They are built here from the tagged commit, never on a
+# developer machine.
 on:
   release:
     types: [published]
@@ -41,6 +42,7 @@ jobs:
             dist/release/ha_secure_keypass.zip \
             "dist/release/ha-secure-keypass-extension-${version}.zip" \
             "dist/release/ha-secure-keypass-extension-${version}-chrome-web-store.zip" \
+            "dist/release/ha-secure-keypass-firefox-${version}.zip" \
             dist/release/SHA256SUMS.txt
         env:
           GH_TOKEN: ${{ github.token }}

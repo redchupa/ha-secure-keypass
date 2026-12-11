@@ -19,7 +19,7 @@
  * cannot click Chrome's permission prompt or the toolbar button.
  */
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
@@ -41,6 +41,9 @@ import { startSite } from './site.mjs';
 
 const REPO = resolve(import.meta.dirname, '..');
 const EXTENSION_DIR = resolve(REPO, 'packages', 'extension');
+const EXTENSION_VERSION = (
+  JSON.parse(readFileSync(resolve(EXTENSION_DIR, 'manifest.json'), 'utf8')) as { version: string }
+).version;
 const BUILD_DIR = resolve(EXTENSION_DIR, 'dist-e2e');
 const EXTENSION_ID = 'onfkapiodcjnciimcdbocncnjpalhgbb';
 const MASTER = 'violet tractor quietly sings 7 tunes';
@@ -297,7 +300,7 @@ test('signs in with Home Assistant (OAuth + PKCE) and registers the browser', as
 
   const devices = fake.devicesOf(TEST_USER.id);
   expect(devices).toHaveLength(1);
-  expect(devices[0]).toMatchObject({ client: 'extension', client_version: '1.0.0' });
+  expect(devices[0]).toMatchObject({ client: 'extension', client_version: EXTENSION_VERSION });
   // Signed in, vault still locked: grey icon, no badge text.
   await expect.poll(() => inExtension(() => chrome.action.getBadgeText({}))).toBe('');
   await expect.poll(() => inExtension(() => chrome.action.getTitle({}))).toContain('locked');
@@ -310,7 +313,7 @@ test('the panel lists the connected browser', async () => {
   const f = frame(panel);
   await f.getByRole('button', { name: 'Settings' }).click();
   await expect(f.locator('.device-name')).toHaveCount(1);
-  await expect(f.locator('.device')).toContainText('Extension 1.0.0');
+  await expect(f.locator('.device')).toContainText(`Extension ${EXTENSION_VERSION}`);
   await f.locator('#settings-dialog').getByRole('button', { name: 'Cancel' }).click();
 });
 

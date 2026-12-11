@@ -10,10 +10,12 @@
   - `package.json`(루트)과 `packages/*/package.json`, 작업 공간 의존성 `"@haskp/core"`
   - `packages/extension/manifest.json`
   - `custom_components/ha_secure_keypass/manifest.json`
-  - `tests/test_init.py`의 `integration_version`
+  - `cli/haskp.py`의 `VERSION`(명령줄 도구, M10)
+  - 시험(`tests/test_init.py`, `e2e/extension.spec.ts`)은 manifest에서 버전을 읽으므로 고치지 않는다
 - 바꾼 뒤 `npm install --package-lock-only`로 잠금 파일을 맞춘다.
 - `MIN_CLIENT_VERSION`(통합이 받아 주는 가장 낮은 확장 버전)은 프로토콜이 호환되지 않게 바뀔
-  때만 올린다. 1.0.0 기준 `0.1.0`.
+  때만 올린다. 1.1.0도 `0.1.0`이다(M8–M10은 명령·필드·`info.features`를 더하기만 했다. 1.0.0
+  확장은 공유 금고를 열지 못해도 그 밖은 전처럼 쓴다).
 - 1.0.x는 보안 수정과 버그 수정, 1.x는 기능 추가.
 
 ## 릴리스 전 점검
@@ -33,21 +35,21 @@
    `haskp-forbidden.txt`는 저장소 밖(임시 폴더)에 두고 끝나면 지운다. 이미지(`docs/images/`)는
    눈으로 확인한다(합성 데이터 `example.com`만).
 5. 릴리스 zip을 로컬에서 만들어 본다: `npm run build`, `npm run release -- --tag v<버전>`.
-   `dist/release/`에 파일 4개가 생기고, 같은 커밋에서 다시 만들면 SHA-256이 같다.
+   `dist/release/`에 파일 5개가 생기고, 같은 커밋에서 다시 만들면 SHA-256이 같다.
 6. 깨끗한 Home Assistant(새 설정 폴더)에 `ha_secure_keypass.zip`을 풀어 설치·로드되는지 본다.
 
 ## 릴리스 만들기
 
 ```powershell
-git tag -a v1.0.0 -m "v1.0.0"
+git tag -a v1.1.0 -m "v1.1.0"
 ```
 
 ```powershell
-git push origin v1.0.0
+git push origin v1.1.0
 ```
 
 ```powershell
-gh release create v1.0.0 --title "v1.0.0" --notes-file release-notes.md
+gh release create v1.1.0 --title "v1.1.0" --notes-file release-notes.md
 ```
 
 릴리스를 **발행**하면 `.github/workflows/release.yml`이 태그된 코드에서 `npm ci`·`npm audit`·
@@ -59,14 +61,15 @@ gh release create v1.0.0 --title "v1.0.0" --notes-file release-notes.md
 | `ha_secure_keypass.zip` | HACS가 설치하는 통합(`hacs.json`: `zip_release`, `filename`). 빌드된 패널 포함 |
 | `ha-secure-keypass-extension-<버전>.zip` | 압축 해제 로드용 확장. manifest `key`가 있어 모든 사본의 확장 ID가 같다 |
 | `ha-secure-keypass-extension-<버전>-chrome-web-store.zip` | 스토어 업로드용. `key`만 뺐다 |
-| `SHA256SUMS.txt` | 위 세 파일의 SHA-256 |
+| `ha-secure-keypass-firefox-<버전>.zip` | 파이어폭스판(Manifest V2, 1.1.0부터). 서명 전이라 임시 부가 기능으로 로드한다. AMO에 올릴 때도 이 파일(부록 A-5, 사용자 승인) |
+| `SHA256SUMS.txt` | 위 네 파일의 SHA-256 |
 
 릴리스 노트에는 바뀐 점, 업그레이드 주의(있다면), 알려진 한계, 확인 방법(`sha256sum -c
 SHA256SUMS.txt`)을 적는다.
 
 ### 릴리스 뒤 확인
 
-- 릴리스에 파일 4개가 붙었는지, `SHA256SUMS.txt`가 맞는지
+- 릴리스에 파일 5개가 붙었는지, `SHA256SUMS.txt`가 맞는지
 - HACS 사용자 지정 저장소로 새 버전이 보이고 설치되는지(패널이 열리는지)
 - 확장 zip을 풀어 로드하고 로그인·입력이 되는지
 - 문제가 있으면 릴리스를 지우지 말고 `1.0.x`로 고쳐 다시 낸다(이미 받은 사람이 있을 수 있다)
