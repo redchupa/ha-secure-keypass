@@ -91,13 +91,28 @@ SHA256SUMS.txt`)을 적는다.
 
 검토에는 시간이 걸린다. 그동안 README의 사용자 지정 저장소 안내가 그대로 동작한다.
 
-## 크롬 웹 스토어
+## 스토어
 
-등록은 사용자 결정(`PLAN.md` 부록 A-5: 개발자 등록비). 기본 배포는 GitHub 릴리스 zip이다.
+등록은 사용자 결정(`PLAN.md` 부록 A-5)이고 2026-12-12 승인됐다. 붙여 넣을 내용(설명, 단일
+목적, 권한별 사유, 데이터 사용 신고, 검토자 안내, AMO 빌드 방법)과 이미지 목록은
+[STORE_LISTING.md](STORE_LISTING.md). 이미지는 `scripts/make-store-images.mjs`로 만든다.
+계정 만들기, 약관 동의, 등록비 결제, 개인 정보 입력은 사용자 본인이 한다.
 
-1. 크롬 웹 스토어 개발자 계정 등록(사용자 본인)
-2. 새 항목 › `...-chrome-web-store.zip` 업로드
-3. [STORE_LISTING.md](STORE_LISTING.md)의 설명, 단일 목적, 권한별 사유, 데이터 사용 신고,
-   개인정보 처리방침 주소를 옮겨 적고 1280×800 스크린샷을 올림
-4. 검토 제출. 스토어판은 확장 ID가 달라서 압축 해제판에서 옮겨 가는 사용자는 다시 로그인해야
-   한다. README와 FAQ의 설치 안내를 스토어 링크로 바꾼다
+| 스토어 | 계정 | 올리는 파일 | 검토 |
+|---|---|---|---|
+| 크롬 웹 스토어(`chrome.google.com/webstore/devconsole`) | Google 계정, 1회 등록비, 게시자 이름, 연락 이메일 확인 | `…-chrome-web-store.zip` | 며칠 |
+| 엣지 애드온(Partner Center, `partner.microsoft.com/dashboard/microsoftedge`) | Microsoft 계정, 개인(Individual) 등록 무료, 게시자 표시 이름(50자) | 같은 zip | 최대 영업일 7일 |
+| 파이어폭스 AMO(`addons.mozilla.org/developers`) | Mozilla 계정 무료, 첫 제출 때 배포 계약 동의 | `ha-secure-keypass-firefox-<버전>.zip`과 소스 zip(`git archive`) | 자동 검사 뒤 사람 검토 |
+
+순서:
+
+1. 사용자가 각 스토어에 로그인하고 개발자 계정을 만든다(게시자 이름은 공개된다. 저장소와 같은
+   `redchupa`를 권한다)
+2. AMO는 파일을 올리면 바로 자동 검사(addons-linter)를 하므로, 태그 전에 그 결과를 본다
+3. 새 항목에 릴리스 파일을 올리고 STORE_LISTING.md대로 채운다: 설명(영어·한국어),
+   카테고리, 이미지, 개인정보 처리방침 주소, 권한별 사유, 데이터 사용 신고, 검토자 안내
+4. 검토 제출. 통과하면 README·INSTALL의 설치 안내에 스토어 링크를 더한다. 스토어판은 확장
+   ID가 달라서 압축 해제판에서 옮겨 가는 사용자는 다시 로그인해야 한다
+
+새 버전은 같은 항목에 새 파일을 올린다. 버전은 늘 커져야 하고, 세 스토어 모두 같은 번호를 다시
+쓸 수 없다.

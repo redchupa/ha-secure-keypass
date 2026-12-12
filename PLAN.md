@@ -881,6 +881,8 @@ HA 로그인 패스키 내장(`webauthn_mfa`가 있으면 비활성 + 수리 항
 
 **v1.1.0 릴리스 준비** (2026-12-12): M8–M10은 기능을 더했으므로 부 버전 1.1.0이다. `MIN_CLIENT_VERSION`은 0.1.0 그대로다(명령·필드·`info.features`를 더하기만 했고, 1.0.0 확장은 공유 금고를 열지 못할 뿐 나머지는 전처럼 쓴다). `make-release.mjs`는 `cli/haskp.py`의 `VERSION`도 다른 버전과 같은지 보고, 시험(`tests/test_init.py`, `e2e/extension.spec.ts`)은 manifest에서 버전을 읽는다. 릴리스 파일에 파이어폭스판 zip(`ha-secure-keypass-firefox-<버전>.zip`)을 더해 5개다. 서명 전이라 임시 부가 기능으로 로드하고, AMO에 올릴 때도 같은 파일을 쓴다(부록 A-5). README 기능 목록에 M8–M10을 넣었다. PRIVACY.md는 1.1.0 판이다(패스키를 켰을 때의 `/.well-known/webauthn` 요청, 공유 키·봉투, 파이어폭스판, 명령줄 도구). 태그와 GitHub 릴리스 발행은 사용자 승인 뒤.
 
+**v1.1.0 발행과 스토어 준비** (2026-12-12): 사용자 승인으로 `v1.1.0`(= `b9ce526`)을 발행했다(릴리스 워크플로가 붙인 파일 5개가 로컬 빌드와 바이트 단위로 같다). 스토어 등록(사용자 요청, 부록 A-5)을 준비하다 파이어폭스판의 데이터 신고를 바로잡았다. AMO 정책은 부가 기능이나 브라우저 밖에서 다루는 데이터를 모두 전송으로 보므로, 사용자 자신의 Home Assistant로 가는 암호화된 금고도 신고 대상이다. `data_collection_permissions`를 `none`에서 `authenticationInfo`·`personallyIdentifyingInfo`·`financialAndPaymentInfo`로 바꿨다(2025-11-03부터 새 부가 기능은 필수, 파이어폭스가 설치 창에 보인다). 낸 파일은 고치지 않으므로 1.1.1로 낸다. 크롬·엣지의 데이터 사용 신고도 같은 내용에 웹사이트 콘텐츠를 더한다. 등록 자료는 `docs/STORE_LISTING.md`(설명, 기능이 적은 파이어폭스판 설명, 권한별 사유, Docker로 띄운 HA로 시험하는 검토자 안내, AMO 소스·빌드 방법), 이미지는 `scripts/make-store-images.mjs`. 계정 만들기·약관 동의·등록비는 사용자 본인이 한다.
+
 ---
 
 ## 7. 무료·보안 가드
