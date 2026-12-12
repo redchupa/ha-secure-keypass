@@ -346,7 +346,7 @@ works used and their sources are listed in [NOTICE](NOTICE).
 <!-- ai-policy:start -->
 ## 🛡️ AI use and server protection
 
-There are rules for collecting, training on or rewriting this code with AI tools, including keeping any **server-protection logic** (request pacing, delays, cooldowns).
-Removing, bypassing or shortening it is not allowed, even when copying only part of the code or rewriting it with AI tools.
-AI coding tools and agents must follow [AGENTS.md](AGENTS.md). See [LICENSE](LICENSE) for reuse terms.
+The only reuse terms are those of the [LICENSE](LICENSE) (GPL-3.0-or-later). What follows is the author's request, not an additional license condition.
+If you collect, train on or rewrite this code with AI tools, please keep its **server-protection logic** (request pacing, delays, cooldowns) intact, even when copying only part of the code, so that third-party servers are not overloaded.
+Guidance for AI coding tools and agents is in [AGENTS.md](AGENTS.md).
 <!-- ai-policy:end -->
