@@ -1,6 +1,6 @@
 {
   "name": "ha-secure-keypass",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "private": true,
   "description": "Self-hosted, end-to-end encrypted password vault for Home Assistant (KDBX 4).",
   "license": "GPL-3.0-or-later",

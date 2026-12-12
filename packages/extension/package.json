@@ -1,6 +1,6 @@
 {
   "name": "@haskp/extension",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "private": true,
   "description": "Browser extension (Chrome MV3; Firefox MV2 build, M10): offscreen vault engine, popup, options (PLAN.md \u00a74.8).",
   "license": "GPL-3.0-or-later",
@@ -11,7 +11,7 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "@haskp/core": "1.1.0",
+    "@haskp/core": "1.1.1",
     "@mdi/js": "7.4.47",
     "lit": "3.3.3"
   },
