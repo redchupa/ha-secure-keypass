@@ -4,7 +4,7 @@
 
 적용 대상: HA Secure KeyPass 통합(`ha_secure_keypass`), 사이드바 패널과 대시보드 카드,
 브라우저 확장프로그램 "HA Secure KeyPass"(크롬·엣지, 파이어폭스판), 명령줄 도구 `haskp`.
-시행일: 2026-12-12(버전 1.1.0). 이전 판: 2026-12-05(버전 1.0.0).
+시행일: 2026-12-12(버전 1.1.1). 이전 판: 2026-12-12(버전 1.1.0), 2026-12-05(버전 1.0.0).
 
 ---
 
@@ -93,6 +93,11 @@ Home Assistant 이름과 공개 공유 키를 봅니다. 공유 키를 지우면
 
 파이어폭스판은 `offscreen`(배경 페이지가 대신합니다), `webRequest`, `webRequestAuthProvider`를
 쓰지 않습니다.
+
+파이어폭스는 설치할 때 이 부가 기능이 브라우저 밖으로 보내는 데이터로 인증 정보, 개인 식별
+정보, 금융·결제 정보를 보여 줍니다. 금고에 담긴 계정·신원·카드가 암호화된 채 여러분의 Home
+Assistant로 가기 때문입니다(파이어폭스 부가 기능 정책은 사용자 자신의 서버로 가는 것도 셉니다).
+개발자나 다른 곳으로는 가지 않습니다.
 
 ### 연락
 
@@ -197,6 +202,12 @@ long-lived access tokens in your Home Assistant profile. KeePassXC's
 
 The Firefox build doesn't use `offscreen` (a background page takes its
 place), `webRequest` or `webRequestAuthProvider`.
+
+At install, Firefox lists authentication information, personally identifying
+information, and financial and payment information as data this add-on sends
+out of the browser. That is because the logins, identities and cards in your
+vault travel, encrypted, to your Home Assistant; Firefox's add-on policies
+count your own server too. None of it goes to the developer or anywhere else.
 
 ### Contact
 

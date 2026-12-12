@@ -76,7 +76,11 @@ describe('Firefox manifest (Manifest V2)', () => {
       gecko: {
         id: GECKO_ID,
         strict_min_version: FIREFOX_MIN_VERSION,
-        data_collection_permissions: { required: ['none'] },
+        // The vault goes to the user's own Home Assistant (encrypted): AMO
+        // counts that, so the install prompt names what the vault can hold.
+        data_collection_permissions: {
+          required: ['authenticationInfo', 'personallyIdentifyingInfo', 'financialAndPaymentInfo'],
+        },
       },
     });
     expect(GECKO_ID).toMatch(/^\{[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\}$/);

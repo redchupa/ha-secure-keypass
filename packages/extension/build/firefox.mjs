@@ -30,6 +30,19 @@ export const GECKO_ID = '{9128088d-06ef-4c75-900d-0e99bd7048ec}';
  */
 export const FIREFOX_MIN_VERSION = '153.0';
 
+/**
+ * The data Firefox lists at install as leaving the browser
+ * (`data_collection_permissions`, which AMO requires of new add-ons). AMO
+ * counts any data "handled outside of the add-on or the local browser", so
+ * the user's own Home Assistant counts even though the vault reaches it
+ * encrypted: the vault holds logins (authentication), identities (personal
+ * information) and cards (payment information). Nothing goes to the
+ * developer or anyone else; PRIVACY.md says the same.
+ */
+export const DATA_COLLECTION = {
+  required: ['authenticationInfo', 'personallyIdentifyingInfo', 'financialAndPaymentInfo'],
+};
+
 /** The script that runs before every page's own script. */
 export const SHIM_FILE = 'firefox-shim.js';
 
@@ -68,7 +81,7 @@ export function firefoxManifest(mv3) {
       gecko: {
         id: GECKO_ID,
         strict_min_version: FIREFOX_MIN_VERSION,
-        data_collection_permissions: { required: ['none'] },
+        data_collection_permissions: DATA_COLLECTION,
       },
     },
     // Manifest V2 keeps host permissions with the others.
