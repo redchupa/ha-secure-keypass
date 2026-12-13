@@ -269,8 +269,11 @@ test('header band, security score, site avatars, favourites, recent and the clip
   await expect(score).toContainText('Security score');
   await expect(score).toContainText('2 passwords to fix');
   await score.click();
-  await expect(f.getByRole('dialog', { name: /Reports/ })).toBeVisible();
+  const reports = f.getByRole('dialog', { name: /Reports/ });
+  await expect(reports).toBeVisible();
   await page.keyboard.press('Escape');
+  // The report's own table has rows too: wait until it is gone.
+  await expect(reports).toBeHidden();
 
   // Letter avatars from the address, the same colour for every page of a site.
   const avatars = f.locator('tbody .avatar');
