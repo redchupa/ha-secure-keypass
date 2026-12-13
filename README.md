@@ -96,11 +96,10 @@ HACS 없이 설치하려면 [릴리스](https://github.com/redchupa/ha-secure-ke
 
 ### 2. 크롬 확장프로그램
 
-1. [릴리스](https://github.com/redchupa/ha-secure-keypass/releases)에서 `ha-secure-keypass-extension-<버전>.zip`을 내려받아 폴더에 풉니다
-2. 크롬 주소창에 `chrome://extensions` → 오른쪽 위 **개발자 모드** 켜기 → **압축해제된 확장 프로그램 로드** → 푼 폴더 선택
-3. 확장 옵션에서 Home Assistant 주소(`https://your_ha_url`)를 추가하고 **접근 허용** → **Home Assistant로 로그인**
+1. [크롬 웹 스토어](https://chromewebstore.google.com/detail/ha-secure-keypass/njnjddlbflinibkpmebiifnohkonlhgp)에서 **Chrome에 추가**를 누릅니다. 업데이트는 크롬이 알아서 합니다
+2. 확장 옵션에서 Home Assistant 주소(`https://your_ha_url`)를 추가하고 **접근 허용** → **Home Assistant로 로그인**
 
-엣지는 `edge://extensions`에서 같은 zip을 같은 방법으로 로드합니다. 파이어폭스는 [설치 › 파이어폭스](docs/INSTALL.md#파이어폭스), 명령줄 도구는 [설치 › 명령줄 도구](docs/INSTALL.md#3-명령줄-도구선택)를 보세요.
+스토어 대신 [릴리스](https://github.com/redchupa/ha-secure-keypass/releases)의 zip을 개발자 모드로 로드할 수도 있습니다([설치 › 크롬 확장프로그램](docs/INSTALL.md#2-크롬-확장프로그램-설치)). 엣지 애드온 스토어는 검토 중이라, 엣지에서는 지금 크롬 웹 스토어에서 설치하거나 같은 zip을 `edge://extensions`에서 로드합니다. 파이어폭스는 [설치 › 파이어폭스](docs/INSTALL.md#파이어폭스), 명령줄 도구는 [설치 › 명령줄 도구](docs/INSTALL.md#3-명령줄-도구선택)를 보세요.
 
 ### Home Assistant 로그인에 패스키(선택)
 

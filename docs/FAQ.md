@@ -25,8 +25,10 @@ Home Assistant에는 암호문(KDBX 4)만 있습니다. 마스터 비밀번호, 
 
 ### 크롬 웹 스토어에 있나요?
 
-아직 없습니다. [릴리스](https://github.com/redchupa/ha-secure-keypass/releases)의 zip을 풀어
-개발자 모드로 로드합니다([설치](INSTALL.md)). 릴리스 파일은 GitHub Actions가 태그된 코드에서
+네. [크롬 웹 스토어](https://chromewebstore.google.com/detail/ha-secure-keypass/njnjddlbflinibkpmebiifnohkonlhgp)에서
+설치합니다. 스토어를 쓰지 않으려면 [릴리스](https://github.com/redchupa/ha-secure-keypass/releases)의
+zip을 풀어 개발자 모드로 로드합니다([설치](INSTALL.md)). 엣지 애드온 스토어와 파이어폭스 부가 기능
+사이트는 검토 중입니다. 릴리스 파일은 GitHub Actions가 태그된 코드에서
 만들고 `SHA256SUMS.txt`를 함께 올립니다.
 
 ### 엣지, 파이어폭스, 사파리, 휴대폰에서는요?
@@ -144,9 +146,12 @@ Vault settings › **Backups** open in KeePassXC, KeePassDX and Strongbox. Bring
 other KDBX files in with Tools › **Import**. Live two-way sync of one file
 between several apps is not supported.
 
-**Is the extension in the Chrome Web Store?** Not yet. Unzip it from the
+**Is the extension in the Chrome Web Store?** Yes:
+[Chrome Web Store](https://chromewebstore.google.com/detail/ha-secure-keypass/njnjddlbflinibkpmebiifnohkonlhgp). Without the
+store, unzip it from the
 [releases](https://github.com/redchupa/ha-secure-keypass/releases) and load it
-in developer mode ([INSTALL](INSTALL.md)). Release files are built by GitHub
+in developer mode ([INSTALL](INSTALL.md)). The Edge Add-ons and Firefox
+Add-ons listings are still in review. Release files are built by GitHub
 Actions from the tagged code, with `SHA256SUMS.txt`.
 
 **Edge, Firefox, Safari, phones?** The extension works in Chrome and

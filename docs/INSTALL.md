@@ -65,16 +65,27 @@ Assistant 로그인 화면이라, 그 창에서 패스키 로그인이 되지 �
 
 ## 2. 크롬 확장프로그램 설치
 
+1. [크롬 웹 스토어](https://chromewebstore.google.com/detail/ha-secure-keypass/njnjddlbflinibkpmebiifnohkonlhgp)에서 **Chrome에 추가**를 누릅니다.
+   업데이트는 크롬이 알아서 합니다
+2. 툴바의 퍼즐 아이콘에서 HA Secure KeyPass를 고정해 두면 편합니다
+
+### 릴리스 zip으로 설치(스토어를 쓰지 않을 때)
+
 1. [릴리스](https://github.com/redchupa/ha-secure-keypass/releases)에서
    `ha-secure-keypass-extension-<버전>.zip`을 받아 **계속 둘 폴더**에 풉니다. 크롬은 그 폴더에서
    확장을 읽으므로 폴더를 지우면 확장이 사라집니다
 2. `chrome://extensions`를 열고 오른쪽 위 **개발자 모드**를 켠 뒤 **압축해제된 확장 프로그램을
    로드합니다**로 그 폴더를 고릅니다
-3. 툴바의 퍼즐 아이콘에서 HA Secure KeyPass를 고정해 두면 편합니다
 
-마이크로소프트 엣지도 같은 zip을 씁니다. `edge://extensions`에서 **개발자 모드**를 켜고 압축을 푼
-확장을 로드(영어 화면 **Load unpacked**)로 그 폴더를 고릅니다. 연결과 쓰는 법은 아래와 같고,
-"크롬"을 "엣지"로 읽으면 됩니다.
+스토어판과 zip판은 크롬에게 서로 다른 확장입니다(확장 ID가 다름). 둘 중 하나만 두세요. zip판을
+쓰다가 스토어판으로 옮기면 스토어판에서 다시 로그인하고 금고를 다시 고른 뒤, 패널 › 설정 ›
+**연결된 브라우저**에서 옛 브라우저를 해지하고 zip판을 삭제합니다. 세션 PIN과 이 브라우저의 패스키
+간편 잠금 해제도 스토어판에서 다시 설정합니다. 금고는 서버에 있으므로 그대로입니다.
+
+마이크로소프트 엣지: 엣지 애드온 스토어는 검토 중입니다. 그동안은 엣지에서 크롬 웹 스토어를 열고
+**다른 스토어의 확장 허용**을 누른 뒤 설치하거나, 같은 zip을 `edge://extensions`에서
+**개발자 모드**를 켜고 압축을 푼 확장을 로드(영어 화면 **Load unpacked**)로 고릅니다. 연결과 쓰는
+법은 아래와 같고, "크롬"을 "엣지"로 읽으면 됩니다.
 
 ### 파이어폭스
 
@@ -151,7 +162,8 @@ Assistant에 올라갑니다. 그사이 다른 곳에서 바뀌었으면 keepass
 
 - **통합**: HACS에 업데이트가 뜨면 설치하고 Home Assistant를 다시 시작한 뒤, 열려 있던 Home Assistant
   탭을 새로고침합니다
-- **확장**: 새 zip을 받아, 쓰던 폴더의 내용을 지우고 그 자리에 풉니다. 그다음
+- **확장(스토어판)**: 크롬이 자동으로 업데이트합니다. 설정, 로그인, 캐시가 그대로 남습니다
+- **확장(zip판)**: 새 zip을 받아, 쓰던 폴더의 내용을 지우고 그 자리에 풉니다. 그다음
   `chrome://extensions`에서 확장 카드의 새로고침(⟳)을 누릅니다. 설정, 로그인, 캐시가 그대로
   남습니다. 릴리스 zip은 모두 같은 확장 ID를 씁니다
 - 확장을 **제거**했다가 다시 넣으면 설정, 로그인, 캐시, 이 브라우저의 패스키 간편 잠금 해제가
@@ -239,10 +251,20 @@ work there, sign in with your password or use a long-lived access token in
 the extension's options. This is separate from the passkeys that unlock a
 vault.
 
-**Extension**: unzip `ha-secure-keypass-extension-<version>.zip` into a folder
-you keep, open `chrome://extensions`, turn on **Developer mode**, **Load
-unpacked** and choose the folder (in Microsoft Edge: `edge://extensions`,
-**Developer mode**, **Load unpacked**). In the options: add your address
+**Extension**: install it from the
+[Chrome Web Store](https://chromewebstore.google.com/detail/ha-secure-keypass/njnjddlbflinibkpmebiifnohkonlhgp);
+Chrome keeps it up to date. Without the store, unzip
+`ha-secure-keypass-extension-<version>.zip` into a folder you keep, open
+`chrome://extensions`, turn on **Developer mode**, **Load unpacked** and choose
+the folder. The store copy and the zip copy are different extensions to Chrome
+(different IDs): keep only one. Moving from the zip to the store means signing
+in again in the store copy, choosing the vault again, revoking the old browser
+in panel › Settings › Connected browsers and removing the zip copy; set up the
+session PIN and passkey quick unlock again there (vaults stay on the server).
+The Edge Add-ons listing is still in review; until then, Edge users open the
+Chrome Web Store, choose **Allow extensions from other stores** and install,
+or load the same zip from `edge://extensions` (**Developer mode**, **Load
+unpacked**). In the options: add your address
 (`https://your_ha_url`; add both a home and an outside address if you have
 them), **Allow access**, **Sign in with Home Assistant** (two-factor
 authentication works; a long-lived access token is the alternative), check the
@@ -288,8 +310,8 @@ certificate authority. Shared vaults open only in the panel and the
 extension.
 
 **Updating**: the integration updates through HACS (restart, then reload
-open Home Assistant tabs). For
-the extension, replace the contents of its folder with the new zip and press
+open Home Assistant tabs). The store copy of the extension updates itself. For
+the zip copy, replace the contents of its folder with the new zip and press
 reload (⟳) on its card in `chrome://extensions`; settings, sign-in and cache
 stay. Every release zip has the same extension ID. Removing and re-adding the
 extension deletes its settings, sign-in, cache and passkey quick unlock. The

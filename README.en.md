@@ -150,17 +150,18 @@ Without HACS, unzip `ha_secure_keypass.zip` from the
 
 ### 2. The Chrome extension
 
-1. Download `ha-secure-keypass-extension-<version>.zip` from the
-   [releases](https://github.com/redchupa/ha-secure-keypass/releases) and
-   unzip it into a folder
-2. Open `chrome://extensions`, turn on **Developer mode** (top right), choose
-   **Load unpacked** and pick that folder
-3. In the extension's options, add your Home Assistant address
+1. Install it from the
+   [Chrome Web Store](https://chromewebstore.google.com/detail/ha-secure-keypass/njnjddlbflinibkpmebiifnohkonlhgp)
+   (**Add to Chrome**). Chrome keeps it up to date
+2. In the extension's options, add your Home Assistant address
    (`https://your_ha_url`), choose **Allow access**, then **Sign in with Home
    Assistant**
 
-Edge loads the same zip the same way from `edge://extensions`. For Firefox and
-the command-line tool, see [installing](docs/INSTALL.md#english).
+You can also load the release zip in developer mode instead of using the
+store ([installing](docs/INSTALL.md#english)). The Edge Add-ons listing is
+still in review; until then, Edge users install from the Chrome Web Store or
+load the same zip from `edge://extensions`. For Firefox and the command-line
+tool, see [installing](docs/INSTALL.md#english).
 
 ### Passkeys for the Home Assistant login (optional)
 
