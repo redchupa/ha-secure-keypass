@@ -18,7 +18,7 @@ describe('site avatars (M11)', () => {
     expect(siteAvatar('https://example.com').letter).toBe('E');
     expect(siteAvatar('', '  ☆ 은행 ').letter).toBe('은');
     expect(siteAvatar('', '').letter).toBe('');
-    expect(siteAvatar('https://192.168.0.1', '').letter).toBe('1');
+    expect(siteAvatar('https://192.0.2.1', '').letter).toBe('1');
   });
 
   it('keeps the letter readable on every colour', () => {
