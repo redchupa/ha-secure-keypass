@@ -38,7 +38,15 @@
     }
   },
   "entity": {
+    "button": {
+      "lock_all": {
+        "name": "Alle Tresore sperren"
+      }
+    },
     "sensor": {
+      "score": {
+        "name": "Sicherheitswert"
+      },
       "vault_count": {
         "name": "Tresore"
       },
@@ -117,6 +125,26 @@
     "prune_backups": {
       "name": "Tresorsicherungen aufräumen",
       "description": "Löscht die Sicherungen, die die Aufbewahrungsregeln in den Optionen der Integration nicht mehr behalten. Gibt die Zahl der gelöschten Sicherungen zurück."
+    },
+    "acknowledge_browser": {
+      "name": "Browser bestätigen",
+      "description": "Schließt die Meldung „Neuer Browser“ eines verbundenen Browsers wie deren Schaltfläche „Bestätigen“. Für Automatisierungen, etwa eine Handy-Benachrichtigung mit Aktionen.",
+      "fields": {
+        "device_id": {
+          "name": "Browser",
+          "description": "Die ID aus dem Ereignis ha_secure_keypass_device_registered."
+        }
+      }
+    },
+    "revoke_browser": {
+      "name": "Browser trennen",
+      "description": "Meldet einen verbundenen Browser ab und sperrt seinen Tresor, wie die Meldung „Neuer Browser“.",
+      "fields": {
+        "device_id": {
+          "name": "Browser",
+          "description": "Die ID aus dem Ereignis ha_secure_keypass_device_registered."
+        }
+      }
     }
   },
   "exceptions": {

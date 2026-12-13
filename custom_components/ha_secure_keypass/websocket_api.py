@@ -24,7 +24,9 @@ from .const import (
     MAX_STAT_COUNT,
     PRF_SALT_RE,
     QUICK_UNLOCK_BUNDLE_RE,
+    SCORE_MAX,
     STAT_COUNTS,
+    STAT_SCORE,
     WS_EVENT_LOCK_REQUESTED,
     WS_EVENT_LOCK_STATE,
     WS_EVENT_PREFS_UPDATED,
@@ -677,6 +679,10 @@ async def ws_quick_unlock_delete(
         vol.Required("revision"): REVISION,
         **{vol.Required(key): stat_count for key in STAT_COUNTS},
         vol.Required("next_expiry"): vol.Any(None, utc_time),
+        # M11; older panels leave it out.
+        vol.Optional(STAT_SCORE): vol.Any(
+            None, vol.All(stat_count, vol.Range(min=0, max=SCORE_MAX))
+        ),
     }
 )
 @websocket_api.async_response
@@ -700,6 +706,7 @@ async def ws_stats_report(
             revision=msg["revision"],
             counts={key: msg[key] for key in STAT_COUNTS},
             next_expiry=msg["next_expiry"],
+            score=msg.get(STAT_SCORE),
         )
     except VaultError as err:
         _send_vault_error(connection, msg["id"], err)

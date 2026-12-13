@@ -38,7 +38,15 @@
     }
   },
   "entity": {
+    "button": {
+      "lock_all": {
+        "name": "锁定所有保险库"
+      }
+    },
     "sensor": {
+      "score": {
+        "name": "安全评分"
+      },
       "vault_count": {
         "name": "密码库"
       },
@@ -117,6 +125,26 @@
     "prune_backups": {
       "name": "清理密码库备份",
       "description": "删除集成选项中的保留策略不再保留的备份。返回已删除的备份数量。"
+    },
+    "acknowledge_browser": {
+      "name": "确认浏览器",
+      "description": "像“确认”按钮一样关闭已连接浏览器的“新浏览器”通知。可用于自动化，例如手机通知中的操作按钮。",
+      "fields": {
+        "device_id": {
+          "name": "浏览器",
+          "description": "ha_secure_keypass_device_registered 事件中的 id。"
+        }
+      }
+    },
+    "revoke_browser": {
+      "name": "断开浏览器",
+      "description": "让已连接的浏览器退出登录并锁定其保险库，与“新浏览器”通知中的操作相同。",
+      "fields": {
+        "device_id": {
+          "name": "浏览器",
+          "description": "ha_secure_keypass_device_registered 事件中的 id。"
+        }
+      }
     }
   },
   "exceptions": {

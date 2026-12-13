@@ -48,7 +48,7 @@ from .websocket_api import async_register_commands
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 # The vault count and, when the administrator and an owner opt in, statistics
 # of that owner's vault (M6).
-PLATFORMS: Final = [Platform.SENSOR]
+PLATFORMS: Final = [Platform.BUTTON, Platform.SENSOR]
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:

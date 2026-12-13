@@ -497,6 +497,12 @@ describe('M6 messages', () => {
     expect(ws('stats/report', { ...report, entries: 1.5 })).toBeNull();
     expect(ws('stats/report', { ...report, revision: 0 })).toBeNull();
     expect(ws('stats/report', { ...report, titles: ['Bank'] })).toBeNull();
+    // M11: the security score, a whole number from 0 to 100, or null.
+    expect(ws('stats/report', { ...report, score: 87 })).not.toBeNull();
+    expect(ws('stats/report', { ...report, score: null })).not.toBeNull();
+    expect(ws('stats/report', { ...report, score: 101 })).toBeNull();
+    expect(ws('stats/report', { ...report, score: 50.5 })).toBeNull();
+    expect(ws('stats/report', { ...report, score: '90' })).toBeNull();
     const { expired: _expired, ...missing } = report;
     expect(ws('stats/report', missing)).toBeNull();
   });

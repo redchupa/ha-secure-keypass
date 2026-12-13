@@ -35,6 +35,7 @@
 - [업데이트와 삭제](#업데이트와-삭제)
 - [막혔을 때](#막혔을-때)
 - [용어 풀이](#용어-풀이)
+- [Home Assistant라서 되는 것](#home-assistant라서-되는-것)(블루프린트, 상태 카드)
 - [주요 기능](#주요-기능), [보안 한눈에](#보안-한눈에), [자동화 예시](#자동화-예시), [언어](#언어), [문서](#문서), [후원](#-후원)
 
 ## 빠르게 시작하기
@@ -399,7 +400,8 @@ Home Assistant가 고장 나면 Home Assistant 백업으로 복원하는 것이 
 
 - 리포트: 상태 점검(KeePassXC 채점 규칙), 유출 확인(Have I Been Pwned, 비밀번호 해시 앞 5자만 보냄), 통계
 - 대시보드용 Lovelace 카드(읽기 전용, 카드마다 잠금 해제)
-- 통계 센서(관리자와 금고 소유자가 둘 다 켰을 때만, 숫자만), 서비스 `lock_all`·`backup_now`·`prune_backups`, 진단, 수리 항목(약한 KDF·저장 한도·새 브라우저 연결 등)
+- 대시보드 상태 카드(보안 점수·약한·재사용·만료 수·다음 만료, 센서만 읽음)와 "모든 금고 잠그기" 버튼, 블루프린트 7개
+- 통계 센서(관리자와 금고 소유자가 둘 다 켰을 때만, 숫자만, 보안 점수 포함), 서비스 `lock_all`·`backup_now`·`prune_backups`·`acknowledge_browser`·`revoke_browser`, 진단, 수리 항목(약한 KDF·저장 한도·새 브라우저 연결 등)
 - 패널 › 설정 › 연결된 브라우저에서 로그인한 브라우저를 보고 해지
 
 **명령줄 도구(선택)**
@@ -432,6 +434,49 @@ Home Assistant가 고장 나면 Home Assistant 백업으로 복원하는 것이 
 - 이 규칙들(불변식 I1–I10)은 CI의 자동 테스트로 지킵니다
 
 위협 모델, 신뢰 경계, 알려진 한계는 [SECURITY.md](https://github.com/redchupa/ha-secure-keypass/blob/main/SECURITY.md)에 있습니다. 개인정보 처리방침은 [PRIVACY.md](https://github.com/redchupa/ha-secure-keypass/blob/main/PRIVACY.md)에 있습니다.
+
+## Home Assistant라서 되는 것
+
+금고가 집과 함께 움직입니다. 클라우드 비밀번호 관리자는 집에 누가 있는지, 경보가 켜졌는지 모릅니다.
+
+- **집이 비면 잠깁니다.** 마지막 사람이 나가면, 잘 시간이 되면, 경보를 켜면 패널과 모든 브라우저의 열린 금고가 잠기고 확장의 세션 PIN도 지워집니다. 다시 열 때는 마스터 비밀번호나 패스키가 필요합니다
+- **말로, 태그로 잠급니다.** Assist에게 말하거나 현관의 NFC 태그를 찍으면 됩니다
+- **대시보드에서 한눈에 봅니다.** 상태 카드가 보안 점수, 약한·재사용·만료 비밀번호 수, 다음 만료를 보여 주고 "모든 금고 잠그기" 단추가 있습니다. 대시보드에는 숫자와 시각만 나오고 금고 내용은 나오지 않습니다
+- **새 브라우저는 휴대폰으로 묻습니다.** 누군가의 브라우저가 금고에 연결되면 휴대폰 알림의 단추로 바로 확인하거나 연결을 끊습니다
+- **만료 전에 알려 줍니다.** 가장 이른 만료 며칠 전에 원하는 방식으로 알림을 받습니다
+
+### 블루프린트
+
+배지를 누르면 내 Home Assistant에서 블루프린트 가져오기 창이 열립니다. 가져온 뒤 설정 › 자동화 및 장면 › 블루프린트에서 자동화를 만드세요.
+
+| 블루프린트 | 언제 | 가져오기 |
+|---|---|---|
+| 집이 비면 잠그기 | 구역(기본 `zone.home`)에 아무도 없으면 | [![집이 비면 잠그기 블루프린트 가져오기](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fredchupa%2Fha-secure-keypass%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fha_secure_keypass%2Flock_when_everyone_leaves.yaml) |
+| 잘 시간에 잠그기 | 정한 시각, 고른 요일에 | [![잘 시간에 잠그기 블루프린트 가져오기](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fredchupa%2Fha-secure-keypass%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fha_secure_keypass%2Flock_at_bedtime.yaml) |
+| 경보를 켜면 잠그기 | 경보 패널이 외출·야간 등으로 바뀌면 | [![경보를 켜면 잠그기 블루프린트 가져오기](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fredchupa%2Fha-secure-keypass%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fha_secure_keypass%2Flock_when_alarm_arms.yaml) |
+| 말로 잠그기 | Assist에게 정한 문장을 말하면("금고 잠가"처럼 바꿔 쓰세요) | [![말로 잠그기 블루프린트 가져오기](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fredchupa%2Fha-secure-keypass%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fha_secure_keypass%2Flock_with_voice.yaml) |
+| NFC 태그로 잠그기 | 현관 등의 태그를 찍으면 | [![NFC 태그로 잠그기 블루프린트 가져오기](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fredchupa%2Fha-secure-keypass%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fha_secure_keypass%2Flock_with_nfc_tag.yaml) |
+| 만료 전에 알림 | 가장 이른 만료 N일 전, 원하는 알림으로 | [![만료 전에 알림 블루프린트 가져오기](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fredchupa%2Fha-secure-keypass%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fha_secure_keypass%2Fnotify_before_expiry.yaml) |
+| 새 브라우저를 휴대폰으로 묻기 | 알림의 두 단추로 확인하거나 연결 끊기(문구는 바꿀 수 있음) | [![새 브라우저를 휴대폰으로 묻기 블루프린트 가져오기](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fredchupa%2Fha-secure-keypass%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fha_secure_keypass%2Fask_about_new_browser.yaml) |
+
+잠그기 블루프린트는 관리자 서비스 `ha_secure_keypass.lock_all`을 씁니다(자동화는 관리자 권한으로 돕니다). 만료 알림은 통계 센서가 있어야 합니다(아래 "자동화 예시"의 켜는 법).
+
+### 버튼, 센서, 서비스
+
+- **"모든 금고 잠그기" 버튼**: HA Secure KeyPass 기기에 있습니다. 관리자가 아니어도 대시보드를 쓰는 사람이면 누구나 누를 수 있습니다. 잠그기는 아무것도 보여 주지 않고, 마스터 비밀번호로 다시 열면 되며, 올리지 못한 변경도 버리지 않습니다. 가족 누구나 외출할 때 "모두 잠그기"를 누를 수 있게 하려는 것입니다
+- **보안 점수 센서**(0–100): 통계 센서를 켠 금고마다 생깁니다. 패널 머리 띠의 점수와 같은 숫자입니다. 패널이 금고를 열었을 때 계산해 보냅니다
+- **서비스 `acknowledge_browser`·`revoke_browser`**(관리자): "새 브라우저" 수리 항목의 확인·연결 끊기를 자동화에서 합니다. `device_id`는 `ha_secure_keypass_device_registered` 이벤트에 들어 있습니다
+
+### 상태 카드
+
+대시보드 편집 › 카드 추가에서 **HA Secure KeyPass 상태**를 고르거나 YAML로 넣습니다.
+
+```yaml
+type: custom:ha-secure-keypass-status-card
+# entity: sensor.personal_security_score  # 생략하면 처음 공개한 금고
+```
+
+통계 센서가 없으면 카드가 켜는 법을 알려 주고, 잠그기 단추는 그대로 씁니다.
 
 ## 자동화 예시
 

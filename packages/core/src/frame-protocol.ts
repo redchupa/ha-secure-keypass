@@ -738,15 +738,23 @@ const WS_PAYLOADS: Record<FrameWsCommand, (payload: unknown) => boolean> = {
   'quick_unlock/delete': (p) => matches(p, { vault_id: isVaultId, credential_id: isCredentialId }),
   // Counts and the next expiry only: never titles, URLs or values (I6).
   'stats/report': (p) =>
-    matches(p, {
-      vault_id: isVaultId,
-      revision: isPositiveInt,
-      entries: isCount,
-      weak: isCount,
-      reused: isCount,
-      expired: isCount,
-      next_expiry: (v) => v === null || isIsoTime(v),
-    }),
+    matches(
+      p,
+      {
+        vault_id: isVaultId,
+        revision: isPositiveInt,
+        entries: isCount,
+        weak: isCount,
+        reused: isCount,
+        expired: isCount,
+        next_expiry: (v) => v === null || isIsoTime(v),
+      },
+      {
+        // M11: the header band's security score, 0–100 (a number, not an entry).
+        score: (v) =>
+          v === null || (Number.isSafeInteger(v) && (v as number) >= 0 && (v as number) <= 100),
+      },
+    ),
   'sharing/identity/get': (p) => matches(p, {}),
   // Public halves only: the private key never leaves the vault (I1).
   'sharing/identity/set': (p) =>

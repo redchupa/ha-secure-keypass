@@ -38,7 +38,15 @@
     }
   },
   "entity": {
+    "button": {
+      "lock_all": {
+        "name": "すべての保管庫をロック"
+      }
+    },
     "sensor": {
+      "score": {
+        "name": "セキュリティスコア"
+      },
       "vault_count": {
         "name": "保管庫"
       },
@@ -117,6 +125,26 @@
     "prune_backups": {
       "name": "保管庫のバックアップを整理",
       "description": "統合のオプションの保持ポリシーで残さなくなったバックアップを削除します。削除したバックアップの数を返します。"
+    },
+    "acknowledge_browser": {
+      "name": "ブラウザーを確認",
+      "description": "接続されたブラウザーの「新しいブラウザー」通知を、確認ボタンと同じように閉じます。スマートフォン通知のアクションなどの自動化に使います。",
+      "fields": {
+        "device_id": {
+          "name": "ブラウザー",
+          "description": "ha_secure_keypass_device_registered イベントの id。"
+        }
+      }
+    },
+    "revoke_browser": {
+      "name": "ブラウザーの接続を解除",
+      "description": "接続されたブラウザーをサインアウトさせ、保管庫をロックします。「新しいブラウザー」通知と同じ動作です。",
+      "fields": {
+        "device_id": {
+          "name": "ブラウザー",
+          "description": "ha_secure_keypass_device_registered イベントの id。"
+        }
+      }
     }
   },
   "exceptions": {

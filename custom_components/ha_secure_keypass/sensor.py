@@ -9,9 +9,9 @@ Assistant" in the vault settings of the panel.
 
 A published vault gets a device named after it with its revision, last
 change, size and the counts the panel reports (entries, weak, reused and
-expired passwords, next expiry). The panel computes those counts after it
-opens the vault; the server cannot (invariant I1). Sensors have no state
-attributes, and no value names an entry (invariant I6).
+expired passwords, next expiry) and, from M11, its security score. The panel
+computes those after it opens the vault; the server cannot (invariant I1).
+Sensors have no state attributes, and no value names an entry (invariant I6).
 """
 
 from __future__ import annotations
@@ -45,6 +45,7 @@ from .const import (
     DOMAIN,
     NAME,
     SIGNAL_VAULTS_CHANGED,
+    STAT_SCORE,
 )
 from .index_store import VaultRecord
 from .models import HaSecureKeyPassConfigEntry
@@ -131,6 +132,13 @@ class VaultSensorDescription(SensorEntityDescription):
 
 
 VAULT_SENSORS: Final[tuple[VaultSensorDescription, ...]] = (
+    # M11: the header band's score (the panel computes it, 0 to 100).
+    VaultSensorDescription(
+        key=STAT_SCORE,
+        translation_key=STAT_SCORE,
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=_stat(STAT_SCORE),
+    ),
     VaultSensorDescription(
         key="entries",
         translation_key="entries",

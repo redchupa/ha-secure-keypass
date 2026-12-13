@@ -38,7 +38,15 @@
     }
   },
   "entity": {
+    "button": {
+      "lock_all": {
+        "name": "Blocca tutte le casseforti"
+      }
+    },
     "sensor": {
+      "score": {
+        "name": "Punteggio di sicurezza"
+      },
       "vault_count": {
         "name": "Casseforti"
       },
@@ -117,6 +125,26 @@
     "prune_backups": {
       "name": "Sfoltisci i backup delle casseforti",
       "description": "Elimina i backup che i criteri di conservazione nelle opzioni dell'integrazione non tengono più. Restituisce il numero di backup eliminati."
+    },
+    "acknowledge_browser": {
+      "name": "Conferma un browser",
+      "description": "Chiude l’avviso «Nuovo browser» di un browser collegato, come il suo pulsante Conferma. Per le automazioni, ad esempio una notifica sul telefono con azioni.",
+      "fields": {
+        "device_id": {
+          "name": "Browser",
+          "description": "L’id dell’evento ha_secure_keypass_device_registered."
+        }
+      }
+    },
+    "revoke_browser": {
+      "name": "Scollega un browser",
+      "description": "Disconnette un browser collegato e blocca la sua cassaforte, come l’avviso «Nuovo browser».",
+      "fields": {
+        "device_id": {
+          "name": "Browser",
+          "description": "L’id dell’evento ha_secure_keypass_device_registered."
+        }
+      }
     }
   },
   "exceptions": {

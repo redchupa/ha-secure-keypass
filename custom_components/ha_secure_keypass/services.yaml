@@ -1,3 +1,17 @@
 lock_all:
 backup_now:
 prune_backups:
+acknowledge_browser:
+  fields:
+    device_id:
+      required: true
+      example: '0123456789abcdef0123456789abcdef'
+      selector:
+        text:
+revoke_browser:
+  fields:
+    device_id:
+      required: true
+      example: '0123456789abcdef0123456789abcdef'
+      selector:
+        text:

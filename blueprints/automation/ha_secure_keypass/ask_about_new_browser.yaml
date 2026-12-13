@@ -1,0 +1,86 @@
+blueprint:
+  name: HA Secure KeyPass – ask about a new browser
+  description: >-
+    When a browser connects to a vault, asks on a phone whether you know it.
+    "I know it" closes the "new browser" notice; "Disconnect" signs the
+    browser out and locks its vault. The notification names no browser or
+    person (the event carries ids only); Settings › System › Repairs shows
+    who it is.
+  domain: automation
+  author: HA Secure KeyPass
+  source_url: https://github.com/redchupa/ha-secure-keypass/blob/main/blueprints/automation/ha_secure_keypass/ask_about_new_browser.yaml
+  input:
+    notify_service:
+      name: Phone notification action
+      description: >-
+        The Companion app's notify action, for example
+        notify.mobile_app_my_phone (Developer tools › Actions lists them).
+      selector:
+        text:
+    message:
+      name: Message
+      default: A new browser connected to a password vault. Do you know it?
+      selector:
+        text:
+    ok_title:
+      name: Confirm button
+      default: I know it
+      selector:
+        text:
+    revoke_title:
+      name: Disconnect button
+      default: Disconnect
+      selector:
+        text:
+    timeout:
+      name: Wait for an answer
+      description: After this the notice stays in Repairs.
+      default:
+        hours: 12
+      selector:
+        duration:
+mode: parallel
+max: 10
+triggers:
+  - trigger: event
+    event_type: ha_secure_keypass_device_registered
+variables:
+  device_id: '{{ trigger.event.data.device_id }}'
+  # Unguessable per run: another phone cannot answer for you.
+  action_ok: 'HASKP_OK_{{ context.id }}'
+  action_revoke: 'HASKP_REVOKE_{{ context.id }}'
+actions:
+  - action: !input notify_service
+    data:
+      title: HA Secure KeyPass
+      message: !input message
+      data:
+        tag: '{{ action_ok }}'
+        actions:
+          - action: '{{ action_ok }}'
+            title: !input ok_title
+          - action: '{{ action_revoke }}'
+            title: !input revoke_title
+            destructive: true
+  - wait_for_trigger:
+      - trigger: event
+        event_type: mobile_app_notification_action
+        event_data:
+          action: '{{ action_ok }}'
+      - trigger: event
+        event_type: mobile_app_notification_action
+        event_data:
+          action: '{{ action_revoke }}'
+    timeout: !input timeout
+    continue_on_timeout: false
+  - if:
+      - condition: template
+        value_template: '{{ wait.trigger.event.data.action == action_revoke }}'
+    then:
+      - action: ha_secure_keypass.revoke_browser
+        data:
+          device_id: '{{ device_id }}'
+    else:
+      - action: ha_secure_keypass.acknowledge_browser
+        data:
+          device_id: '{{ device_id }}'

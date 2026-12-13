@@ -1,0 +1,33 @@
+blueprint:
+  name: HA Secure KeyPass – lock when everyone leaves
+  description: >-
+    Locks every open vault (panel and browser extensions, all users) when
+    nobody is left in a zone. Browser extensions also forget their session
+    PIN, so the next unlock needs the master password or a passkey.
+  domain: automation
+  author: HA Secure KeyPass
+  source_url: https://github.com/redchupa/ha-secure-keypass/blob/main/blueprints/automation/ha_secure_keypass/lock_when_everyone_leaves.yaml
+  input:
+    zone:
+      name: Zone
+      description: The zone whose people count is watched.
+      default: zone.home
+      selector:
+        entity:
+          filter:
+            - domain: zone
+    delay:
+      name: Wait before locking
+      description: How long the zone has to stay empty.
+      default:
+        minutes: 0
+      selector:
+        duration:
+mode: single
+triggers:
+  - trigger: numeric_state
+    entity_id: !input zone
+    below: 1
+    for: !input delay
+actions:
+  - action: ha_secure_keypass.lock_all

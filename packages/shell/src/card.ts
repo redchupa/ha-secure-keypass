@@ -16,6 +16,7 @@ import { CARD_TYPE, checkConfig, EDITOR_TYPE, PANEL_PATH, type CardConfig } from
 import { FrameHost } from './frame-host';
 import { hassLanguage, type Hass } from './hass';
 import { noticeBox, translator } from './i18n';
+import { STATUS_TYPE } from './status-card';
 
 export { CARD_TYPE, checkConfig, EDITOR_TYPE, type CardConfig } from './card-config';
 
@@ -313,11 +314,21 @@ const registry = window as unknown as { customCards?: CustomCardInfo[] };
 registry.customCards ??= [];
 if (!registry.customCards.some((card) => card.type === CARD_TYPE)) {
   translator.setLanguage(document.documentElement.lang || navigator.language || 'en');
-  registry.customCards.push({
-    type: CARD_TYPE,
-    name: translator.t('common.app_name'),
-    description: translator.t('card.description'),
-    preview: false,
-    documentationURL: 'https://github.com/redchupa/ha-secure-keypass',
-  });
+  registry.customCards.push(
+    {
+      type: CARD_TYPE,
+      name: translator.t('common.app_name'),
+      description: translator.t('card.description'),
+      preview: false,
+      documentationURL: 'https://github.com/redchupa/ha-secure-keypass',
+    },
+    // M11: sensors only, safe to preview in the card picker.
+    {
+      type: STATUS_TYPE,
+      name: translator.t('card.status_name'),
+      description: translator.t('card.status_description'),
+      preview: true,
+      documentationURL: 'https://github.com/redchupa/ha-secure-keypass',
+    },
+  );
 }

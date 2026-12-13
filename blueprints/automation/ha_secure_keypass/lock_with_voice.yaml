@@ -1,0 +1,30 @@
+blueprint:
+  name: HA Secure KeyPass – lock by voice
+  description: >-
+    Locks every open vault (panel and browser extensions, all users) when you
+    say a sentence to Assist, and answers.
+  domain: automation
+  author: HA Secure KeyPass
+  source_url: https://github.com/redchupa/ha-secure-keypass/blob/main/blueprints/automation/ha_secure_keypass/lock_with_voice.yaml
+  input:
+    sentences:
+      name: Sentences
+      description: What you say to Assist.
+      default:
+        - Lock the password vault
+        - Lock my passwords
+      selector:
+        text:
+          multiple: true
+    answer:
+      name: Answer
+      default: The password vaults are locked.
+      selector:
+        text:
+mode: single
+triggers:
+  - trigger: conversation
+    command: !input sentences
+actions:
+  - action: ha_secure_keypass.lock_all
+  - set_conversation_response: !input answer

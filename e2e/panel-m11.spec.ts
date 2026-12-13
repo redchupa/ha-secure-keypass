@@ -371,7 +371,8 @@ test('first-run guide: emergency kit, address to copy, "Connected" when a browse
   // This Home Assistant's address, to paste into the extension.
   await expect(guide.locator('#onboarding-address')).toHaveText(base());
   await guide.locator('#onboarding-copy-address').click();
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(base());
+  // The copy finishes after the click returns.
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(base());
 
   // A browser signs in: the server's device_added event turns the line green.
   const status = guide.locator('#onboarding-browser-status');
@@ -417,4 +418,80 @@ test('quick add: an address names the new login, a password is already generated
   await expect(dialog.locator('input[name="title"]')).toHaveValue('My shop');
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(f.locator('tbody .avatar')).toHaveText('M');
+});
+
+test('status card: sensors only, setup guidance without them, and its button locks open vaults (M11 step 3)', async ({
+  page,
+}) => {
+  const f = await createVault(page);
+  const entity = (entity_id: string, translation_key: string, device_id: string) => ({
+    entity_id,
+    translation_key,
+    device_id,
+    platform: 'ha_secure_keypass',
+  });
+  const lock = entity('button.ha_secure_keypass_lock_all_vaults', 'lock_all', 'service');
+
+  // Statistics off: how to turn them on, and the lock button still there.
+  await fake(
+    page,
+    'startStatusCard',
+    {},
+    { [lock.entity_id]: 'unknown' },
+    { [lock.entity_id]: lock },
+  );
+  const setupCard = page.locator('ha-secure-keypass-status-card').nth(0);
+  await expect(setupCard.locator('#status-setup')).toContainText('No statistics yet');
+  await expect(setupCard.locator('#status-score')).toHaveCount(0);
+
+  // A published vault: score ring, counts, the next expiry.
+  const entities = {
+    [lock.entity_id]: lock,
+    'sensor.personal_security_score': entity('sensor.personal_security_score', 'score', 'personal'),
+    'sensor.personal_weak_passwords': entity('sensor.personal_weak_passwords', 'weak', 'personal'),
+    'sensor.personal_reused_passwords': entity(
+      'sensor.personal_reused_passwords',
+      'reused',
+      'personal',
+    ),
+    'sensor.personal_expired_entries': entity(
+      'sensor.personal_expired_entries',
+      'expired',
+      'personal',
+    ),
+    'sensor.personal_next_expiry': entity('sensor.personal_next_expiry', 'next_expiry', 'personal'),
+  };
+  const inFiveDays = new Date(Date.now() + 5 * 86_400_000 + 3_600_000).toISOString();
+  await fake(
+    page,
+    'startStatusCard',
+    { title: 'Family vault' },
+    {
+      [lock.entity_id]: 'unknown',
+      'sensor.personal_security_score': '68',
+      'sensor.personal_weak_passwords': '2',
+      'sensor.personal_reused_passwords': '0',
+      'sensor.personal_expired_entries': '1',
+      'sensor.personal_next_expiry': inFiveDays,
+    },
+    entities,
+  );
+  const card = page.locator('ha-secure-keypass-status-card').nth(1);
+  await expect(card.locator('.title')).toHaveText('Family vault');
+  const ring = card.locator('#status-score');
+  await expect(ring).toHaveAttribute('aria-label', 'Security score 68 of 100');
+  await expect(ring).toHaveAttribute('data-band', 'fair');
+  await expect(card.locator('[data-fact="weak"] dd')).toHaveText('2');
+  await expect(card.locator('[data-fact="reused"] dd')).toHaveText('0');
+  await expect(card.locator('[data-fact="expired"] dd')).toHaveText('1');
+  await expect(card.locator('#status-expiry')).toContainText('in 5 days');
+  await expectAccessible(page, 'status card');
+
+  // The button entity locks every open vault: the panel above asks again.
+  await card.getByRole('button', { name: 'Lock all vaults' }).click();
+  await expect(card.getByRole('status')).toHaveText('Lock sent to every open vault.');
+  await expect(f.getByRole('button', { name: 'Unlock', exact: true })).toBeVisible();
+  expect(await fake(page, 'statusPresses')).toEqual([
+    { domain: 'button', service: 'press', data: { entity_id: lock.entity_id } },
+  ]);
 });

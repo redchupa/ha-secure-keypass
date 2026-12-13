@@ -107,6 +107,9 @@ ALLOWED_WS_FIELDS = {
     "reused",
     "expired",
     "next_expiry",
+    # M11: the vault's security score, a whole number from 0 to 100 (checked
+    # in tests/test_m11_server.py), an average of the counts above.
+    "score",
     # M9 shared vaults: public sharing keys and their ids (see
     # PUBLIC_SHARING_FIELDS), people's user ids, and envelopes: the vault key
     # sealed in the owner's browser to one member's public key with HPKE.
@@ -321,8 +324,10 @@ def test_entities_and_diagnostics_reviewed_for_i6() -> None:
     M6 added the sensor platform and diagnostics after an I6 review: no state
     attributes anywhere, sensors only for vaults whose owner publishes them,
     and diagnostics built from counts (``tests/test_m6_server.py`` checks the
-    values). Another platform or an attribute needs its own review; this
-    test makes that step explicit.
+    values). M11 added the button platform after the same review: one
+    "Lock all vaults" button with no state of its own and no attributes
+    (``tests/test_m11_server.py``). Another platform or an attribute needs its
+    own review; this test makes that step explicit.
     """
     package = Path(http_views.__file__).parent
     platforms = {
@@ -330,7 +335,7 @@ def test_entities_and_diagnostics_reviewed_for_i6() -> None:
         for path in package.glob("*.py")
         if "async_add_entities" in path.read_text(encoding="utf-8")
     }
-    assert platforms == {"sensor"}
+    assert platforms == {"button", "sensor"}
     for path in package.glob("*.py"):
         source = path.read_text(encoding="utf-8")
         assert "extra_state_attributes" not in source, path.name

@@ -715,6 +715,36 @@ async function startCardEditor(config = {}) {
   document.body.append(editor);
 }
 
+/** Presses of the status card's lock button (M11), in order. */
+const statusPresses = [];
+
+/**
+ * The status card (M11) on a dashboard: Home Assistant's state machine and
+ * entity registry as `hass.states` / `hass.entities`. Pressing the lock
+ * button entity does what the integration's button does (lock_all).
+ */
+async function startStatusCard(config = {}, states = {}, entities = {}) {
+  await import('/card.js');
+  const card = document.createElement('ha-secure-keypass-status-card');
+  card.setConfig({ type: 'custom:ha-secure-keypass-status-card', ...config });
+  const stateObjects = Object.fromEntries(
+    Object.entries(states).map(([id, state]) => [id, { state, attributes: {} }]),
+  );
+  card.hass = {
+    ...makeHass(),
+    states: stateObjects,
+    entities,
+    async callService(domain, service, data) {
+      statusPresses.push({ domain, service, data });
+      const entity = entities[data?.entity_id];
+      if (domain === 'button' && service === 'press' && entity?.translation_key === 'lock_all') {
+        lockAll();
+      }
+    },
+  };
+  document.body.append(card);
+}
+
 function refreshPanels() {
   for (const [element, user] of panels) element.hass = makeHass(user);
 }
@@ -735,6 +765,8 @@ window.__fake = {
   startPanelAs,
   startCard,
   startCardEditor,
+  startStatusCard,
+  statusPresses: () => statusPresses.map((item) => ({ ...item })),
   statsReports: () => statsReports.map((item) => ({ ...item })),
   setPublishStats(id, value) {
     vaults.get(id).meta.publish_stats = value;

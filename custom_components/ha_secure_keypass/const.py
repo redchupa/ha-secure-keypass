@@ -70,6 +70,11 @@ MAX_EPOCH: Final = 0xFFFFFFFF
 SERVICE_LOCK_ALL: Final = "lock_all"
 SERVICE_BACKUP_NOW: Final = "backup_now"
 SERVICE_PRUNE_BACKUPS: Final = "prune_backups"
+# M11: what the "new browser" notice offers, for automations (for example an
+# actionable phone notification). Administrators only.
+SERVICE_ACKNOWLEDGE_BROWSER: Final = "acknowledge_browser"
+SERVICE_REVOKE_BROWSER: Final = "revoke_browser"
+ATTR_DEVICE_ID: Final = "device_id"
 
 # Options flow.
 CONF_MAX_VAULT_MB: Final = "max_vault_mb"
@@ -91,6 +96,9 @@ DEFAULT_STATS_SENSORS: Final = False
 # Statistics a client reports for a vault whose owner publishes them (M6):
 # counts and the next expiry only, never titles, URLs or values (I6).
 STAT_COUNTS: Final = ("entries", "weak", "reused", "expired")
+# M11: the vault's security score (0 to 100), optional in a report.
+STAT_SCORE: Final = "score"
+SCORE_MAX: Final = 100
 MAX_STAT_COUNT: Final = 10_000_000
 
 # Dispatcher signal: the vault index changed (sensors read it again).

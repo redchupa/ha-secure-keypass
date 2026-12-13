@@ -326,6 +326,8 @@ describe('statistics for Home Assistant sensors (M6)', () => {
         reused: 0,
         expired: 0,
         next_expiry: null,
+        // M11: the header band's score: one excellent password, one weak.
+        score: 50,
       },
     ]);
 

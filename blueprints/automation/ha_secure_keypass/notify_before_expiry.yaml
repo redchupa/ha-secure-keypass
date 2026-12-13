@@ -1,0 +1,51 @@
+blueprint:
+  name: HA Secure KeyPass – remind before passwords expire
+  description: >-
+    Once a day, checks a published vault's "Next expiry" sensor and runs your
+    notification when the earliest expiry is near. The sensor exists when an
+    administrator turns on statistics sensors and the vault's owner publishes
+    its statistics; it carries a time only, never an entry's name.
+  domain: automation
+  author: HA Secure KeyPass
+  source_url: https://github.com/redchupa/ha-secure-keypass/blob/main/blueprints/automation/ha_secure_keypass/notify_before_expiry.yaml
+  input:
+    expiry_sensor:
+      name: Next expiry sensor
+      selector:
+        entity:
+          filter:
+            - integration: ha_secure_keypass
+              domain: sensor
+              device_class: timestamp
+    days:
+      name: Days before
+      default: 7
+      selector:
+        number:
+          min: 1
+          max: 90
+          unit_of_measurement: days
+    time:
+      name: Check at
+      default: '09:00:00'
+      selector:
+        time:
+    notification:
+      name: Notification
+      description: What to do, for example a notification to your phone.
+      default: []
+      selector:
+        action:
+mode: single
+variables:
+  expiry_sensor: !input expiry_sensor
+  days: !input days
+triggers:
+  - trigger: time
+    at: !input time
+conditions:
+  - condition: template
+    value_template: >-
+      {% set at = states(expiry_sensor) | as_datetime(none) %}
+      {{ at is not none and at - now() <= timedelta(days=days | int(7)) }}
+actions: !input notification

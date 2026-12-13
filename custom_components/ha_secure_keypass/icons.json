@@ -1,6 +1,14 @@
 {
   "entity": {
+    "button": {
+      "lock_all": {
+        "default": "mdi:lock-alert-outline"
+      }
+    },
     "sensor": {
+      "score": {
+        "default": "mdi:shield-check-outline"
+      },
       "vault_count": {
         "default": "mdi:shield-key-outline"
       },
@@ -39,6 +47,12 @@
     },
     "prune_backups": {
       "service": "mdi:delete-sweep-outline"
+    },
+    "acknowledge_browser": {
+      "service": "mdi:check-decagram-outline"
+    },
+    "revoke_browser": {
+      "service": "mdi:link-variant-off"
     }
   }
 }

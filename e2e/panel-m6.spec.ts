@@ -244,7 +244,18 @@ test('publishing statistics sends counts only, again after each change', async (
   await expect.poll(async () => (await fake<unknown[]>(page, 'statsReports')).length).toBe(1);
   const [first] = await fake<Record<string, unknown>[]>(page, 'statsReports');
   expect(Object.keys(first!).sort()).toEqual(
-    ['entries', 'expired', 'next_expiry', 'reused', 'revision', 'type', 'vault_id', 'weak'].sort(),
+    // M11: plus the security score, a number.
+    [
+      'entries',
+      'expired',
+      'next_expiry',
+      'reused',
+      'revision',
+      'score',
+      'type',
+      'vault_id',
+      'weak',
+    ].sort(),
   );
   expect(first).toMatchObject({
     type: 'ha_secure_keypass/stats/report',

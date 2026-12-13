@@ -38,7 +38,15 @@
     }
   },
   "entity": {
+    "button": {
+      "lock_all": {
+        "name": "Verrouiller tous les coffres"
+      }
+    },
     "sensor": {
+      "score": {
+        "name": "Score de sécurité"
+      },
       "vault_count": {
         "name": "Coffres"
       },
@@ -117,6 +125,26 @@
     "prune_backups": {
       "name": "Nettoyer les sauvegardes des coffres",
       "description": "Supprime les sauvegardes que la politique de conservation des options de l'intégration ne garde plus. Renvoie le nombre de sauvegardes supprimées."
+    },
+    "acknowledge_browser": {
+      "name": "Confirmer un navigateur",
+      "description": "Ferme l’avis « Nouveau navigateur » d’un navigateur connecté, comme son bouton Confirmer. Pour les automatisations, par exemple une notification mobile avec actions.",
+      "fields": {
+        "device_id": {
+          "name": "Navigateur",
+          "description": "L’identifiant de l’événement ha_secure_keypass_device_registered."
+        }
+      }
+    },
+    "revoke_browser": {
+      "name": "Déconnecter un navigateur",
+      "description": "Déconnecte un navigateur connecté et verrouille son coffre, comme l’avis « Nouveau navigateur ».",
+      "fields": {
+        "device_id": {
+          "name": "Navigateur",
+          "description": "L’identifiant de l’événement ha_secure_keypass_device_registered."
+        }
+      }
     }
   },
   "exceptions": {

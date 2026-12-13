@@ -45,6 +45,7 @@ from .const import (
     MAX_QUICK_UNLOCK_PER_VAULT,
     QUICK_UNLOCK_LABEL_MAX_LENGTH,
     STAT_COUNTS,
+    STAT_SCORE,
     TRASH_RETENTION_DAYS,
     VAULT_ID_RE,
     WS_EVENT_VAULT_DELETED,
@@ -458,6 +459,7 @@ class VaultManager:
         revision: int,
         counts: dict[str, int],
         next_expiry: str | None,
+        score: int | None = None,
     ) -> bool:
         """Keep the statistics a client computed for ``revision`` (M6).
 
@@ -481,6 +483,7 @@ class VaultManager:
                 "revision": revision,
                 **{key: counts[key] for key in STAT_COUNTS},
                 "next_expiry": next_expiry,
+                STAT_SCORE: score,
                 "reported_at": dt_util.utcnow().isoformat(),
             }
             await self.index.async_save()

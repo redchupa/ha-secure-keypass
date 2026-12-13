@@ -961,6 +961,13 @@ HA 로그인 패스키 내장(`webauthn_mfa`가 있으면 비활성 + 수리 항
 - 휴대폰 배치(폭 600px 이하): 목록이 늘 카드(한 열), 항목을 누르면 아래 상세로 스크롤, 도구 막대의 잠금·열·사이트별 묶음은 숨김(잠금은 머리 띠에), 저장 상태는 아이콘만(글자는 화면 읽기 프로그램용으로 남김). 터치 화면(`pointer: coarse`)에서는 단추 44px
 - 확장 팝업: 머리를 패널과 같은 띠(테마의 `heroFrom`→`heroTo`, 글자 `onHero`. 확장 기본 밝음·어두움 팔레트에도 띠 색을 더하고 대비 시험)로, 로그인 줄에 같은 사이트 글자 아바타(같은 사이트면 패널과 같은 색)
 
+**구현 메모 — 3단계** (2026-12-14)
+- 버튼 "모든 금고 잠그기"(`button.py`, HA Secure KeyPass 기기): 누르면 서비스 `lock_all`과 같은 일(셈을 올리고 열린 모든 패널·확장에 `lock_requested`). 관리자 검사는 없다(위 근거). 버튼 상태 외 속성 없음. I6 점검(`test_entities_and_diagnostics_reviewed_for_i6`)에 button 플랫폼을 검토한 것으로 더함
+- 서비스 `acknowledge_browser`·`revoke_browser`(관리자, `device_id`는 32자리 소문자 16진수만): 확인은 수리 항목만 닫고, 끊기는 패널의 해지와 같은 경로(`DeviceRegistry.revoke`: 이벤트 먼저, 1초 뒤 토큰 삭제). 이미 없는 브라우저는 오류가 아니라 `known`/`revoked: false`로 답한다(자동화가 두 번 돌아도 됨)
+- 보안 점수: `stats/report`에 선택 필드 `score`(0–100 정수 또는 null, 서버·프레임 프로토콜 둘 다 검사), 옛 패널은 보내지 않아 센서는 unknown. 센서 `score`는 다른 통계 센서와 같은 기기·같은 두 단계 동의 뒤. 프레임은 머리 띠와 같은 `securityScore`를 보낸다
+- 블루프린트 7개(`blueprints/automation/ha_secure_keypass/`): 집이 비면·잘 시간·경보를 켜면·말로(conversation)·NFC 태그로 잠그기, 만료 전 알림(하루 한 번 정한 시각에 `next_expiry` 센서를 보고 N일 안이면 사용자가 고른 동작), 새 브라우저를 휴대폰으로 묻기(작업 단추 id에 실행마다 다른 `context.id`를 넣어 다른 휴대폰이 대신 답할 수 없게, 문구는 입력으로 바꿈). pytest가 HA의 블루프린트 스키마와 자동화 검사(`async_validate_config_item`)에 사용자 입력을 넣어 돌린다(음성은 `hassil`이 없으면 스키마만). 일부러 틀린 키를 넣으면 실패하는 것을 확인
+- 상태 카드 `custom:ha-secure-keypass-status-card`(card.js에 함께, 일반 DOM, HA 테마 변수): `hass.entities`에서 이 통합(platform)·번역 키·기기로 센서를 찾는다(엔티티 id를 바꿔도 됨). 점수 고리(밴드 색은 패널과 같은 `scoreBand`, 시험으로 같음 확인), 약함·재사용·만료(0보다 크면 숫자 밑에 빨간 막대 — HA의 오류 색은 밝은 카드에서 4.1:1이라 글자 색으로 쓰지 않음, 접근성 검사가 찾음), 다음 만료(상대 날짜), 잠그기 단추(버튼 엔티티 `button.press`). 센서가 없으면 켜는 법. 카드 선택 창에 미리보기와 함께 등록, 편집기(제목·점수 센서)
+
 ---
 
 ## 7. 무료·보안 가드

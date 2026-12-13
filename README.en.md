@@ -35,6 +35,7 @@
 - [Updating and removing](#updating-and-removing)
 - [When you're stuck](#when-youre-stuck)
 - [Glossary](#glossary)
+- [What Home Assistant makes possible](#what-home-assistant-makes-possible) (blueprints, status card)
 - [Features](#features), [Security at a glance](#security-at-a-glance), [Automation examples](#automation-examples), [Languages](#languages), [Documentation](#documentation), [Support the project](#support-the-project)
 
 ## Quick start
@@ -429,9 +430,13 @@ More questions and answers are in the [FAQ](https://github.com/redchupa/ha-secur
   Pwned (only the first five characters of each password's hash leave the
   browser), statistics
 - A read-only Lovelace dashboard card that unlocks on its own
+- A dashboard status card (security score, weak, reused and expired counts,
+  next expiry; reads sensors only), a "Lock all vaults" button and seven
+  blueprints
 - Statistics sensors (only when both an administrator and the vault owner
-  turn them on, numbers only), services `lock_all`, `backup_now` and
-  `prune_backups`, diagnostics, repairs (weak KDF, storage limit, a newly
+  turn them on, numbers only, security score included), services
+  `lock_all`, `backup_now`, `prune_backups`, `acknowledge_browser` and
+  `revoke_browser`, diagnostics, repairs (weak KDF, storage limit, a newly
   connected browser and more)
 - See and revoke signed-in browsers in panel › Settings › Connected browsers
 
@@ -479,6 +484,71 @@ Every account in the screenshots in this document is an example (`example.com`).
 
 The threat model, trust boundaries and known limits are in
 [SECURITY.md](https://github.com/redchupa/ha-secure-keypass/blob/main/SECURITY.md); the privacy policy is [PRIVACY.md](https://github.com/redchupa/ha-secure-keypass/blob/main/PRIVACY.md).
+
+## What Home Assistant makes possible
+
+The vault moves with your home. A cloud password manager cannot know who is
+home or whether the alarm is set.
+
+- **It locks when the house is empty.** When the last person leaves, at
+  bedtime or when the alarm is set, every open vault in the panel and in
+  every browser locks, and the extensions forget their session PIN. Opening
+  again takes the master password or a passkey
+- **Lock it by voice or with a tag.** Tell Assist, or scan an NFC tag by the
+  front door
+- **See it on a dashboard.** The status card shows the security score, the
+  number of weak, reused and expired passwords and the next expiry, with a
+  "Lock all vaults" button. Dashboards get numbers and a time only, never
+  vault contents
+- **A new browser is asked about on your phone.** When someone's browser
+  connects to a vault, confirm it or disconnect it from the notification's
+  buttons
+- **Reminders before passwords expire,** a few days ahead, the way you choose
+
+### Blueprints
+
+A badge opens the blueprint import in your own Home Assistant. After the
+import, create the automation in Settings › Automations & scenes ›
+Blueprints.
+
+| Blueprint | When | Import |
+|---|---|---|
+| Lock when everyone leaves | Nobody left in a zone (`zone.home` by default) | [![Import the Lock when everyone leaves blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fredchupa%2Fha-secure-keypass%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fha_secure_keypass%2Flock_when_everyone_leaves.yaml) |
+| Lock at bedtime | At a time, on the days you pick | [![Import the Lock at bedtime blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fredchupa%2Fha-secure-keypass%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fha_secure_keypass%2Flock_at_bedtime.yaml) |
+| Lock when the alarm is set | An alarm panel switches to away, night and so on | [![Import the Lock when the alarm is set blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fredchupa%2Fha-secure-keypass%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fha_secure_keypass%2Flock_when_alarm_arms.yaml) |
+| Lock by voice | You say a sentence to Assist (it answers) | [![Import the Lock by voice blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fredchupa%2Fha-secure-keypass%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fha_secure_keypass%2Flock_with_voice.yaml) |
+| Lock with an NFC tag | A tag is scanned, by the front door for example | [![Import the Lock with an NFC tag blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fredchupa%2Fha-secure-keypass%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fha_secure_keypass%2Flock_with_nfc_tag.yaml) |
+| Remind before passwords expire | N days before the earliest expiry, with your notification | [![Import the Remind before passwords expire blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fredchupa%2Fha-secure-keypass%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fha_secure_keypass%2Fnotify_before_expiry.yaml) |
+| Ask about a new browser | Confirm or disconnect it from the phone notification's buttons | [![Import the Ask about a new browser blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fredchupa%2Fha-secure-keypass%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fha_secure_keypass%2Fask_about_new_browser.yaml) |
+
+The lock blueprints call the administrator service `ha_secure_keypass.lock_all`
+(automations run with administrator rights). The expiry reminder needs the
+statistics sensors (how to turn them on: "Automation examples" below).
+
+### Button, sensor, services
+
+- **"Lock all vaults" button** on the HA Secure KeyPass device. Anyone who
+  uses the dashboard may press it, administrator or not: locking shows
+  nothing, the master password opens the vault again, and changes not yet
+  uploaded are kept. Anyone in the family can lock everything on the way out
+- **Security score sensor** (0–100) for each vault with statistics sensors:
+  the same number as the panel's header band, sent when the panel opens the
+  vault
+- **Services `acknowledge_browser` and `revoke_browser`** (administrators):
+  the "new browser" repair's Confirm and Disconnect, for automations. The
+  `device_id` comes with the `ha_secure_keypass_device_registered` event
+
+### Status card
+
+Edit dashboard › Add card › **HA Secure KeyPass status**, or in YAML:
+
+```yaml
+type: custom:ha-secure-keypass-status-card
+# entity: sensor.personal_security_score  # default: the first published vault
+```
+
+Without statistics sensors the card says how to turn them on; its lock button
+works anyway.
 
 ## Automation examples
 

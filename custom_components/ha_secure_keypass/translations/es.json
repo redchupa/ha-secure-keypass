@@ -38,7 +38,15 @@
     }
   },
   "entity": {
+    "button": {
+      "lock_all": {
+        "name": "Bloquear todas las bóvedas"
+      }
+    },
     "sensor": {
+      "score": {
+        "name": "Puntuación de seguridad"
+      },
       "vault_count": {
         "name": "Bóvedas"
       },
@@ -117,6 +125,26 @@
     "prune_backups": {
       "name": "Depurar copias de las bóvedas",
       "description": "Elimina las copias que la política de retención de las opciones de la integración ya no conserva. Devuelve el número de copias eliminadas."
+    },
+    "acknowledge_browser": {
+      "name": "Confirmar un navegador",
+      "description": "Cierra el aviso «Nuevo navegador» de un navegador conectado, como su botón Confirmar. Para automatizaciones, por ejemplo una notificación móvil con acciones.",
+      "fields": {
+        "device_id": {
+          "name": "Navegador",
+          "description": "El id del evento ha_secure_keypass_device_registered."
+        }
+      }
+    },
+    "revoke_browser": {
+      "name": "Desconectar un navegador",
+      "description": "Cierra la sesión de un navegador conectado y bloquea su bóveda, como el aviso «Nuevo navegador».",
+      "fields": {
+        "device_id": {
+          "name": "Navegador",
+          "description": "El id del evento ha_secure_keypass_device_registered."
+        }
+      }
     }
   },
   "exceptions": {

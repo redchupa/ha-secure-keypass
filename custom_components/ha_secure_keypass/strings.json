@@ -38,7 +38,15 @@
     }
   },
   "entity": {
+    "button": {
+      "lock_all": {
+        "name": "Lock all vaults"
+      }
+    },
     "sensor": {
+      "score": {
+        "name": "Security score"
+      },
       "vault_count": {
         "name": "Vaults"
       },
@@ -117,6 +125,26 @@
     "prune_backups": {
       "name": "Prune vault backups",
       "description": "Deletes the backups that the retention policy in the integration options no longer keeps. Returns the number of backups deleted."
+    },
+    "acknowledge_browser": {
+      "name": "Acknowledge a browser",
+      "description": "Closes the \"new browser\" notice of a connected browser, as its Confirm button does. For automations, for example an actionable phone notification.",
+      "fields": {
+        "device_id": {
+          "name": "Browser",
+          "description": "The id from the ha_secure_keypass_device_registered event."
+        }
+      }
+    },
+    "revoke_browser": {
+      "name": "Disconnect a browser",
+      "description": "Signs a connected browser out and locks its vault, as the \"new browser\" notice does.",
+      "fields": {
+        "device_id": {
+          "name": "Browser",
+          "description": "The id from the ha_secure_keypass_device_registered event."
+        }
+      }
     }
   },
   "exceptions": {

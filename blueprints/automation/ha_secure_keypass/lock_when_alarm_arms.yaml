@@ -1,0 +1,39 @@
+blueprint:
+  name: HA Secure KeyPass – lock when the alarm is set
+  description: >-
+    Locks every open vault (panel and browser extensions, all users) when an
+    alarm panel is armed.
+  domain: automation
+  author: HA Secure KeyPass
+  source_url: https://github.com/redchupa/ha-secure-keypass/blob/main/blueprints/automation/ha_secure_keypass/lock_when_alarm_arms.yaml
+  input:
+    alarm_panel:
+      name: Alarm panel
+      selector:
+        entity:
+          filter:
+            - domain: alarm_control_panel
+    armed_states:
+      name: Armed modes
+      default: [armed_away, armed_night, armed_vacation]
+      selector:
+        select:
+          multiple: true
+          options:
+            - label: Away
+              value: armed_away
+            - label: Home
+              value: armed_home
+            - label: Night
+              value: armed_night
+            - label: Vacation
+              value: armed_vacation
+            - label: Custom bypass
+              value: armed_custom_bypass
+mode: single
+triggers:
+  - trigger: state
+    entity_id: !input alarm_panel
+    to: !input armed_states
+actions:
+  - action: ha_secure_keypass.lock_all

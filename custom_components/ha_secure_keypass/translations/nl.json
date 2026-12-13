@@ -38,7 +38,15 @@
     }
   },
   "entity": {
+    "button": {
+      "lock_all": {
+        "name": "Alle kluizen vergrendelen"
+      }
+    },
     "sensor": {
+      "score": {
+        "name": "Beveiligingsscore"
+      },
       "vault_count": {
         "name": "Kluizen"
       },
@@ -117,6 +125,26 @@
     "prune_backups": {
       "name": "Kluisback-ups opschonen",
       "description": "Verwijdert de back-ups die het bewaarbeleid in de opties van de integratie niet meer bewaart. Geeft het aantal verwijderde back-ups terug."
+    },
+    "acknowledge_browser": {
+      "name": "Browser bevestigen",
+      "description": "Sluit de melding \"Nieuwe browser\" van een verbonden browser, zoals de knop Bevestigen. Voor automatiseringen, bijvoorbeeld een telefoonmelding met acties.",
+      "fields": {
+        "device_id": {
+          "name": "Browser",
+          "description": "De id uit de gebeurtenis ha_secure_keypass_device_registered."
+        }
+      }
+    },
+    "revoke_browser": {
+      "name": "Browser ontkoppelen",
+      "description": "Meldt een verbonden browser af en vergrendelt de kluis, zoals de melding \"Nieuwe browser\".",
+      "fields": {
+        "device_id": {
+          "name": "Browser",
+          "description": "De id uit de gebeurtenis ha_secure_keypass_device_registered."
+        }
+      }
     }
   },
   "exceptions": {

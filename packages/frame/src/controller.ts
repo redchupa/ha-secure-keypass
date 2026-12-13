@@ -1922,11 +1922,14 @@ export class FrameController {
     const session = this.#session;
     // Local changes first go up; the statistics then follow the new revision.
     if (!session || session.client.dirty) return;
-    const summary = summaryOf(vaultStats(session.client.db, this.#reportOptions()));
+    const options = this.#reportOptions();
+    const summary = summaryOf(vaultStats(session.client.db, options));
     const payload = {
       vault_id: session.vaultId,
       revision: session.client.revisionSeen,
       ...summary,
+      // M11: the score sensor (the same number as the header band).
+      score: securityScore(session.client.db, options).score,
     };
     const key = JSON.stringify(payload);
     if (key === this.#lastStats) return;

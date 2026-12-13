@@ -282,6 +282,8 @@ async def test_stats_report_needs_publishing(
         "reused": 3,
         "expired": 1,
         "next_expiry": "2027-01-02T03:00:00+00:00",
+        # M11: an older panel sends no score.
+        "score": None,
         "reported_at": stats["reported_at"],
     }
     # Kept for the sensors, never sent back to clients.

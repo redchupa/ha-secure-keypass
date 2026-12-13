@@ -38,7 +38,15 @@
     }
   },
   "entity": {
+    "button": {
+      "lock_all": {
+        "name": "Bloquear todos os cofres"
+      }
+    },
     "sensor": {
+      "score": {
+        "name": "Pontuação de segurança"
+      },
       "vault_count": {
         "name": "Cofres"
       },
@@ -117,6 +125,26 @@
     "prune_backups": {
       "name": "Limpar backups dos cofres",
       "description": "Exclui os backups que a política de retenção nas opções da integração não mantém mais. Retorna o número de backups excluídos."
+    },
+    "acknowledge_browser": {
+      "name": "Confirmar um navegador",
+      "description": "Fecha o aviso «Novo navegador» de um navegador ligado, como o seu botão Confirmar. Para automatizações, por exemplo uma notificação no telemóvel com ações.",
+      "fields": {
+        "device_id": {
+          "name": "Navegador",
+          "description": "O id do evento ha_secure_keypass_device_registered."
+        }
+      }
+    },
+    "revoke_browser": {
+      "name": "Desligar um navegador",
+      "description": "Termina a sessão de um navegador ligado e bloqueia o seu cofre, como o aviso «Novo navegador».",
+      "fields": {
+        "device_id": {
+          "name": "Navegador",
+          "description": "O id do evento ha_secure_keypass_device_registered."
+        }
+      }
     }
   },
   "exceptions": {

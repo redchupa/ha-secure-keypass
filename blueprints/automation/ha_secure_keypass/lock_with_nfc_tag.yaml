@@ -1,0 +1,20 @@
+blueprint:
+  name: HA Secure KeyPass – lock with an NFC tag
+  description: >-
+    Locks every open vault (panel and browser extensions, all users) when a
+    tag is scanned, for example a tag by the front door.
+  domain: automation
+  author: HA Secure KeyPass
+  source_url: https://github.com/redchupa/ha-secure-keypass/blob/main/blueprints/automation/ha_secure_keypass/lock_with_nfc_tag.yaml
+  input:
+    tag_id:
+      name: Tag
+      description: The tag's id from Settings › Tags.
+      selector:
+        text:
+mode: single
+triggers:
+  - trigger: tag
+    tag_id: !input tag_id
+actions:
+  - action: ha_secure_keypass.lock_all
