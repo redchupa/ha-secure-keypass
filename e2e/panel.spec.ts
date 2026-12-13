@@ -304,7 +304,9 @@ test('copies a password inside the frame', async ({ page, context }) => {
   const f = await createVault(page);
   await addLogin(f, LOGIN);
   await f.locator('tbody tr').first().getByRole('button', { name: 'Copy password' }).click();
-  await expect(f.getByText('Copied. The clipboard is cleared in 10 s.')).toBeVisible();
+  // The toast says "Copied."; the countdown says when it clears (M11).
+  await expect(f.getByText('Copied.', { exact: true })).toBeVisible();
+  await expect(f.locator('#clipboard-countdown')).toContainText('Clipboard clears in');
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(LOGIN.password);
 });
 

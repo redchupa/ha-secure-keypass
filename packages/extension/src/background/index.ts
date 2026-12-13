@@ -8,7 +8,8 @@
  * M4: page integration (content script, login menu, save banner) when tier 2
  * host access is granted, context menu and shortcuts, HTTP authentication.
  */
-import { COLOR_SCHEME_KEY, type ColorScheme } from '../shared/appearance';
+import { ACCOUNT_LOOK_KEY, COLOR_SCHEME_KEY, type ColorScheme } from '../shared/appearance';
+import type { AccountLook } from '@haskp/core/theme/custom';
 import { applyLanguage } from '../shared/i18n';
 import {
   errorCode,
@@ -184,6 +185,17 @@ async function forgetVault(): Promise<void> {
   await chrome.alarms.clear(AUTOLOCK_ALARM);
   await clearPin().catch(() => undefined);
   await toEngine({ op: 'forget' }).catch(() => undefined);
+  // The account's look belongs to the sign-in (M11 step 4).
+  await chrome.storage.local.remove(ACCOUNT_LOOK_KEY).catch(() => undefined);
+}
+
+/** Keeps the account's look the vault list brought, when it changed (not a secret). */
+async function saveAccountLook(look: AccountLook): Promise<void> {
+  if (!(await chrome.storage.local.get('auth')).auth) return;
+  const stored = await chrome.storage.local.get(ACCOUNT_LOOK_KEY);
+  if (JSON.stringify(stored[ACCOUNT_LOOK_KEY]) !== JSON.stringify(look)) {
+    await chrome.storage.local.set({ [ACCOUNT_LOOK_KEY]: look });
+  }
 }
 
 /** After any successful unlock: matching settings, last vault, timer, badge. */
@@ -534,6 +546,9 @@ async function handleEngineEvent(event: EngineEvent): Promise<unknown> {
     case 'engine.scheme':
       // The storage listener redraws the icon.
       await saveColorScheme(event.dark ? 'dark' : 'light');
+      return { ok: true };
+    case 'engine.look':
+      await saveAccountLook(event.look);
       return { ok: true };
     case 'engine.changed': {
       if (!event.status.unlocked) await chrome.alarms.clear(AUTOLOCK_ALARM);

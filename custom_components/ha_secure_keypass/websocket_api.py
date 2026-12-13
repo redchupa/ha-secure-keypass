@@ -16,6 +16,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.util import dt as dt_util
 import voluptuous as vol
 
+from .appearance import CUSTOM_REF, CUSTOM_THEMES, SIDEBAR
 from .const import (
     CREDENTIAL_ID_RE,
     DOMAIN,
@@ -116,6 +117,9 @@ FIXED_THEMES = (
 )
 THEMES = ("ha", "auto", *FIXED_THEMES)
 MODE_THEMES = ("ha", *FIXED_THEMES)
+# M11 step 4: one of the user's own themes (`custom_themes`), by id.
+THEME = vol.All(str, vol.Any(vol.In(THEMES), vol.Match(CUSTOM_REF)))
+MODE_THEME = vol.All(str, vol.Any(vol.In(MODE_THEMES), vol.Match(CUSTOM_REF)))
 HEX_COLOR = r"^#[0-9a-f]{6}$"
 
 SHORT_TEXT = vol.All(str, vol.Length(max=128))
@@ -175,9 +179,9 @@ PREFS_SCHEMA = vol.Schema(
         vol.Optional("generator"): GENERATOR_SCHEMA,
         vol.Optional("compact"): STRICT_BOOL,
         vol.Optional("hide_when_inactive"): STRICT_BOOL,
-        vol.Optional("theme"): vol.All(str, vol.In(THEMES)),
-        vol.Optional("theme_light"): vol.All(str, vol.In(MODE_THEMES)),
-        vol.Optional("theme_dark"): vol.All(str, vol.In(MODE_THEMES)),
+        vol.Optional("theme"): THEME,
+        vol.Optional("theme_light"): MODE_THEME,
+        vol.Optional("theme_dark"): MODE_THEME,
         vol.Optional("accent"): vol.All(str, vol.Any("", vol.Match(HEX_COLOR))),
         vol.Optional("radius"): vol.All(str, vol.In(("sharp", "normal", "round"))),
         vol.Optional("density"): vol.All(
@@ -186,6 +190,10 @@ PREFS_SCHEMA = vol.Schema(
         vol.Optional("font_scale"): vol.All(int, vol.In((90, 100, 110, 125))),
         vol.Optional("list_style"): vol.All(str, vol.In(("rows", "cards"))),
         vol.Optional("animations"): STRICT_BOOL,
+        vol.Optional("hero_style"): vol.All(str, vol.In(("gradient", "solid", "none"))),
+        vol.Optional("glass"): STRICT_BOOL,
+        vol.Optional("sidebar_sections"): SIDEBAR,
+        vol.Optional("custom_themes"): CUSTOM_THEMES,
     }
 )
 

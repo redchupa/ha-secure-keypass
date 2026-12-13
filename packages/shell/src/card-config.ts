@@ -4,6 +4,7 @@
  * configuration holds no secrets: an optional title and vault id.
  */
 import { isVaultId } from '@haskp/core/frame-protocol';
+import { DENSITIES, isThemeId, type CardLook, type Density, type ThemeId } from '@haskp/core/theme';
 import { translator } from './i18n';
 
 export const CARD_TYPE = 'ha-secure-keypass-card';
@@ -15,6 +16,36 @@ export interface CardConfig {
   type: string;
   title?: string;
   vault_id?: string;
+  /** M11 step 4: this card's theme and density; missing = the user's. */
+  theme?: ThemeId;
+  density?: Density;
+}
+
+/** The card's own look, as the frame takes it. */
+export function lookOf(config: CardConfig): CardLook | undefined {
+  const look: CardLook = {};
+  if (config.theme) look.theme = config.theme;
+  if (config.density) look.density = config.density;
+  return Object.keys(look).length ? look : undefined;
+}
+
+/** Checks the card's `theme` and `density` (shared with the status card). */
+export function checkLook(raw: Record<string, unknown>): CardLook {
+  if (raw.theme !== undefined && raw.theme !== '' && !isThemeId(raw.theme)) {
+    throw new Error(translator.t('card.bad_config'));
+  }
+  if (
+    raw.density !== undefined &&
+    raw.density !== '' &&
+    !(DENSITIES as readonly unknown[]).includes(raw.density)
+  ) {
+    throw new Error(translator.t('card.bad_config'));
+  }
+  const look: CardLook = {};
+  if (isThemeId(raw.theme)) look.theme = raw.theme;
+  if ((DENSITIES as readonly unknown[]).includes(raw.density))
+    look.density = raw.density as Density;
+  return look;
 }
 
 /** Checks a card configuration; throws the message Home Assistant shows. */
@@ -34,5 +65,5 @@ export function checkConfig(config: unknown): CardConfig {
   };
   if (typeof raw.title === 'string' && raw.title.trim()) result.title = raw.title.trim();
   if (typeof raw.vault_id === 'string' && raw.vault_id) result.vault_id = raw.vault_id;
-  return result;
+  return { ...result, ...checkLook(raw) };
 }

@@ -7,12 +7,24 @@
  * mode, which the service worker cannot see, for the monochrome toolbar icon.
  */
 import { FIXED_THEMES, extensionPalette, fixedTheme } from '@haskp/core/theme';
+import {
+  isCustomRef,
+  toAccountLook,
+  type AccountLook,
+  type CustomTheme,
+} from '@haskp/core/theme/custom';
 import type { ExtensionSettings, Theme } from './settings';
 
 export type ColorScheme = 'light' | 'dark';
 
 /** chrome.storage.local key with the browser's last seen mode (not a secret). */
 export const COLOR_SCHEME_KEY = 'colorScheme';
+
+/**
+ * chrome.storage.local key with the account's look (M11 step 4): theme names
+ * and colours from the panel settings, no secrets. Gone when signed out.
+ */
+export const ACCOUNT_LOOK_KEY = 'accountLook';
 
 /**
  * The two palettes. Text colours have at least 4.5:1 on `--bg`, `--surface`
@@ -155,14 +167,87 @@ function reportScheme(): void {
   globalThis.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', report);
 }
 
+/** What a page shows: a theme of this extension, or one of the user's own. */
+export interface PageLook {
+  theme: Theme;
+  compact: boolean;
+  /** One of the user's own themes (`theme` then says light or dark). */
+  custom?: CustomTheme;
+}
+
+/**
+ * The account's look in this extension's terms: Home Assistant's own theme
+ * reads as the browser's mode (the extension has no Home Assistant theme),
+ * `auto` picks the light or dark choice by the browser's mode.
+ */
+export function lookFromAccount(look: AccountLook, browser: ColorScheme): PageLook {
+  const compact = look.compact || look.density === 'compact';
+  const pick =
+    look.theme === 'auto' ? (browser === 'dark' ? look.theme_dark : look.theme_light) : look.theme;
+  if (isCustomRef(pick)) {
+    const custom = look.custom_themes.find((theme) => `custom:${theme.id}` === pick);
+    if (custom) return { theme: custom.dark ? 'dark' : 'light', compact, custom };
+    return { theme: 'system', compact };
+  }
+  if (pick === 'ha') return { theme: 'system', compact };
+  return { theme: fixedTheme(pick) ? (pick as Theme) : 'system', compact };
+}
+
+/** Variables an own theme sets on the root (cleared when it goes). */
+const CUSTOM_VARS = Object.keys(extensionPalette(FIXED_THEMES[0]!.tokens));
+
+function applyLook(look: PageLook): void {
+  const root = document.documentElement;
+  for (const name of CUSTOM_VARS) root.style.removeProperty(name);
+  if (look.custom) {
+    // Checked readable (AA) by the panel, the server and `toAccountLook`.
+    root.dataset.theme = look.theme;
+    root.dataset.customTheme = look.custom.id;
+    for (const [name, value] of Object.entries(extensionPalette(look.custom.tokens))) {
+      root.style.setProperty(name, value);
+    }
+  } else {
+    delete root.dataset.customTheme;
+    if (look.theme === 'system') delete root.dataset.theme;
+    else root.dataset.theme = look.theme;
+  }
+  if (look.compact) root.dataset.density = 'compact';
+  else delete root.dataset.density;
+}
+
+let lastSettings: Pick<ExtensionSettings, 'theme' | 'compact' | 'followAccountLook'> | undefined;
+let lookWatch = false;
+
+/** The account's look when the settings follow it, read from storage (no request). */
+async function followAccount(): Promise<void> {
+  if (!lastSettings?.followAccountLook || !globalThis.chrome?.storage?.local) return;
+  const stored = await chrome.storage.local.get(ACCOUNT_LOOK_KEY).catch(() => ({}));
+  const look = toAccountLook((stored as Record<string, unknown>)[ACCOUNT_LOOK_KEY]);
+  if (look && lastSettings.followAccountLook) applyLook(lookFromAccount(look, browserScheme()));
+}
+
 /** Applies the theme and density settings to this page. */
-export function applyAppearance(settings: Pick<ExtensionSettings, 'theme' | 'compact'>): void {
+export function applyAppearance(
+  settings: Pick<ExtensionSettings, 'theme' | 'compact'> & { followAccountLook?: boolean },
+): void {
   if (!globalThis.document) return;
   installPalette();
-  const root = document.documentElement;
-  if (settings.theme === 'system') delete root.dataset.theme;
-  else root.dataset.theme = settings.theme;
-  if (settings.compact) root.dataset.density = 'compact';
-  else delete root.dataset.density;
-  if (globalThis.chrome?.storage?.local) reportScheme();
+  lastSettings = { ...settings, followAccountLook: settings.followAccountLook ?? false };
+  // This browser's own look first; the account's replaces it once read.
+  applyLook({ theme: settings.theme, compact: settings.compact });
+  if (globalThis.chrome?.storage?.local) {
+    reportScheme();
+    void followAccount();
+    if (!lookWatch) {
+      lookWatch = true;
+      chrome.storage.onChanged.addListener((changes, area) => {
+        if (area !== 'local' || !(ACCOUNT_LOOK_KEY in changes) || !lastSettings) return;
+        applyLook({ theme: lastSettings.theme, compact: lastSettings.compact });
+        void followAccount();
+      });
+      globalThis.matchMedia?.('(prefers-color-scheme: dark)').addEventListener('change', () => {
+        void followAccount();
+      });
+    }
+  }
 }

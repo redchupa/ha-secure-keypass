@@ -11,6 +11,11 @@ homeassistant:
 frontend:
 api:
 config:
+# M11 blueprints (scripts/verify-dev-ha-m11.mjs): automations made from them,
+# "lock with your voice" and the phone question's notification.
+automation: !include automations.yaml
+conversation:
+notify:
 
 # No `http:` block: since Home Assistant 2026.11 the HTTP settings live in the
 # UI (Settings > System > Network) and the YAML block is deprecated. A changed

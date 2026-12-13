@@ -80,7 +80,10 @@ describe('page appearance', () => {
   });
 
   it('puts the palette on the document root and the choices in data attributes', async () => {
-    const root = { dataset: {} as Record<string, string> };
+    const root = {
+      dataset: {} as Record<string, string>,
+      style: { setProperty: () => undefined, removeProperty: () => undefined },
+    };
     const document = { documentElement: root, adoptedStyleSheets: [] as unknown[] };
     vi.stubGlobal('document', document);
     vi.stubGlobal(

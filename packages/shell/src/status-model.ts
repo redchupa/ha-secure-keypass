@@ -6,6 +6,7 @@
  * The vault's sensors are found through the registry, not by entity id:
  * users rename entity ids, but the platform, translation key and device stay.
  */
+import { isThemeId, type ThemeId } from '@haskp/core/theme';
 import { translator } from './i18n';
 import type { Hass } from './hass';
 
@@ -19,6 +20,8 @@ export interface StatusConfig {
   title?: string;
   /** The vault's Security score sensor; empty = the first published vault. */
   entity?: string;
+  /** M11 step 4: this card's theme; missing = the user's KeyPass look. */
+  theme?: ThemeId;
 }
 
 interface HassState {
@@ -74,6 +77,10 @@ export function checkStatusConfig(config: unknown): StatusConfig {
   };
   if (typeof raw.title === 'string' && raw.title.trim()) result.title = raw.title.trim();
   if (typeof raw.entity === 'string' && raw.entity) result.entity = raw.entity;
+  if (raw.theme !== undefined && raw.theme !== '' && !isThemeId(raw.theme)) {
+    throw new Error(translator.t('card.bad_config'));
+  }
+  if (isThemeId(raw.theme)) result.theme = raw.theme;
   return result;
 }
 

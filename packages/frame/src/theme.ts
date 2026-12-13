@@ -22,6 +22,7 @@ import {
   type Rgb,
 } from '@haskp/core/contrast';
 import { THEME_VARS, isThemeInfo, type ThemeInfo } from '@haskp/core/frame-protocol';
+import { customRef, isCustomRef, type CustomTheme } from '@haskp/core/theme/custom';
 import {
   fixedTheme,
   isHexColor,
@@ -194,10 +195,16 @@ export function applyTheme(
  */
 export function effectiveTheme(
   ha: ThemeInfo,
-  appearance: Pick<Appearance, 'theme' | 'theme_light' | 'theme_dark' | 'accent'>,
+  appearance: Pick<Appearance, 'theme' | 'theme_light' | 'theme_dark' | 'accent'> & {
+    custom_themes?: readonly CustomTheme[];
+  },
 ): { theme: ThemeInfo; extras?: ThemeExtras; id: string } {
   const id = resolveTheme(appearance, ha.dark);
-  const fixed = id === 'ha' ? undefined : fixedTheme(id);
+  // M11 "My themes": an own theme by id; a deleted one falls back to Home Assistant's.
+  const own = isCustomRef(id)
+    ? appearance.custom_themes?.find((theme) => customRef(theme.id) === id)
+    : undefined;
+  const fixed = id === 'ha' ? undefined : (own ?? fixedTheme(id));
   const accent = isHexColor(appearance.accent) ? appearance.accent : '';
   if (!fixed) {
     if (!accent) return { theme: ha, id: 'ha' };
@@ -208,7 +215,7 @@ export function effectiveTheme(
   return {
     theme: { dark: fixed.dark, vars: themeAsHaVars(fixed.tokens, accent) },
     extras: fixed.tokens,
-    id: fixed.id,
+    id: own ? id : fixed.id,
   };
 }
 
@@ -226,4 +233,55 @@ export function accentAdjusted(palette: Record<string, string>, accent: string):
     isHexColor(accent) &&
     (palette['--haskp-primary'] !== accent || palette['--haskp-primary-fill'] !== accent)
   );
+}
+
+// ------------------------------------------------------------ M11 glass
+
+/** How much of the card shows through on glass surfaces, and the page tint. */
+export const GLASS_ALPHA = 0.8;
+export const GLASS_PAGE_TINT = 0.16;
+
+/**
+ * The colours of the glass look for a theme, or null when text would not
+ * stay readable on it. Glass surfaces are the card at `GLASS_ALPHA` over a
+ * page tinted toward the header colours; the text, muted text and accent of
+ * the palette must keep 4.5:1 over the plain page and both tinted corners.
+ */
+export function glassPalette(
+  theme: ThemeInfo,
+  palette: Record<string, string>,
+): Record<string, string> | null {
+  const defaults = HA_DEFAULTS[theme.dark ? 'dark' : 'light'];
+  const color = (name: string): Rgb =>
+    parseColor(theme.vars[name] ?? '') ?? parseColor(defaults[name]!)!;
+  const bg = composite(color('--primary-background-color'), theme.dark ? BLACK : WHITE);
+  const card = composite(color('--card-background-color'), bg);
+  const pageA = mix(bg, parseColor(palette['--haskp-hero-from']!)!, GLASS_PAGE_TINT);
+  const pageB = mix(bg, parseColor(palette['--haskp-hero-to']!)!, GLASS_PAGE_TINT);
+  const glass: Rgb = { ...card, a: GLASS_ALPHA };
+  const surfaces = [bg, pageA, pageB].map((page) => composite(glass, page));
+  for (const name of ['--haskp-text', '--haskp-muted', '--haskp-primary']) {
+    const text = parseColor(palette[name]!)!;
+    if (surfaces.some((surface) => contrastRatio(text, surface) < AA_TEXT)) return null;
+  }
+  const round = (n: number): number => Math.round(n);
+  return {
+    '--haskp-glass': `rgba(${round(card.r)}, ${round(card.g)}, ${round(card.b)}, ${GLASS_ALPHA})`,
+    '--haskp-glass-blur': 'blur(14px) saturate(1.2)',
+    '--haskp-page-a': toHex(pageA),
+    '--haskp-page-b': toHex(pageB),
+  };
+}
+
+/** Header band variables for a style (`gradient` = the shared styles' own). */
+export function heroStyleVars(
+  style: 'gradient' | 'solid' | 'none',
+  palette: Record<string, string>,
+): Record<string, string> {
+  if (style === 'solid') return { '--haskp-hero-bg': palette['--haskp-hero-from']! };
+  if (style === 'none') {
+    // No band: the page shows through, so the band's text is the page's text.
+    return { '--haskp-hero-bg': 'transparent', '--haskp-hero-on': palette['--haskp-text']! };
+  }
+  return {};
 }

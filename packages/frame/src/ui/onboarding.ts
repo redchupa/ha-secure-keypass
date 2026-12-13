@@ -122,6 +122,14 @@ export class Onboarding extends LitElement {
         margin: 0;
         color: var(--muted);
       }
+      /* M11: the main action sits with the title, not under the steps. */
+      .intro-text {
+        display: grid;
+        gap: 4px;
+      }
+      .intro-text .row {
+        margin-top: 10px;
+      }
       ol {
         list-style: none;
         margin: 0;
@@ -220,9 +228,19 @@ export class Onboarding extends LitElement {
     return html`<section id="onboarding" aria-labelledby="onboarding-title">
       <div class="intro">
         ${PICTURE}
-        <div>
+        <div class="intro-text">
           <h2 id="onboarding-title">${t('onboarding.title')}</h2>
           <p>${t('vault.empty')}</p>
+          <div class="row">
+            <button
+              type="button"
+              class="primary"
+              id="onboarding-add"
+              @click=${() => this.#emit('add-entry')}
+            >
+              ${icon(mdiPlus)} ${t('onboarding.add')}
+            </button>
+          </div>
         </div>
       </div>
       <ol>
@@ -301,16 +319,6 @@ export class Onboarding extends LitElement {
           </div>
         </li>
       </ol>
-      <div class="row">
-        <button
-          type="button"
-          class="primary"
-          id="onboarding-add"
-          @click=${() => this.#emit('add-entry')}
-        >
-          ${icon(mdiPlus)} ${t('onboarding.add')}
-        </button>
-      </div>
     </section>`;
   }
 }

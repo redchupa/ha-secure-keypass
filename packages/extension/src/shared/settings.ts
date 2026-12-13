@@ -122,6 +122,11 @@ export interface ExtensionSettings {
   compact: boolean;
   /** A black or white toolbar icon instead of the blue one (useMonochromeToolbarIcon). */
   monochromeIcon: boolean;
+  /**
+   * M11 step 4: the look of the signed-in Home Assistant account (theme and
+   * density from the panel); off = this browser's own `theme` and `compact`.
+   */
+  followAccountLook: boolean;
 }
 
 export const DEFAULT_SETTINGS: Readonly<ExtensionSettings> = Object.freeze({
@@ -164,6 +169,7 @@ export const DEFAULT_SETTINGS: Readonly<ExtensionSettings> = Object.freeze({
   theme: 'system',
   compact: false,
   monochromeIcon: false,
+  followAccountLook: true,
 } satisfies ExtensionSettings);
 
 /** The boolean settings and their defaults (validated the same way). */
@@ -267,6 +273,14 @@ export function sanitizeSettings(raw: unknown): ExtensionSettings {
     sitePreferences: sanitizeSitePreferences(input.sitePreferences),
     customFields: sanitizeCustomFields(input.customFields),
     theme: oneOf(THEMES, input.theme, DEFAULT_SETTINGS.theme),
+    // Before M11 there was only this browser's look: someone who chose one keeps it.
+    followAccountLook:
+      typeof input.followAccountLook === 'boolean'
+        ? input.followAccountLook
+        : !(
+            (typeof input.theme === 'string' && input.theme !== 'system') ||
+            input.compact === true
+          ),
   };
 }
 

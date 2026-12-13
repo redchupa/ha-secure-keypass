@@ -11,7 +11,9 @@
  * loads on every dashboard page and must stay small.
  */
 import { mdiLockOutline, mdiOpenInNew, mdiShieldKeyOutline } from '@mdi/js';
+import { toPrefs, type Prefs } from '@haskp/core/frame-protocol';
 import { PANEL_PATH } from './card-config';
+import { lookFields, STATUS_VARS, statusThemeVars } from './card-look';
 import { hassLanguage, type Hass } from './hass';
 import { translator } from './i18n';
 import {
@@ -54,6 +56,9 @@ function element<K extends keyof HTMLElementTagNameMap>(
 
 const STYLE = `
   :host { display: block; }
+  /* Outside Home Assistant (no ha-card): the same background ha-card uses. */
+  div.card { background: var(--ha-card-background, var(--card-background-color, #fff));
+    border-radius: 12px; }
   ha-card, .card { display: flex; flex-direction: column; gap: 12px; padding: 16px;
     box-sizing: border-box; height: 100%; }
   .head { display: flex; align-items: center; gap: 8px;
@@ -112,6 +117,9 @@ export class SecureKeyPassStatusCard extends HTMLElement {
   #key = '';
   #message = '';
   #busy = false;
+  /** The user's KeyPass look, read once (M11 step 4); null = not read or none. */
+  #prefs: Prefs | null = null;
+  #prefsAsked = false;
   readonly #root: ShadowRoot;
   readonly #card: HTMLElement;
 
@@ -144,7 +152,38 @@ export class SecureKeyPassStatusCard extends HTMLElement {
     const first = this.#hass === undefined;
     this.#hass = hass as StatusHass;
     if (first) translator.setLanguage(hassLanguage(hass));
+    if (!this.#prefsAsked) void this.#loadPrefs();
     this.#render();
+  }
+
+  /**
+   * The user's KeyPass look, once per card: one request when the card first
+   * gets `hass` (no polling). Settings hold no secrets.
+   */
+  async #loadPrefs(): Promise<void> {
+    this.#prefsAsked = true;
+    try {
+      const result = await this.#hass!.callWS<{ prefs: unknown }>({
+        type: 'ha_secure_keypass/prefs/get',
+      });
+      this.#prefs = toPrefs(result.prefs);
+    } catch {
+      this.#prefs = null;
+    }
+    this.#key = '';
+    this.#render();
+  }
+
+  /** KeyPass theme colours as Home Assistant variables on the card (or HA's own). */
+  #applyTheme(): void {
+    const vars = statusThemeVars(
+      this.#config.theme,
+      this.#prefs,
+      this.#hass?.themes?.darkMode ?? false,
+    );
+    for (const name of STATUS_VARS) this.style.removeProperty(name);
+    this.dataset.themed = vars ? 'true' : 'false';
+    for (const [name, value] of Object.entries(vars ?? {})) this.style.setProperty(name, value);
   }
 
   getCardSize(): number {
@@ -160,9 +199,20 @@ export class SecureKeyPassStatusCard extends HTMLElement {
     const view = findStatus(this.#hass, this.#config);
     // Home Assistant sets `hass` on every state change anywhere: redraw only
     // when what this card shows changed.
-    const key = JSON.stringify([view, this.#message, this.#busy, translator.language]);
+    const key = JSON.stringify([
+      view,
+      this.#message,
+      this.#busy,
+      translator.language,
+      this.#config.theme,
+      this.#prefs?.theme,
+      this.#prefs?.theme_light,
+      this.#prefs?.theme_dark,
+      this.#hass.themes?.darkMode,
+    ]);
     if (key === this.#key) return;
     this.#key = key;
+    this.#applyTheme();
     this.#card.replaceChildren(
       this.#head(),
       ...(view.score === undefined ? [this.#setup()] : this.#facts(view)),
@@ -313,6 +363,7 @@ const EDITOR_STYLE = `
     border: 1px solid var(--divider-color); box-sizing: border-box; width: 100%;
     background: var(--card-background-color); color: var(--primary-text-color);
   }
+  p { margin: 0; color: var(--secondary-text-color); font-size: 0.9em; }
 `;
 
 /** Status card editor: a title and the vault, by its score sensor. */
@@ -348,6 +399,7 @@ export class SecureKeyPassStatusCardEditor extends HTMLElement {
     const next: StatusConfig = { ...this.#config, ...patch };
     if (!next.title) delete next.title;
     if (!next.entity) delete next.entity;
+    if (!next.theme) delete next.theme;
     this.#config = next;
     this.dispatchEvent(
       new CustomEvent('config-changed', {
@@ -382,7 +434,13 @@ export class SecureKeyPassStatusCardEditor extends HTMLElement {
     select.value = this.#config.entity ?? '';
     select.addEventListener('change', () => this.#changed({ entity: select.value }));
     entityLabel.append(select);
-    this.#root.replaceChildren(style, titleLabel, entityLabel);
+    const look = lookFields(
+      this.#config,
+      (patch) => this.#changed(patch as Partial<StatusConfig>),
+      false,
+    );
+    const hint = element('p', undefined, translator.t('card.look_hint'));
+    this.#root.replaceChildren(style, titleLabel, entityLabel, ...look, hint);
   }
 }
 

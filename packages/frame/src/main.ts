@@ -40,6 +40,7 @@ async function boot(): Promise<void> {
 
   const { init, link } = await connectToShell(window);
   appearance.setHaTheme(init.theme);
+  if (init.mode === 'card') appearance.setOverride(init.look);
   link.listen({ theme: (theme) => appearance.setHaTheme(theme) });
 
   const controller = new FrameController({

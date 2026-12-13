@@ -50,6 +50,30 @@ const LOGINS = [
   },
 ];
 
+/** Themes in the README gallery (M11), in its order. */
+const THEMES = ['midnight', 'aurora', 'neon', 'graphite', 'paper', 'sakura'];
+
+/** One picture of the theme screenshots, three to a row, each named. */
+async function gallery(tiles) {
+  const sheet = await browser.newPage({ viewport: { width: 1320, height: 600 } });
+  const cells = tiles
+    .map(
+      ({ theme, png }) =>
+        `<figure><img src="data:image/png;base64,${png}" alt=""><figcaption>${theme}</figcaption></figure>`,
+    )
+    .join('');
+  await sheet.setContent(`<!doctype html><style>
+    body { margin: 0; padding: 16px; background: #f4f5f7; font: 600 15px system-ui, sans-serif; }
+    main { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+    figure { margin: 0; }
+    img { width: 100%; display: block; border-radius: 10px; box-shadow: 0 2px 8px rgb(0 0 0 / 0.18); }
+    figcaption { margin-top: 6px; color: #2a2f36; text-transform: capitalize; text-align: center; }
+  </style><main>${cells}</main>`);
+  await sheet.locator('main').screenshot({ path: resolve(out, 'themes.png') });
+  console.info('themes.png');
+  await sheet.close();
+}
+
 const server = await startServer(0);
 const base = `http://127.0.0.1:${server.address().port}`;
 const browser = await chromium.launch();
@@ -138,6 +162,42 @@ try {
   );
   await shot('panel-dark');
   await fake('setDark', false);
+
+  // M11: the theme gallery, one picture per theme in a grid, and the
+  // Appearance tab with an own theme.
+  const openAppearance = async () => {
+    await f.getByRole('button', { name: 'Settings', exact: true }).click();
+    const settings = f.locator('#settings-dialog');
+    await settings.getByRole('tab', { name: 'Appearance' }).click();
+    await settings.locator('#as-panel-appearance').waitFor();
+    return settings;
+  };
+  const tiles = [];
+  for (const theme of THEMES) {
+    const settings = await openAppearance();
+    await settings.locator(`[data-theme-choice="${theme}"]`).click();
+    await f.locator(`html[data-theme-id="${theme}"]`).waitFor({ state: 'attached' });
+    await settings.getByRole('button', { name: 'Cancel' }).click();
+    await page.mouse.move(1, 1);
+    // Let the colour transitions finish before the picture.
+    await page.waitForTimeout(400);
+    tiles.push({ theme, png: (await page.screenshot()).toString('base64') });
+  }
+  const settings = await openAppearance();
+  await settings.locator('[data-theme-choice="aurora"]').click();
+  await settings.locator('#theme-new').click();
+  await settings.locator('#theme-name').fill('Harbour');
+  await settings.locator('#theme-check').waitFor();
+  await settings.locator('#theme-editor').scrollIntoViewIfNeeded();
+  await page.waitForTimeout(400);
+  await shot('panel-appearance');
+  await settings.locator('#theme-editor').getByRole('button', { name: 'Cancel' }).click();
+  await settings.getByRole('button', { name: 'Cancel' }).click();
+  await gallery(tiles);
+  // Back to Home Assistant's theme for the card below.
+  const reset = await openAppearance();
+  await reset.locator('[data-theme-choice="ha"]').click();
+  await reset.getByRole('button', { name: 'Cancel' }).click();
 
   // The dashboard card: its own unlock, read only.
   const [vaultId] = await fake('vaultIds');

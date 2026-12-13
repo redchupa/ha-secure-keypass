@@ -5,23 +5,29 @@
  * dialog opened with. None of this is a secret.
  */
 import { css, html, LitElement, nothing } from 'lit';
-import { mdiRestore, mdiUndoVariant } from '@mdi/js';
+import { mdiArrowDown, mdiArrowUp, mdiRestore, mdiUndoVariant } from '@mdi/js';
 import type { Prefs } from '@haskp/core/frame-protocol';
 import {
   DEFAULT_APPEARANCE,
   DENSITIES,
   FIXED_THEMES,
   FONT_SCALES,
+  HERO_STYLES,
   LIST_STYLES,
   RADII,
+  SIDEBAR_SECTIONS,
   type Appearance,
+  type SidebarSection,
   type ModeThemeId,
   type ThemeId,
 } from '@haskp/core/theme';
 import { appearance, effectiveDensity } from '../appearance';
 import type { FrameController, FrameState } from '../controller';
 import { derivePalette } from '../theme';
+import { customRef, isCustomRef, type CustomTheme } from '@haskp/core/theme/custom';
 import { cssProps } from './css-props';
+import { themeSwatch } from './my-themes';
+import './my-themes';
 import { baseStyles, icon, type T } from './shared';
 
 type Look = Appearance & Pick<Prefs, 'compact'>;
@@ -62,10 +68,12 @@ function haSwatch(): Swatch {
   };
 }
 
-function swatchOf(id: ModeThemeId): Swatch {
+function swatchOf(id: ModeThemeId, own: readonly CustomTheme[]): Swatch {
   if (id === 'ha') return haSwatch();
-  const tokens = FIXED_THEMES.find((theme) => theme.id === id)!.tokens;
-  return { ...tokens };
+  const tokens =
+    own.find((theme) => customRef(theme.id) === id)?.tokens ??
+    FIXED_THEMES.find((theme) => theme.id === id)?.tokens;
+  return tokens ? { ...tokens } : haSwatch();
 }
 
 const swatchProps = (s: Swatch, prefix = '--p') => ({
@@ -258,6 +266,23 @@ export class AppearanceSettings extends LitElement {
         width: auto;
         min-height: 0;
       }
+      .sections {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: grid;
+        gap: 2px;
+        max-width: 420px;
+      }
+      .sections li {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .sections .inline {
+        margin: 0;
+      }
       .actions.start {
         justify-content: flex-start;
         margin-top: 16px;
@@ -289,18 +314,27 @@ export class AppearanceSettings extends LitElement {
 
   #themeCard(id: ThemeId, label: string, current: ThemeId) {
     const { t } = this;
-    const dark = id === 'ha' ? appearance.haDark : FIXED_THEMES.find((x) => x.id === id)?.dark;
+    const own = this.state.prefs.custom_themes;
+    const dark =
+      id === 'ha'
+        ? appearance.haDark
+        : isCustomRef(id)
+          ? own.find((x) => customRef(x.id) === id)?.dark
+          : FIXED_THEMES.find((x) => x.id === id)?.dark;
     const swatch =
       id === 'auto'
         ? html`<span class="swatch split" aria-hidden="true">
-            <span class="half" ${cssProps(swatchProps(swatchOf(this.state.prefs.theme_light)))}>
+            <span
+              class="half"
+              ${cssProps(swatchProps(swatchOf(this.state.prefs.theme_light, own)))}
+            >
               <span class="hero"></span><span class="body"><span class="line"></span></span>
             </span>
-            <span class="half" ${cssProps(swatchProps(swatchOf(this.state.prefs.theme_dark)))}>
+            <span class="half" ${cssProps(swatchProps(swatchOf(this.state.prefs.theme_dark, own)))}>
               <span class="hero"></span><span class="body"><span class="line"></span></span>
             </span>
           </span>`
-        : html`<span class="swatch" aria-hidden="true" ${cssProps(swatchProps(swatchOf(id)))}>
+        : html`<span class="swatch" aria-hidden="true" ${cssProps(swatchProps(swatchOf(id, own)))}>
             <span class="hero"></span>
             <span class="body">
               <span class="line"></span><span class="line short"></span><span class="pill"></span>
@@ -364,8 +398,77 @@ export class AppearanceSettings extends LitElement {
               ${t(`appearance.theme_${theme.id}`)}
             </option>`,
         )}
+        ${this.state.prefs.custom_themes.map(
+          (theme) =>
+            html`<option value=${customRef(theme.id)} ?selected=${value === customRef(theme.id)}>
+              ${theme.name}
+            </option>`,
+        )}
       </select>
     </label>`;
+  }
+
+  /** Sidebar sections: show or hide each, and move it up or down. */
+  #sidebarSections() {
+    const { t } = this;
+    const shown = this.state.prefs.sidebar_sections;
+    const order: SidebarSection[] = [
+      ...shown,
+      ...SIDEBAR_SECTIONS.filter((section) => !shown.includes(section)),
+    ];
+    const save = (next: SidebarSection[]) => this.#set({ sidebar_sections: next });
+    const move = (index: number, by: number) => {
+      const next = [...order];
+      const [item] = next.splice(index, 1);
+      next.splice(index + by, 0, item!);
+      save(next.filter((section) => shown.includes(section)));
+    };
+    return html`<fieldset>
+      <legend>${t('appearance.sidebar')}</legend>
+      <p class="hint">${t('appearance.sidebar_hint')}</p>
+      <ol class="sections" id="sidebar-sections">
+        ${order.map((section, index) => {
+          const label = t(`appearance.section_${section}`);
+          const on = shown.includes(section);
+          return html`<li data-section=${section}>
+            <label class="inline">
+              <input
+                type="checkbox"
+                .checked=${on}
+                ?disabled=${section === 'groups'}
+                @change=${(event: Event) => {
+                  const checked = (event.target as HTMLInputElement).checked;
+                  save(order.filter((s) => (s === section ? checked : shown.includes(s))));
+                }}
+              />
+              ${label}
+            </label>
+            <span class="moves">
+              <button
+                type="button"
+                class="icon-button"
+                aria-label=${t('appearance.move_up', { name: label })}
+                title=${t('appearance.move_up', { name: label })}
+                ?disabled=${index === 0 || !on}
+                @click=${() => move(index, -1)}
+              >
+                ${icon(mdiArrowUp)}
+              </button>
+              <button
+                type="button"
+                class="icon-button"
+                aria-label=${t('appearance.move_down', { name: label })}
+                title=${t('appearance.move_down', { name: label })}
+                ?disabled=${index >= shown.length - 1 || !on}
+                @click=${() => move(index, 1)}
+              >
+                ${icon(mdiArrowDown)}
+              </button>
+            </span>
+          </li>`;
+        })}
+      </ol>
+    </fieldset>`;
   }
 
   override render() {
@@ -382,7 +485,15 @@ export class AppearanceSettings extends LitElement {
         ${FIXED_THEMES.map((theme) =>
           this.#themeCard(theme.id, t(`appearance.theme_${theme.id}`), prefs.theme),
         )}
+        ${prefs.custom_themes.map((theme) =>
+          this.#themeCard(customRef(theme.id), theme.name, prefs.theme),
+        )}
       </div>
+      <haskp-my-themes
+        .controller=${this.controller}
+        .state=${this.state}
+        .t=${t}
+      ></haskp-my-themes>
       ${
         prefs.theme === 'auto'
           ? html`<div class="modes">
@@ -467,6 +578,33 @@ export class AppearanceSettings extends LitElement {
         />
         ${t('appearance.animations')}
       </label>
+
+      ${this.#segments(
+        'hero_style',
+        t('appearance.hero_style'),
+        HERO_STYLES,
+        (value) => t(`appearance.hero_${value}`),
+        prefs.hero_style,
+        (hero_style) => this.#set({ hero_style }),
+      )}
+      <label class="inline">
+        <input
+          type="checkbox"
+          id="appearance-glass"
+          .checked=${prefs.glass}
+          @change=${(event: Event) =>
+            this.#set({ glass: (event.target as HTMLInputElement).checked })}
+        />
+        ${t('appearance.glass')}
+      </label>
+      ${
+        appearance.glassBlocked
+          ? html`<p class="hint" id="glass-blocked" role="status">
+              ${t('appearance.glass_blocked')}
+            </p>`
+          : nothing
+      }
+      ${this.#sidebarSections()}
 
       <div class="actions start">
         <button

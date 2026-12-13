@@ -12,7 +12,15 @@
  */
 import { mdiOpenInNew } from '@mdi/js';
 import { toVaultMeta, type VaultMeta } from '@haskp/core/frame-protocol';
-import { CARD_TYPE, checkConfig, EDITOR_TYPE, PANEL_PATH, type CardConfig } from './card-config';
+import {
+  CARD_TYPE,
+  checkConfig,
+  EDITOR_TYPE,
+  lookOf,
+  PANEL_PATH,
+  type CardConfig,
+} from './card-config';
+import { lookFields } from './card-look';
 import { FrameHost } from './frame-host';
 import { hassLanguage, type Hass } from './hass';
 import { noticeBox, translator } from './i18n';
@@ -66,6 +74,7 @@ export class SecureKeyPassCard extends HTMLElement {
   #hass: Hass | undefined;
   #host: FrameHost | undefined;
   #hostVault: string | undefined;
+  #hostLook = '';
   readonly #root: ShadowRoot;
   readonly #title: HTMLSpanElement;
   readonly #open: HTMLButtonElement;
@@ -109,9 +118,11 @@ export class SecureKeyPassCard extends HTMLElement {
   setConfig(config: unknown): void {
     this.#config = checkConfig(config);
     this.#renderHeader();
-    // A different vault needs a new frame (and a new unlock).
-    if (this.#host && this.#hostVault !== this.#config.vault_id) this.#restart();
-    else if (!this.#host && this.isConnected) this.#start();
+    // A different vault or look needs a new frame (and a new unlock).
+    const look = JSON.stringify(lookOf(this.#config) ?? {});
+    if (this.#host && (this.#hostVault !== this.#config.vault_id || this.#hostLook !== look)) {
+      this.#restart();
+    } else if (!this.#host && this.isConnected) this.#start();
   }
 
   set hass(hass: Hass) {
@@ -157,6 +168,7 @@ export class SecureKeyPassCard extends HTMLElement {
     const host = new FrameHost({
       mode: 'card',
       vaultId: this.#config.vault_id,
+      look: lookOf(this.#config),
       themeSource: this,
       onMissing: () => this.#body.append(noticeBox('shell.frame_missing')),
     });
@@ -165,12 +177,14 @@ export class SecureKeyPassCard extends HTMLElement {
     host.attach();
     this.#host = host;
     this.#hostVault = this.#config.vault_id;
+    this.#hostLook = JSON.stringify(lookOf(this.#config) ?? {});
   }
 
   #stop(): void {
     this.#host?.detach();
     this.#host = undefined;
     this.#hostVault = undefined;
+    this.#hostLook = '';
     this.#body.replaceChildren();
   }
 
@@ -187,7 +201,7 @@ const EDITOR_STYLE = `
     font: inherit; min-height: 40px; padding: 0 12px; border-radius: 8px;
     border: 1px solid var(--divider-color); box-sizing: border-box; width: 100%;
     background: var(--card-background-color); color: var(--primary-text-color);
-  }
+  p { margin: 0 0 12px; color: var(--secondary-text-color); font-size: 0.9em; }
   p { margin: 0; color: var(--secondary-text-color); font-size: 0.9em; }
 `;
 
@@ -241,6 +255,8 @@ export class SecureKeyPassCardEditor extends HTMLElement {
     const next: CardConfig = { ...this.#config, ...patch };
     if (!next.title) delete next.title;
     if (!next.vault_id) delete next.vault_id;
+    if (!next.theme) delete next.theme;
+    if (!next.density) delete next.density;
     this.#config = next;
     this.dispatchEvent(
       new CustomEvent('config-changed', {
@@ -293,9 +309,16 @@ export class SecureKeyPassCardEditor extends HTMLElement {
     select.addEventListener('change', () => this.#changed({ vault_id: select.value }));
     vaultLabel.append(select);
 
+    const look = lookFields(
+      this.#config,
+      (patch) => this.#changed(patch as Partial<CardConfig>),
+      true,
+    );
+    const lookHint = document.createElement('p');
+    lookHint.textContent = translator.t('card.look_hint');
     const hint = document.createElement('p');
     hint.textContent = translator.t('card.editor_hint');
-    this.#root.replaceChildren(style, titleLabel, vaultLabel, hint);
+    this.#root.replaceChildren(style, titleLabel, vaultLabel, ...look, lookHint, hint);
   }
 }
 

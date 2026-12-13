@@ -64,7 +64,25 @@ describe('vault list (M9)', () => {
       lockSeq: 5,
       userId: USER,
       identity: IDENTITY,
+      look: null,
     });
+  });
+
+  it('reads the account look (M11 step 4) and drops one that is not', async () => {
+    const look = {
+      theme: 'midnight',
+      theme_light: 'paper',
+      theme_dark: 'midnight',
+      density: 'compact',
+      compact: false,
+      custom_themes: [],
+    };
+    expect((await apiAnswering({ vaults: [], lock_seq: 0, look }).listVaults()).look).toEqual(look);
+    for (const bad of [{ ...look, theme: 'url(x)' }, { ...look, custom_themes: 'x' }, 'x']) {
+      expect((await apiAnswering({ vaults: [], lock_seq: 0, look: bad }).listVaults()).look).toBe(
+        null,
+      );
+    }
   });
 
   it('keeps a share whose envelope is still on its way (null)', async () => {

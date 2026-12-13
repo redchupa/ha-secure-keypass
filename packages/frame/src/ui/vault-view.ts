@@ -12,6 +12,8 @@ import {
   mdiAccountMultipleOutline,
   mdiBookmarkPlusOutline,
   mdiChevronDown,
+  mdiSortAscending,
+  mdiSortDescending,
   mdiClockOutline,
   mdiCloudCheckOutline,
   mdiCloudOffOutline,
@@ -304,7 +306,8 @@ export class VaultView extends LitElement {
         align-items: start;
       }
       aside {
-        background: var(--card);
+        background: var(--glass);
+        backdrop-filter: var(--glass-blur);
         border-radius: var(--radius);
         padding: 8px;
         box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
@@ -338,6 +341,26 @@ export class VaultView extends LitElement {
         align-items: center;
         margin-bottom: 12px;
       }
+      /*
+       * M11: on wide screens the two buttons people look for (quick find,
+       * settings) also show their names; more would wrap the toolbar onto a
+       * second row. Every icon button keeps its name and tooltip anyway.
+       */
+      .toolbar .btn-text {
+        display: none;
+      }
+      @media (min-width: 1600px) {
+        #open-quick-find,
+        #open-settings {
+          width: auto;
+          padding: 0 10px;
+          gap: 6px;
+        }
+        #open-quick-find .btn-text,
+        #open-settings .btn-text {
+          display: inline;
+        }
+      }
       /* M11: the vault's header band (name, security score, quick actions). */
       .hero {
         display: flex;
@@ -347,8 +370,9 @@ export class VaultView extends LitElement {
         margin-bottom: 14px;
         padding: 16px 20px;
         border-radius: var(--radius);
-        background: linear-gradient(120deg, var(--hero-from), var(--hero-to));
+        background: var(--hero-bg);
         color: var(--on-hero);
+        border: var(--haskp-hero-outline, 0);
       }
       .hero h2 {
         margin: 0;
@@ -496,7 +520,8 @@ export class VaultView extends LitElement {
       }
       .table-wrap {
         overflow-x: auto;
-        background: var(--card);
+        background: var(--glass);
+        backdrop-filter: var(--glass-blur);
         border-radius: var(--radius);
         box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
       }
@@ -543,6 +568,24 @@ export class VaultView extends LitElement {
        * M11 "cards" list: the same grid (keys, selection, actions), laid out
        * as cards. The header stays as a row of sort buttons.
        */
+      .sort-bar {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        margin-bottom: 10px;
+      }
+      .sort-bar label {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        color: var(--muted);
+      }
+      .sort-bar select {
+        width: auto;
+      }
+      table.cards thead[hidden] {
+        display: none;
+      }
       .table-wrap.cards {
         background: transparent;
         box-shadow: none;
@@ -785,7 +828,8 @@ export class VaultView extends LitElement {
       }
       .preview {
         margin-top: 12px;
-        background: var(--card);
+        background: var(--glass);
+        backdrop-filter: var(--glass-blur);
         border-radius: var(--radius);
         box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
         padding: 12px 16px;
@@ -875,10 +919,30 @@ export class VaultView extends LitElement {
       }
       /* M11 mobile: the band carries Lock, the cards make columns moot. */
       @media (max-width: 600px) {
+        /* One row: menu, search, Add and ⋮ (the rest is in ⋮). */
         .toolbar #lock,
         .toolbar [data-menu='view'],
+        .toolbar [data-menu='search'],
+        .toolbar [data-menu='add-type'],
+        .toolbar #open-quick-find,
+        .toolbar #open-settings,
         .toolbar #group-by-site {
           display: none;
+        }
+        .toolbar {
+          flex-wrap: nowrap;
+        }
+        .toolbar .search {
+          flex: 1 1 auto;
+          min-width: 0;
+        }
+        #add .add-text {
+          position: absolute;
+          width: 1px;
+          height: 1px;
+          overflow: hidden;
+          clip-path: inset(50%);
+          white-space: nowrap;
         }
         /* Still read out: only the icon shows. */
         .sync[data-status='saved'] .sync-label {
@@ -888,10 +952,6 @@ export class VaultView extends LitElement {
           overflow: hidden;
           clip-path: inset(50%);
           white-space: nowrap;
-        }
-        .toolbar .search {
-          flex: 1 1 100%;
-          order: -1;
         }
         .hero {
           padding: 14px 16px;
@@ -1581,6 +1641,7 @@ export class VaultView extends LitElement {
     path: string,
     items: () => unknown,
     kind: 'menu' | 'panel' = 'menu',
+    labeled = false,
   ) {
     const open = this.menu === id;
     const listId = `menu-${id}-list`;
@@ -1592,7 +1653,7 @@ export class VaultView extends LitElement {
     >
       <button
         type="button"
-        class="icon-button"
+        class=${labeled ? 'icon-button labeled' : 'icon-button'}
         id=${`menu-${id}`}
         aria-label=${label}
         title=${label}
@@ -1601,7 +1662,7 @@ export class VaultView extends LitElement {
         aria-controls=${open ? listId : nothing}
         @click=${() => (this.menu = open ? null : id)}
       >
-        ${icon(path)}
+        ${icon(path)}${labeled ? html`<span class="btn-text" aria-hidden="true">${label}</span>` : nothing}
       </button>
       ${
         !open
@@ -1632,7 +1693,9 @@ export class VaultView extends LitElement {
   readonly #menuChosen = {
     capture: true,
     handleEvent: (event: Event): void => {
-      if (!(event.target as HTMLElement).closest('[role="menuitem"]')) return;
+      if (!(event.target as HTMLElement).closest('[role="menuitem"], [role="menuitemcheckbox"]')) {
+        return;
+      }
       const wrap = (event.currentTarget as HTMLElement).closest<HTMLElement>('.menu-wrap');
       this.menu = null;
       wrap?.querySelector<HTMLButtonElement>(':scope > button')?.focus();
@@ -1664,7 +1727,9 @@ export class VaultView extends LitElement {
       return;
     }
     const items = [
-      ...wrap.querySelectorAll<HTMLElement>('[role="menu"] [role="menuitem"]:not([disabled])'),
+      ...wrap.querySelectorAll<HTMLElement>(
+        '[role="menu"] :is([role="menuitem"], [role="menuitemcheckbox"]):not([disabled])',
+      ),
     ];
     if (items.length === 0) return;
     const index = items.indexOf(event.target as HTMLElement);
@@ -1682,6 +1747,57 @@ export class VaultView extends LitElement {
     event.preventDefault();
     items[next]!.focus();
   };
+
+  /**
+   * M11 phone layout: the toolbar keeps search, Add and ⋮; what it hides
+   * comes first in ⋮ (quick find, the other item types, grouping, settings).
+   */
+  #narrowMenuItems() {
+    const { t } = this;
+    return html`
+      <button
+        type="button"
+        role="menuitem"
+        tabindex="-1"
+        id="narrow-quick-find"
+        @click=${() => (this.dialog = 'quick-find')}
+      >
+        ${icon(mdiLightningBoltOutline)} ${t('quick.title')}
+      </button>
+      ${ITEM_TYPES.filter((type) => type !== this.#addType()).map(
+        (type) =>
+          html`<button
+            type="button"
+            role="menuitem"
+            tabindex="-1"
+            id=${`narrow-add-${type}`}
+            @click=${() => this.#addEntry(type)}
+          >
+            ${icon(TYPE_PICTURES[type])} ${this.#addLabel(type)}
+          </button>`,
+      )}
+      <button
+        type="button"
+        role="menuitemcheckbox"
+        tabindex="-1"
+        id="narrow-group-by-site"
+        aria-checked=${this.grouped ? 'true' : 'false'}
+        @click=${() => (this.grouped = !this.grouped)}
+      >
+        ${icon(mdiFormatListGroup)} ${t('vault.group_by_site')}
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        tabindex="-1"
+        id="narrow-settings"
+        @click=${() => (this.dialog = 'app-settings')}
+      >
+        ${icon(mdiCog)} ${t('common.settings')}
+      </button>
+      <hr />
+    `;
+  }
 
   #toolbar() {
     const { t } = this;
@@ -1758,20 +1874,24 @@ export class VaultView extends LitElement {
           <p class="hint">${t('search.help')}</p>
         `,
         'panel',
+        true,
       )}
       <button
         type="button"
-        class="icon-button"
+        class="icon-button labeled"
         id="open-quick-find"
         aria-label=${t('quick.title')}
+        aria-keyshortcuts=${MOD_KEY === '⌘' ? 'Meta+K' : 'Control+K'}
         title=${`${t('quick.title')} (${MOD_KEY}+K)`}
         @click=${() => (this.dialog = 'quick-find')}
       >
-        ${icon(mdiLightningBoltOutline)}
+        ${icon(mdiLightningBoltOutline)}<span class="btn-text" aria-hidden="true"
+          >${t('quick.title')}</span
+        >
       </button>
       ${this.#syncBadge()}
       <button class="primary" type="button" id="add" @click=${() => this.#addEntry()}>
-        ${icon(mdiPlus)} ${this.#addLabel(this.#addType())}
+        ${icon(mdiPlus)} <span class="add-text">${this.#addLabel(this.#addType())}</span>
       </button>
       ${this.#menuButton(
         'add-type',
@@ -1794,14 +1914,16 @@ export class VaultView extends LitElement {
       )}
       <button
         type="button"
-        class="icon-button"
+        class="icon-button labeled"
         id="group-by-site"
         aria-label=${t('vault.group_by_site')}
         title=${t('vault.group_by_site')}
         aria-pressed=${this.grouped ? 'true' : 'false'}
         @click=${() => (this.grouped = !this.grouped)}
       >
-        ${icon(mdiFormatListGroup)}
+        ${icon(mdiFormatListGroup)}<span class="btn-text" aria-hidden="true"
+          >${t('vault.group_by_site')}</span
+        >
       </button>
       ${this.#menuButton(
         'view',
@@ -1831,12 +1953,14 @@ export class VaultView extends LitElement {
           </label>
         `,
         'panel',
+        true,
       )}
       ${this.#menuButton(
         'tools',
         t('tools.title'),
         mdiDotsVertical,
         () => html`
+          ${this.#narrow ? this.#narrowMenuItems() : nothing}
           <button
             type="button"
             role="menuitem"
@@ -1905,12 +2029,13 @@ export class VaultView extends LitElement {
       )}
       <button
         type="button"
-        class="icon-button"
+        class="icon-button labeled"
+        id="open-settings"
         aria-label=${t('common.settings')}
         title=${t('common.settings')}
         @click=${() => (this.dialog = 'app-settings')}
       >
-        ${icon(mdiCog)}
+        ${icon(mdiCog)}<span class="btn-text" aria-hidden="true">${t('common.settings')}</span>
       </button>
       <button
         type="button"
@@ -2111,6 +2236,42 @@ export class VaultView extends LitElement {
     >
       ${label}${active ? (this.ascending ? ' ▲' : ' ▼') : ''}
     </button>`;
+  }
+
+  /** M11: cards have no column heads; one "Sort by" choice instead. */
+  #sortBar(columns: readonly TableColumn[]) {
+    const { t } = this;
+    const keys = TABLE_COLUMNS.filter(
+      (column) => SORTABLE.has(column) && (columns.includes(column) || column === 'title'),
+    );
+    return html`<div class="sort-bar">
+      <label>
+        ${t('table.sort')}
+        <select
+          id="sort-select"
+          @change=${(event: Event) => {
+            this.sortKey = (event.target as HTMLSelectElement).value as TableColumn;
+          }}
+        >
+          ${keys.map(
+            (key) =>
+              html`<option value=${key} ?selected=${this.sortKey === key}>
+                ${t(COLUMN_LABEL[key])}
+              </option>`,
+          )}
+        </select>
+      </label>
+      <button
+        type="button"
+        class="icon-button"
+        id="sort-direction"
+        aria-label=${this.ascending ? t('table.ascending') : t('table.descending')}
+        title=${this.ascending ? t('table.ascending') : t('table.descending')}
+        @click=${() => (this.ascending = !this.ascending)}
+      >
+        ${icon(this.ascending ? mdiSortAscending : mdiSortDescending)}
+      </button>
+    </div>`;
   }
 
   #ariaSort(key: SortKey | TableColumn): 'ascending' | 'descending' | 'none' {
@@ -2509,46 +2670,49 @@ export class VaultView extends LitElement {
       ? (this.selectedId as string)
       : (first?.id ?? '');
     const cards = this.state.prefs.list_style === 'cards' || this.#narrow;
-    return html`<table role="grid" class=${cards ? 'cards' : ''} aria-label=${t('table.label')}>
-      <thead>
-        <tr>
-          ${columns.map((column) => {
-            const label = t(COLUMN_LABEL[column]);
-            const cls =
-              column === 'created'
-                ? 'col-created'
-                : column === 'title' ||
-                    column === 'url' ||
-                    column === 'userName' ||
-                    column === 'password'
-                  ? ''
-                  : 'col-optional';
-            return html`<th class=${cls} aria-sort=${this.#ariaSort(column)}>
-              ${SORTABLE.has(column) ? this.#sortButton(column, label) : label}
-            </th>`;
-          })}
-          <th><span class="visually-hidden">${t('table.actions')}</span></th>
-        </tr>
-      </thead>
-      ${
-        groups
-          ? groups.map(
-              ([site, entries]) =>
-                html`<tbody class="site-group">
-                  <tr class="site-row">
-                    <th colspan=${span} scope="rowgroup">
-                      ${site || t('table.untitled')}
-                      <span class="site-count">${t('vault.count', { count: entries.length })}</span>
-                    </th>
-                  </tr>
-                  ${entries.map((entry, index) => this.#row(entry, columns, tabStop, entries.length > 1 ? index + 1 : undefined))}
-                </tbody>`,
-            )
-          : html`<tbody>
-              ${rows.map((entry) => this.#row(entry, columns, tabStop))}
-            </tbody>`
-      }
-    </table>`;
+    return html`${cards ? this.#sortBar(columns) : nothing}
+      <table role="grid" class=${cards ? 'cards' : ''} aria-label=${t('table.label')}>
+        <thead ?hidden=${cards}>
+          <tr>
+            ${columns.map((column) => {
+              const label = t(COLUMN_LABEL[column]);
+              const cls =
+                column === 'created'
+                  ? 'col-created'
+                  : column === 'title' ||
+                      column === 'url' ||
+                      column === 'userName' ||
+                      column === 'password'
+                    ? ''
+                    : 'col-optional';
+              return html`<th class=${cls} aria-sort=${this.#ariaSort(column)}>
+                ${SORTABLE.has(column) ? this.#sortButton(column, label) : label}
+              </th>`;
+            })}
+            <th><span class="visually-hidden">${t('table.actions')}</span></th>
+          </tr>
+        </thead>
+        ${
+          groups
+            ? groups.map(
+                ([site, entries]) =>
+                  html`<tbody class="site-group">
+                    <tr class="site-row">
+                      <th colspan=${span} scope="rowgroup">
+                        ${site || t('table.untitled')}
+                        <span class="site-count"
+                          >${t('vault.count', { count: entries.length })}</span
+                        >
+                      </th>
+                    </tr>
+                    ${entries.map((entry, index) => this.#row(entry, columns, tabStop, entries.length > 1 ? index + 1 : undefined))}
+                  </tbody>`,
+              )
+            : html`<tbody>
+                ${rows.map((entry) => this.#row(entry, columns, tabStop))}
+              </tbody>`
+        }
+      </table>`;
   }
 
   // ------------------------------------------------------------ render: preview
@@ -3550,6 +3714,7 @@ export class VaultView extends LitElement {
             .selected=${this.selection}
             .counts=${this.#counts(nodes)}
             .typeCounts=${this.#typeCounts()}
+            .sections=${this.state.prefs.sidebar_sections}
             .favoriteCount=${this.#quickCounts().favorites}
             .recentCount=${this.#quickCounts().recent}
             @select=${(e: CustomEvent<SidebarSelection>) => this.#onSidebarSelect(e.detail)}

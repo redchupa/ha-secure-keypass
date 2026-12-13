@@ -204,6 +204,13 @@ export class FakeHomeAssistant {
     this.nextDeviceIds = [];
     this.prefs = {
       language: 'auto',
+      // M11: the look the extension follows (integration defaults).
+      theme: 'ha',
+      theme_light: 'paper',
+      theme_dark: 'midnight',
+      density: 'normal',
+      compact: false,
+      custom_themes: [],
       auto_lock_minutes: 15,
       lock_on_hidden_minutes: 5,
       clipboard_clear_seconds: 10,
@@ -418,6 +425,20 @@ export class FakeHomeAssistant {
             rotation_needed: vault.rotation_needed,
           }
         : null,
+    };
+  }
+
+  /** The account look the integration sends with the vault list (M11 step 4). */
+  #look() {
+    const p = this.prefs;
+    const used = new Set([p.theme, p.theme_light, p.theme_dark]);
+    return {
+      theme: p.theme,
+      theme_light: p.theme_light,
+      theme_dark: p.theme_dark,
+      density: p.density,
+      compact: p.compact,
+      custom_themes: p.custom_themes.filter((theme) => used.has(`custom:${theme.id}`)),
     };
   }
 
@@ -784,6 +805,7 @@ export class FakeHomeAssistant {
         lock_seq: this.lockSeqFor(auth.user.id),
         user_id: auth.user.id,
         identity: identity ? { ...identity } : null,
+        look: this.#look(),
       });
       return;
     }

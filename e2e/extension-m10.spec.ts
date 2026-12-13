@@ -33,6 +33,7 @@ import { EXTENSION_CHANNEL } from './browser-channel';
 import { PageLog, saveDiagnostics } from './diagnostics';
 import { FakeHomeAssistant, TEST_USER } from './fake-ha.mjs';
 import { startSite } from './site.mjs';
+import { fixedTheme } from '../packages/core/src/theme/index';
 
 const REPO = resolve(import.meta.dirname, '..');
 const EXTENSION_DIR = resolve(REPO, 'packages', 'extension');
@@ -408,4 +409,63 @@ test('the type filter and the typed details show one concealed field at a time',
   await results.getByRole('button', { name: 'Details', exact: true }).click();
   await expect(popup.locator('#detail-notes')).toHaveText('Locker 12, top row');
   await expectAccessible(popup, 'popup note details');
+});
+
+test("the extension follows the account's look, or keeps its own (M11 step 4)", async () => {
+  const root = (page: Page) => page.locator('html');
+  // A look set in the panel reaches the extension with the vault list.
+  fake.prefs = { ...fake.prefs, theme: 'sakura', density: 'compact' };
+  await options.reload();
+  await expect(options.locator('#follow-account-look')).toBeChecked();
+  await expect(root(options)).toHaveAttribute('data-theme', 'sakura');
+  await expect(root(options)).toHaveAttribute('data-density', 'compact');
+  await expect(options.locator('#theme')).toBeDisabled();
+  await popup.goto(extensionUrl(`popup.html?tab=${checkoutTabId}`));
+  await expect(root(popup)).toHaveAttribute('data-theme', 'sakura');
+  await expectAccessible(popup, 'popup in the account look');
+
+  // The user's own theme, colours and all.
+  const harbour = {
+    id: 'harbour1',
+    name: 'Harbour',
+    dark: false,
+    tokens: { ...fixedTheme('paper')!.tokens, accent: '#0b4f9c' },
+  };
+  fake.prefs = {
+    ...fake.prefs,
+    theme: 'custom:harbour1',
+    density: 'normal',
+    custom_themes: [harbour, { ...harbour, id: 'unused1', name: 'Unused' }],
+  };
+  await options.reload();
+  await expect(root(options)).toHaveAttribute('data-custom-theme', 'harbour1');
+  await expect(root(options)).toHaveAttribute('data-theme', 'light');
+  expect(
+    await options.evaluate(() =>
+      document.documentElement.style.getPropertyValue('--primary').trim(),
+    ),
+  ).toBe('#0b4f9c');
+  // Only the theme in use came along.
+  const stored = await options.evaluate(
+    async () => (await chrome.storage.local.get('accountLook')).accountLook,
+  );
+  expect((stored as { custom_themes: { id: string }[] }).custom_themes.map((t) => t.id)).toEqual([
+    'harbour1',
+  ]);
+  await expectAccessible(options, 'options in an own theme');
+
+  // "This browser only": its own theme, whatever the account says.
+  await options.locator('#follow-account-look').uncheck();
+  await expect(options.locator('#theme')).toBeEnabled();
+  await options.locator('#theme').selectOption('neon');
+  await expect(root(options)).toHaveAttribute('data-theme', 'neon');
+  await expect(root(options)).not.toHaveAttribute('data-custom-theme', /.*/);
+  await options.reload();
+  await expect(root(options)).toHaveAttribute('data-theme', 'neon');
+  await popup.reload();
+  await expect(root(popup)).toHaveAttribute('data-theme', 'neon');
+
+  // Back to the account's look.
+  await options.locator('#follow-account-look').check();
+  await expect(root(options)).toHaveAttribute('data-custom-theme', 'harbour1');
 });

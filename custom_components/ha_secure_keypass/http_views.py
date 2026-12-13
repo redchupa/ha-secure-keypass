@@ -275,6 +275,8 @@ class VaultListView(_ApiView):
                 "lock_seq": index.lock_seq_for(user_id),
                 "user_id": user_id,
                 "identity": identity.public() if identity is not None else None,
+                # M11 step 4: the extension follows the account's look.
+                "look": index.look_for_user(user_id),
             },
             headers=NO_STORE,
         )

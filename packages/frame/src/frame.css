@@ -159,3 +159,18 @@ html[data-motion='reduced'] {
     color: #444444;
   }
 }
+
+/* M11 glass: the page takes a light tint of the header colours (the colours
+   come from appearance.ts, which checks the text stays readable). */
+html[data-glass] body {
+  background:
+    radial-gradient(circle at 0% 0%, var(--haskp-page-a), transparent 55%),
+    radial-gradient(circle at 100% 100%, var(--haskp-page-b), transparent 55%),
+    var(--ha-primary-background-color);
+  background-attachment: fixed;
+}
+
+/* No band: a thin outline keeps the vault's name in its place. */
+html[data-hero='none'] {
+  --haskp-hero-outline: 1px solid var(--ha-divider-color);
+}

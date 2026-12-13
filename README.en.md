@@ -35,6 +35,7 @@
 - [Updating and removing](#updating-and-removing)
 - [When you're stuck](#when-youre-stuck)
 - [Glossary](#glossary)
+- [Themes and looks](#themes-and-looks) (nine themes, your own themes, a theme per card)
 - [What Home Assistant makes possible](#what-home-assistant-makes-possible) (blueprints, status card)
 - [Features](#features), [Security at a glance](#security-at-a-glance), [Automation examples](#automation-examples), [Languages](#languages), [Documentation](#documentation), [Support the project](#support-the-project)
 
@@ -454,7 +455,21 @@ More questions and answers are in the [FAQ](https://github.com/redchupa/ha-secur
   Spanish, Portuguese, Italian, Dutch), switched at once
 - Everything works with the keyboard, controls have names and roles for
   screen readers, and colours keep WCAG AA contrast with your Home Assistant
-  theme, light or dark
+  theme, light or dark, plus [nine themes and your own](#themes-and-looks)
+
+## Themes and looks
+
+![Theme gallery: Midnight, Aurora, Neon, Graphite, Paper, Sakura](https://raw.githubusercontent.com/redchupa/ha-secure-keypass/main/docs/images/themes.png)
+
+Pick them in the panel under Settings › Appearance. A choice applies at once; "Undo" goes back to the look the dialog opened with.
+
+- **Themes**: follow your Home Assistant theme, light or dark automatically, or Midnight, Aurora, Neon, Graphite, Forest, Paper, Glacier, Sakura and High contrast. Every theme keeps text and buttons readable (WCAG AA contrast)
+- **My themes**: choose the 15 colours yourself, name the result and keep up to 10. A combination that is hard to read is not saved, and you are told which colours clash. Hand one to your family as a short share code (`HKP1-…`) or a file: colours and a name, no secrets
+- **Details**: accent colour, corners, spacing (compact, normal, roomy), text size, the list as rows or cards, the header band (gradient, solid, none), a glass effect, animations, and which sidebar sections show in which order
+- **The same look everywhere**: the look is stored with your Home Assistant account, so the panel on another computer or phone matches. The Chrome extension follows it too, or keeps its own if you choose "this browser only" in its options
+- **Dashboard cards**: each card can take its own theme and spacing in the card editor, and the security status card follows your KeyPass theme
+
+![Settings › Appearance: the theme gallery and making your own theme](https://raw.githubusercontent.com/redchupa/ha-secure-keypass/main/docs/images/panel-appearance.png)
 
 ## Screenshots
 

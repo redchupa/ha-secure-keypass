@@ -20,6 +20,7 @@
  * M9: a shared vault's new key travels as envelopes the frame sealed to each
  * member's public key; the host only puts them in a header.
  */
+import type { CardLook } from '@haskp/core/theme';
 import {
   isHttpUrlString,
   isPrefs,
@@ -127,6 +128,8 @@ export interface FrameHostOptions {
   mode: FrameMode;
   /** Card mode: the vault the card shows (checked; anything else is left out). */
   vaultId?: string | undefined;
+  /** Card mode: the card's own theme and density (M11 step 4). */
+  look?: CardLook | undefined;
   /** From the panel registration; must be a path on this origin. */
   frameUrl?: string | undefined;
   /** Element whose computed style supplies the theme colours. */
@@ -274,6 +277,7 @@ export class FrameHost {
       pending,
       mode: this.#options.mode,
       ...(card && isVaultId(vaultId) ? { vault_id: vaultId as string } : {}),
+      ...(card && this.#options.look ? { look: this.#options.look } : {}),
       ...(isUserId(hass.user?.id) ? { user_id: hass.user!.id as string } : {}),
       ...(!card && isOriginString(location.origin) ? { ha_url: location.origin } : {}),
     };

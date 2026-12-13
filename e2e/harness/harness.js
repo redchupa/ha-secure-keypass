@@ -775,6 +775,10 @@ window.__fake = {
   revisions: () => [...vaults.values()].map((vault) => vault.meta.revision),
   epochs: () => [...vaults.values()].map((vault) => vault.meta.credentials_epoch ?? 0),
   prefs: () => ({ ...prefs }),
+  /** Sets the user's panel settings as if saved earlier (M11 step 4). */
+  setPrefs(patch) {
+    prefs = { ...prefs, ...patch };
+  },
   exportVault: (id) => toBase64(vaults.get(id).data),
   importVault: (label, base64, owner = FIRST_USER) =>
     addVault(label, fromBase64(base64), owner).meta.vault_id,

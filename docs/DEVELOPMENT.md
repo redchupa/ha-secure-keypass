@@ -103,6 +103,14 @@ $env:HASKP_DEV_CREDS = '\\wsl.localhost\Ubuntu-24.04\home\<user>\haskp-dev\dev-c
 
 `HASKP_PYTHON`으로 파이썬을 고른다(기본은 Windows `python`, 그 밖 `python3`). 스크립트는 파이썬을 `-I -X utf8`로 실행한다. Windows의 파이썬은 UTF-8 모드가 아니어서 파이프로 받은 출력이 시스템 코드 페이지로 나와 한국어가 깨진다.
 
+## 실제 HA에서 블루프린트 확인 (M11)
+
+개발용 HA의 `configuration.yaml`에 `automation: !include automations.yaml`, `conversation:`, `notify:`가 있어야 한다(`dev/configuration.example.yaml`). 스크립트가 블루프린트 7개를 설정 폴더의 `blueprints/automation/ha_secure_keypass/`에 넣고 HA가 모두 읽는지, 각각으로 자동화를 만들어(설정 API — HA가 검사) 모두 켜지는지, Assist에 문장을 말하면(`conversation/process`) 답하고 "모두 잠그기" 횟수가 오르는지, 새 브라우저를 등록하면 질문 자동화가 알림(여기서는 `notify.persistent_notification`)을 보내고 기다리는지, 다른 실행의 단추 id는 무시하는지, "알아요"(`mobile_app_notification_action` 이벤트)가 수리 항목을 닫고 로그인을 남기는지, "연결 끊기"가 브라우저를 지우고 그 로그인을 끊는지 본다. 끝나면 만든 자동화·블루프린트 파일·시험 브라우저·알림을 지운다.
+
+```powershell
+$env:HASKP_DEV_CREDS = '\\wsl.localhost\Ubuntu-24.04\home\<user>\haskp-dev\dev-credentials.json'; $env:HASKP_DEV_CONFIG = '\\wsl.localhost\Ubuntu-24.04\home\<user>\haskp-dev\config'; npm run verify:ha-m11
+```
+
 ## 확장프로그램 로드
 
 ```powershell

@@ -16,6 +16,7 @@ import {
   mdiFolderPlusOutline,
   mdiTagOutline,
 } from '@mdi/js';
+import { SIDEBAR_SECTIONS, type SidebarSection } from '@haskp/core/theme';
 import { ITEM_TYPES, type GroupNode, type ItemType } from '@haskp/core/vault';
 import { itemIcon } from './icons';
 import { TYPE_PICTURES, typeLabel } from './item-types-ui';
@@ -42,6 +43,7 @@ export class VaultSidebar extends LitElement {
     selected: { attribute: false },
     counts: { attribute: false },
     typeCounts: { attribute: false },
+    sections: { attribute: false },
     collapsed: { state: true },
   };
 
@@ -57,6 +59,8 @@ export class VaultSidebar extends LitElement {
   declare typeCounts: Map<ItemType, number>;
   /** M11: favourites and recently used entries (outside the recycle bin). */
   declare favoriteCount: number;
+  /** M11: the sections to show, in order (the user's choice). */
+  declare sections: readonly SidebarSection[] | undefined;
   declare recentCount: number;
   declare collapsed: Set<string>;
 
@@ -347,16 +351,17 @@ export class VaultSidebar extends LitElement {
     if (!root) return nothing;
     const bin = root.children.find((child) => child.isRecycleBin);
     const searches = Object.entries(this.searches).sort(([a], [b]) => a.localeCompare(b));
-    return html`
-      ${this.#quick()}
-      <nav aria-labelledby="groups-title">
-        <h3 id="groups-title">${t('groups.title')}</h3>
-        <ul id="group-tree">
-          ${this.#group(root, 0)}
-        </ul>
-      </nav>
-      ${this.#types()}
-      ${
+    const parts: Record<SidebarSection, () => unknown> = {
+      quick: () => this.#quick(),
+      groups: () =>
+        html`<nav aria-labelledby="groups-title">
+          <h3 id="groups-title">${t('groups.title')}</h3>
+          <ul id="group-tree">
+            ${this.#group(root, 0)}
+          </ul>
+        </nav>`,
+      types: () => this.#types(),
+      tags: () =>
         this.tags.length > 0
           ? html`<nav aria-labelledby="tags-title">
               <h3 id="tags-title">${t('tags.title')}</h3>
@@ -391,9 +396,8 @@ export class VaultSidebar extends LitElement {
                 })}
               </ul>
             </nav>`
-          : nothing
-      }
-      ${
+          : nothing,
+      searches: () =>
         searches.length > 0
           ? html`<nav aria-labelledby="searches-title">
               <h3 id="searches-title">${t('searches.title')}</h3>
@@ -429,18 +433,18 @@ export class VaultSidebar extends LitElement {
                 })}
               </ul>
             </nav>`
-          : nothing
-      }
-      ${
+          : nothing,
+      bin: () =>
         bin
           ? html`<nav aria-label=${t('groups.recycle_bin')}>
               <ul id="recycle-bin">
                 ${this.#group(bin, 0)}
               </ul>
             </nav>`
-          : nothing
-      }
-    `;
+          : nothing,
+    };
+    const order = this.sections ?? SIDEBAR_SECTIONS;
+    return html`${order.map((section) => parts[section]())}`;
   }
 }
 

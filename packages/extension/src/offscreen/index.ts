@@ -77,6 +77,11 @@ const engine = new VaultEngine({
       .sendMessage({ to: 'background', kind: 'engine.pin_void', vaultId })
       .catch(() => undefined);
   },
+  look: (look) => {
+    void chrome.runtime
+      .sendMessage({ to: 'background', kind: 'engine.look', look })
+      .catch(() => undefined);
+  },
 });
 
 // The service worker has no window to ask for the browser's light or dark

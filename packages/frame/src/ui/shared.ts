@@ -172,7 +172,11 @@ export const baseStyles = css`
     --accent2: var(--haskp-accent2, #ff9800);
     --hero-from: var(--haskp-hero-from, #027eb6);
     --hero-to: var(--haskp-hero-to, #01587f);
-    --on-hero: var(--haskp-on-hero, #ffffff);
+    --on-hero: var(--haskp-hero-on, var(--haskp-on-hero, #ffffff));
+    --hero-bg: var(--haskp-hero-bg, linear-gradient(120deg, var(--hero-from), var(--hero-to)));
+    /* M11 glass: see-through main surfaces (only when text stays readable). */
+    --glass: var(--haskp-glass, var(--card));
+    --glass-blur: var(--haskp-glass-blur, none);
     --radius: var(--haskp-radius, 12px);
     --radius-sm: var(--haskp-radius-sm, 8px);
     color: var(--text);

@@ -111,6 +111,7 @@ import {
 import { ServerRolledBackError, SyncClient, SyncConflictError } from '@haskp/core/sync';
 import { generateTotp, readTotp, type TotpSettings } from '@haskp/core/totp';
 import * as vault from '@haskp/core/vault';
+import { themeFile, type ThemeDraft } from '@haskp/core/theme/custom';
 import {
   benchmarkKdf,
   ErrorCodes,
@@ -1378,7 +1379,7 @@ export class FrameController {
     const seconds = sensitive ? this.#state.prefs.clipboard_clear_seconds : 0;
     const ok = await this.#clipboard.copy(value, seconds);
     if (!ok) this.#toast('clipboard.failed');
-    else if (seconds > 0) this.#toast('clipboard.copied', { seconds });
+    // M11: the countdown beside the toast says when it clears; say it once.
     else this.#toast('clipboard.copied_no_clear');
     return ok;
   }
@@ -3463,6 +3464,13 @@ export class FrameController {
       this.#set({ prefs: { ...this.#state.prefs, ...restore } });
     }
     return ok;
+  }
+
+  /** Saves one of "My themes" as a file (M11). Colours and a name only. */
+  exportTheme(theme: ThemeDraft): void {
+    const bytes = new TextEncoder().encode(themeFile(theme));
+    const safe = theme.name.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '') || 'theme';
+    this.#download(`${safe}.haskp-theme.json`, toBuffer(bytes), 'application/json');
   }
 
   /** Saves the panel settings as a file (M7). They hold no secrets. */

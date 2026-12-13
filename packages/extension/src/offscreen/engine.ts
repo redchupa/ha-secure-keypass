@@ -17,6 +17,7 @@
  * Offline, the pending copy waits and is merged after the next unlock or
  * reconnect, so changes are never dropped silently (PLAN.md §4.6).
  */
+import type { AccountLook } from '@haskp/core/theme/custom';
 import {
   credentialsFromKeyParts,
   isSealedBundle,
@@ -191,6 +192,8 @@ export interface EngineDeps {
   pinVoid?(vaultId: string | null): void;
   /** This browser's id in Home Assistant: groups restricted to a browser name it (M9). */
   deviceId?(): string | null;
+  /** The account's look came with the vault list (M11 step 4). */
+  look?(look: AccountLook): void;
   now?(): number;
   /** Delays for retries (tests use short ones). */
   retryDelaysMs?: readonly number[];
@@ -518,6 +521,7 @@ export class VaultEngine {
    */
   async #noteList(list: VaultList): Promise<void> {
     if (list.lockSeq !== null) this.#noteLockSeq(list.lockSeq);
+    if (list.look) this.#deps.look?.(list.look);
     this.#vaultList = list.vaults;
     await this.#deps.cache.putVaultList(list.vaults);
     if (typeof list.userId === 'string' && USER_ID_RE.test(list.userId)) {

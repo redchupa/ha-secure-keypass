@@ -28,7 +28,8 @@
     "screenshots": "node scripts/make-screenshots.mjs",
     "verify:ha": "node scripts/verify-dev-ha.mjs",
     "verify:ha-extension": "npm run build && node scripts/verify-dev-ha-extension.mjs",
-    "verify:ha-cli": "node scripts/verify-dev-ha-cli.mjs"
+    "verify:ha-cli": "node scripts/verify-dev-ha-cli.mjs",
+    "verify:ha-m11": "node scripts/verify-dev-ha-m11.mjs"
   },
   "devDependencies": {
     "@playwright/test": "1.65.1",

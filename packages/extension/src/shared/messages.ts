@@ -13,6 +13,7 @@
  * identity fill (M10) may also name the other sites whose frames the user
  * allowed in the popup: origins only, checked against the frames found.
  */
+import { toAccountLook, type AccountLook } from '@haskp/core/theme/custom';
 import { isSealedBundle, type SealedBundle } from '@haskp/core/quickunlock/format';
 import { isBase64Of32, isCredentialId } from '@haskp/core/quickunlock/webauthn';
 import type { Envelope } from '@haskp/core/sharing/envelope';
@@ -364,7 +365,9 @@ export type EngineEvent =
   /** The session PIN must go (remote lock, new master key, vault deleted); null = any vault. */
   | { kind: 'engine.pin_void'; vaultId: string | null }
   /** The browser's light or dark mode, which the service worker cannot see (M7). */
-  | { kind: 'engine.scheme'; dark: boolean };
+  | { kind: 'engine.scheme'; dark: boolean }
+  /** M11 step 4: the account's look, from the vault list. */
+  | { kind: 'engine.look'; look: AccountLook };
 
 // ------------------------------------------------------------- validation
 
@@ -710,6 +713,12 @@ export function parseEngineEvent(message: unknown): EngineEvent | null {
       })
         ? { kind: 'engine.scheme', dark: message.dark as boolean }
         : null;
+    case 'engine.look': {
+      const look = matches(message, { to: () => true, kind: () => true, look: () => true })
+        ? toAccountLook(message.look)
+        : null;
+      return look ? { kind: 'engine.look', look } : null;
+    }
     default:
       return null;
   }

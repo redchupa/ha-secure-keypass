@@ -7,6 +7,7 @@
  * and the audit in e2e/a11y.ts passes in a light, a dark and the
  * high-contrast theme. Every test also fails on a CSP violation in the frame.
  */
+import { readFileSync } from 'node:fs';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { expect, test, type FrameLocator, type Locator, type Page } from '@playwright/test';
@@ -361,6 +362,14 @@ test('first-run guide: emergency kit, address to copy, "Connected" when a browse
   const f = await createVault(page);
   const guide = f.locator('#onboarding');
   await expect(guide.getByRole('heading', { name: 'Your vault is ready' })).toBeVisible();
+  // The main action sits with the title, above the steps.
+  const add = guide.locator('.intro #onboarding-add');
+  await expect(add).toBeVisible();
+  const [addBox, stepsBox] = await Promise.all([
+    add.boundingBox(),
+    guide.locator('ol').boundingBox(),
+  ]);
+  expect(addBox!.y + addBox!.height).toBeLessThanOrEqual(stepsBox!.y);
   await expectAccessible(f, 'first-run guide');
 
   // The kit dialog comes back on demand.
@@ -418,6 +427,305 @@ test('quick add: an address names the new login, a password is already generated
   await expect(dialog.locator('input[name="title"]')).toHaveValue('My shop');
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(f.locator('tbody .avatar')).toHaveText('M');
+});
+
+test('phone: one toolbar row, a sort choice instead of column heads, the rest in ⋮ (M11 step 4)', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const f = await createVault(page);
+  await addLogin(f, 'Bravo Shop', 'https://shop.example.com');
+  await addLogin(f, 'Alpha Mail', 'https://mail.example.com');
+
+  // Everything the toolbar shows is on one row (centred on one line).
+  const centres = await f.locator('.toolbar > *').evaluateAll((items) =>
+    items
+      .filter((item) => (item as HTMLElement).offsetParent !== null)
+      .map((item) => {
+        const box = item.getBoundingClientRect();
+        return box.top + box.height / 2;
+      }),
+  );
+  expect(centres.length).toBeGreaterThanOrEqual(3);
+  expect(Math.max(...centres) - Math.min(...centres)).toBeLessThan(3);
+  await expect(f.locator('#search-input')).toBeVisible();
+  await expect(f.locator('#add')).toBeVisible();
+
+  // No column heads over the cards; one "Sort by" choice.
+  await expect(f.getByRole('columnheader')).toHaveCount(0);
+  const titles = f.locator('tbody tr[data-entry] .title-line');
+  await expect(titles.first()).toContainText('Alpha Mail');
+  await f.locator('#sort-direction').click();
+  await expect(titles.first()).toContainText('Bravo Shop');
+  await f.getByLabel('Sort by').selectOption('url');
+  await f.locator('#sort-direction').click();
+  await expect(titles.first()).toContainText('Alpha Mail');
+
+  // ⋮ holds what the row left out.
+  await f.locator('#menu-tools').click();
+  await expect(f.getByRole('menuitem', { name: 'Quick find' })).toBeVisible();
+  await expect(f.getByRole('menuitemcheckbox', { name: 'Group by site' })).toBeVisible();
+  await f.getByRole('menuitem', { name: 'Settings', exact: true }).click();
+  await expect(f.locator('#settings-dialog')).toBeVisible();
+  await f.locator('#settings-dialog').getByRole('button', { name: 'Cancel' }).click();
+  await expectAccessible(f, 'phone vault');
+});
+
+test('wide screens name the icon buttons; their names stay for screen readers', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1680, height: 800 });
+  const f = await createVault(page);
+  await addLogin(f, 'Example Shop', 'https://shop.example.com');
+  const quick = f.locator('#open-quick-find');
+  await expect(quick.locator('.btn-text')).toBeVisible();
+  await expect(quick).toHaveAccessibleName('Quick find');
+  // Named or not, the toolbar stays one row.
+  const rowSpread = async () => {
+    const centres = await f.locator('.toolbar > *').evaluateAll((items) =>
+      items
+        .filter((item) => (item as HTMLElement).offsetParent !== null)
+        .map((item) => {
+          const box = item.getBoundingClientRect();
+          return box.top + box.height / 2;
+        }),
+    );
+    return Math.max(...centres) - Math.min(...centres);
+  };
+  expect(await rowSpread()).toBeLessThan(3);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(quick.locator('.btn-text')).toBeHidden();
+  expect(await rowSpread()).toBeLessThan(3);
+  await expect(quick).toHaveAttribute('title', /Quick find/);
+  await expect(f.locator('#menu-view')).toHaveAttribute('title', /.+/);
+  await expect(f.locator('#menu-search')).toHaveAttribute('title', /.+/);
+});
+
+// ---------------------------------------------------------------- step 4
+
+test('my themes: make one, share it as a code and a file, another user adds it (M11 step 4)', async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: base() });
+  const f = await createVault(page);
+  await addLogin(f, 'Example Shop', 'https://shop.example.com');
+  const settings = await openAppearance(f);
+  await settings.locator('#theme-new').click();
+  const editor = settings.locator('#theme-editor');
+  await expect(editor).toBeVisible();
+  await editor.locator('#theme-name').fill('Harbour');
+
+  // Text that would be hard to read cannot be saved.
+  await editor.locator('input[data-token="muted"]').fill('#d8d0c8');
+  await expect(editor.locator('#theme-check')).toContainText('hard to read');
+  await expect(editor.locator('#theme-check')).toContainText('Muted text on Page');
+  await expect(editor.locator('#theme-save')).toBeDisabled();
+  await expectAccessible(f, 'theme editor');
+  await editor.locator('input[data-token="muted"]').fill('#5c5246');
+  await editor.locator('input[data-token="accent"]').fill('#0b4f9c');
+  await expect(editor.locator('#theme-check')).toContainText('readable');
+  await editor.locator('#theme-save').click();
+  await expect(editor).toHaveCount(0);
+
+  // Saved to the user and put to use at once.
+  await expect.poll(async () => ((await prefs(page)).custom_themes as unknown[]).length).toBe(1);
+  const [mine] = (await prefs(page)).custom_themes as { id: string; name: string }[];
+  expect(mine!.name).toBe('Harbour');
+  await expect(f.locator('html')).toHaveAttribute('data-theme-id', `custom:${mine!.id}`);
+  expect((await prefs(page)).theme).toBe(`custom:${mine!.id}`);
+  await expect(settings.locator(`[data-theme-choice="custom:${mine!.id}"]`)).toBeVisible();
+
+  // The share code: colours and a name.
+  const row = settings.locator(`[data-own-theme="${mine!.id}"]`);
+  await row.locator('[data-action="code"]').click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toMatch(/^HKP1-/);
+  const code = await page.evaluate(() => navigator.clipboard.readText());
+
+  // The file.
+  const download = page.waitForEvent('download');
+  await row.locator('[data-action="file"]').click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe('Harbour.haskp-theme.json');
+  const text = readFileSync((await file.path())!, 'utf8');
+  expect(JSON.parse(text)).toMatchObject({ format: 'ha-secure-keypass/theme', name: 'Harbour' });
+  expect(text).not.toContain(MASTER);
+
+  // Another Home Assistant user adds it from the code.
+  const other = await context.newPage();
+  const g = await createVault(other);
+  const theirs = await openAppearance(g);
+  await theirs.locator('#theme-import-open').click();
+  await theirs.locator('#theme-code').fill('HKP1-not-a-theme');
+  await theirs.locator('#theme-code-add').click();
+  await expect(theirs.locator('#my-themes-message')).toContainText('not a theme');
+  await theirs.locator('#theme-code').fill(code);
+  await theirs.locator('#theme-code-add').click();
+  await expect(theirs.locator('#my-themes-message')).toContainText('Added “Harbour”');
+  const [added] = (await prefs(other)).custom_themes as {
+    id: string;
+    tokens: { accent: string };
+  }[];
+  expect(added!.tokens.accent).toBe('#0b4f9c');
+  await theirs.locator(`[data-theme-choice="custom:${added!.id}"]`).click();
+  await expect(g.locator('html')).toHaveAttribute('data-theme-id', `custom:${added!.id}`);
+
+  // And from the file: a second copy gets its own name.
+  await theirs.locator('#theme-import-open').click();
+  await theirs.locator('#theme-file').setInputFiles({
+    name: 'Harbour.haskp-theme.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(text),
+  });
+  await expect(theirs.locator('#my-themes-message')).toContainText('Added “Harbour 2”');
+
+  // Deleting the theme in use goes back to Home Assistant's.
+  await theirs.locator(`[data-own-theme="${added!.id}"] [data-action="delete"]`).click();
+  await expect(g.locator('html')).toHaveAttribute('data-theme-id', 'ha');
+  await expect.poll(async () => (await prefs(other)).theme).toBe('ha');
+});
+
+test('header band style, glass and the sidebar sections (M11 step 4)', async ({ page }) => {
+  const f = await createVault(page);
+  await addLogin(f, 'Example Shop', 'https://shop.example.com');
+  const settings = await openAppearance(f);
+  await settings.locator('[data-theme-choice="midnight"]').click();
+  const hero = f.locator('#vault-hero');
+  const background = () => hero.evaluate((el) => getComputedStyle(el).backgroundImage);
+  expect(await background()).toContain('gradient');
+
+  await settings.getByRole('radio', { name: 'Solid' }).check();
+  await expect.poll(background).toBe('none');
+  await settings.getByRole('radio', { name: 'None', exact: true }).check();
+  await expect
+    .poll(() => hero.evaluate((el) => getComputedStyle(el).backgroundColor))
+    .toBe('rgba(0, 0, 0, 0)');
+
+  await settings.locator('#appearance-glass').check();
+  await expect(f.locator('html')).toHaveAttribute('data-glass', '');
+  await expect(settings.locator('#glass-blocked')).toHaveCount(0);
+  expect(
+    await f.locator('.table-wrap').evaluate((el) => getComputedStyle(el).backdropFilter),
+  ).toContain('blur');
+
+  // Sidebar: hide tags, move saved searches above groups.
+  const sections = settings.locator('#sidebar-sections');
+  await sections.locator('[data-section="tags"] input').uncheck();
+  await sections.getByRole('button', { name: 'Move Groups down' }).click();
+  await expect
+    .poll(async () => (await prefs(page)).sidebar_sections)
+    .toEqual(['quick', 'types', 'groups', 'searches', 'bin']);
+  await expect(sections.locator('[data-section="groups"] input')).toBeDisabled();
+  await expectAccessible(f, 'appearance with look options');
+  await settings.getByRole('button', { name: 'Cancel' }).click();
+
+  const navs = await f
+    .locator('haskp-sidebar nav h3, haskp-sidebar nav[aria-label]')
+    .evaluateAll((items) =>
+      items.map((el) => el.textContent?.trim() || el.getAttribute('aria-label')),
+    );
+  expect(navs.indexOf('Groups')).toBeGreaterThan(navs.indexOf('Item types'));
+  expect(navs).not.toContain('Tags');
+
+  // "Reset" brings the default look back but keeps the user's own themes.
+  const again = await openAppearance(f);
+  await again.locator('#appearance-reset').click();
+  await expect(f.locator('html')).not.toHaveAttribute('data-glass', '');
+  await expect.poll(async () => (await prefs(page)).hero_style).toBe('gradient');
+});
+
+test('dashboard cards: each may set its own theme and spacing; the status card follows the KeyPass theme (M11 step 4)', async ({
+  page,
+}) => {
+  const f = await createVault(page);
+  await addLogin(f, 'Example Shop', 'https://shop.example.com');
+  await expect.poll(async () => (await fake<number[]>(page, 'revisions'))[0]).toBeGreaterThan(1);
+  const [created] = await fake<string[]>(page, 'vaultIds');
+  const data = await fake<string>(page, 'exportVault', created);
+  await page.goto(`${base()}/?manual`);
+  const vaultId = await fake<string>(page, 'importVault', 'Personal', data);
+  await fake(page, 'setPrefs', { theme: 'paper' });
+
+  // One card in its own theme and spacing, one in the user's look.
+  await fake(page, 'startCard', { vault_id: vaultId, theme: 'midnight', density: 'compact' });
+  await fake(page, 'startCard', { vault_id: vaultId });
+  const cards = page.locator('ha-secure-keypass-card');
+  const own = cards.nth(0).locator('iframe').contentFrame();
+  const users = cards.nth(1).locator('iframe').contentFrame();
+  await expect(own.locator('html')).toHaveAttribute('data-theme-id', 'midnight');
+  await expect(own.locator('html')).toHaveAttribute('data-density', 'compact');
+  await own.locator('#password').fill(MASTER);
+  await own.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await expect(own.locator('#card-table')).toBeVisible();
+  // The user's look comes in with the settings; the card's own stays.
+  await expect(own.locator('html')).toHaveAttribute('data-theme-id', 'midnight');
+  await users.locator('#password').fill(MASTER);
+  await users.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await expect(users.locator('html')).toHaveAttribute('data-theme-id', 'paper');
+
+  // A theme that is not one is refused like any bad setting.
+  const refused = await page.evaluate(async () => {
+    const card = document.createElement('ha-secure-keypass-card') as HTMLElement & {
+      setConfig(c: unknown): void;
+    };
+    try {
+      card.setConfig({ type: 'custom:ha-secure-keypass-card', theme: 'url(x)' });
+      return false;
+    } catch {
+      return true;
+    }
+  });
+  expect(refused).toBe(true);
+
+  // The status card in the user's KeyPass theme, or in its own.
+  await fake(page, 'setPrefs', { theme: 'sakura' });
+  const lock = {
+    entity_id: 'button.ha_secure_keypass_lock_all_vaults',
+    translation_key: 'lock_all',
+    device_id: 'service',
+    platform: 'ha_secure_keypass',
+  };
+  await fake(
+    page,
+    'startStatusCard',
+    {},
+    { [lock.entity_id]: 'unknown' },
+    { [lock.entity_id]: lock },
+  );
+  await fake(
+    page,
+    'startStatusCard',
+    { theme: 'ha' },
+    { [lock.entity_id]: 'unknown' },
+    { [lock.entity_id]: lock },
+  );
+  const status = page.locator('ha-secure-keypass-status-card');
+  await expect(status.nth(0)).toHaveAttribute('data-themed', 'true');
+  expect(
+    await status
+      .nth(0)
+      .evaluate((el) => getComputedStyle(el).getPropertyValue('--primary-text-color').trim()),
+  ).toBe('#3b1f29');
+  await expect(status.nth(1)).toHaveAttribute('data-themed', 'false');
+  await expectAccessible(page, 'status card in a KeyPass theme');
+
+  // The editors offer the same choice.
+  await fake(page, 'startCardEditor', { vault_id: vaultId });
+  const editor = page.locator('ha-secure-keypass-card-editor');
+  await editor.locator('select[name="theme"]').selectOption('neon');
+  await editor.locator('select[name="density"]').selectOption('comfortable');
+  expect(
+    await page.evaluate(() => (window as unknown as { __editorConfig: unknown }).__editorConfig),
+  ).toEqual({
+    type: 'custom:ha-secure-keypass-card',
+    vault_id: vaultId,
+    theme: 'neon',
+    density: 'comfortable',
+  });
+  await editor.locator('select[name="theme"]').selectOption('');
+  expect(
+    await page.evaluate(() => (window as unknown as { __editorConfig: unknown }).__editorConfig),
+  ).toEqual({ type: 'custom:ha-secure-keypass-card', vault_id: vaultId, density: 'comfortable' });
 });
 
 test('status card: sensors only, setup guidance without them, and its button locks open vaults (M11 step 3)', async ({

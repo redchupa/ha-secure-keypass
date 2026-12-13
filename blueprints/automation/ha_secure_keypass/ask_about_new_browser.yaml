@@ -44,12 +44,14 @@ max: 10
 triggers:
   - trigger: event
     event_type: ha_secure_keypass_device_registered
-variables:
-  device_id: '{{ trigger.event.data.device_id }}'
-  # Unguessable per run: another phone cannot answer for you.
-  action_ok: 'HASKP_OK_{{ context.id }}'
-  action_revoke: 'HASKP_REVOKE_{{ context.id }}'
 actions:
+  # In the run, where `context` exists (the automation's own variables are
+  # rendered before it): unguessable per run, so another phone cannot answer
+  # for you.
+  - variables:
+      device_id: '{{ trigger.event.data.device_id }}'
+      action_ok: 'HASKP_OK_{{ context.id }}'
+      action_revoke: 'HASKP_REVOKE_{{ context.id }}'
   - action: !input notify_service
     data:
       title: HA Secure KeyPass

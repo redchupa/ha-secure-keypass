@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
+import json
+from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
@@ -12,6 +14,7 @@ import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.typing import MockHAClientWebSocket
 
+from custom_components.ha_secure_keypass.appearance import unreadable_pairs
 from custom_components.ha_secure_keypass.const import API_BASE, DOMAIN
 from custom_components.ha_secure_keypass.index_store import (
     DEFAULT_GENERATOR_PREFS,
@@ -311,6 +314,71 @@ async def test_m11_appearance_prefs(ws: Ws) -> None:
     # Nothing that failed was stored.
     after = (await ws.call("prefs/get"))["result"]["prefs"]
     assert {key: after[key] for key in appearance} == {**appearance, "accent": ""}
+
+
+def _contrast_fixture() -> list[dict[str, Any]]:
+    path = (
+        Path(__file__).parent.parent / "packages/core/test/fixtures/theme-contrast.json"
+    )
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("case", _contrast_fixture(), ids=lambda case: case["name"])
+def test_theme_contrast_matches_the_panel(case: dict[str, Any]) -> None:
+    """The server's contrast rules match the panel's (shared fixture)."""
+    found = [list(pair) for pair in unreadable_pairs(case["tokens"])]
+    assert found == case["failures"]
+    assert (not found) is case["readable"]
+
+
+async def test_m11_my_themes_prefs(ws: Ws) -> None:
+    """Own themes, band style, glass and sidebar: checked again on the server."""
+    fixture = {case["name"]: case["tokens"] for case in _contrast_fixture()}
+    theme = {"id": "harbour1", "name": "Harbour", "dark": False}
+    theme["tokens"] = fixture["paper"]
+    look = {
+        "custom_themes": [theme],
+        "theme": "custom:harbour1",
+        "theme_light": "custom:harbour1",
+        "theme_dark": "midnight",
+        "hero_style": "none",
+        "glass": True,
+        "sidebar_sections": ["groups", "quick", "tags"],
+    }
+    saved = await ws.call("prefs/set", prefs=look)
+    assert saved["success"], saved
+    prefs = (await ws.call("prefs/get"))["result"]["prefs"]
+    assert {key: prefs[key] for key in look} == look
+
+    unreadable = {**theme, "tokens": fixture["paper-muted-too-light"]}
+    eleven = [{**theme, "id": f"t{i}"} for i in range(11)]
+    for bad in (
+        {"custom_themes": [unreadable]},
+        {"custom_themes": eleven},
+        {"custom_themes": [theme, theme]},
+        {"custom_themes": [{**theme, "id": "Bad"}]},
+        {"custom_themes": [{**theme, "name": ""}]},
+        {"custom_themes": [{**theme, "name": " x"}]},
+        {"custom_themes": [{**theme, "name": "x" * 41}]},
+        {"custom_themes": [{**theme, "name": "a\u202eb"}]},
+        {"custom_themes": [{**theme, "dark": "no"}]},
+        {"custom_themes": [{**theme, "extra": 1}]},
+        {"custom_themes": [{**theme, "tokens": {**theme["tokens"], "text": "#FFF"}}]},
+        {"custom_themes": [{**theme, "tokens": {"bg": "#000000"}}]},
+        {"theme": "custom:"},
+        {"theme": "custom:UPPER"},
+        {"theme_dark": "custom:x/../y"},
+        {"hero_style": "neon"},
+        {"glass": 1},
+        {"sidebar_sections": ["tags"]},
+        {"sidebar_sections": ["groups", "groups"]},
+        {"sidebar_sections": ["groups", "widgets"]},
+        {"sidebar_sections": []},
+    ):
+        response = await ws.call("prefs/set", prefs=bad)
+        assert not response["success"], bad
+    after = (await ws.call("prefs/get"))["result"]["prefs"]
+    assert {key: after[key] for key in look} == look
 
 
 async def test_prefs_are_per_user(ws: Ws, other_ws: Ws) -> None:

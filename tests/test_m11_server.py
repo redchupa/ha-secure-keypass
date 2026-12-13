@@ -9,6 +9,8 @@ blueprints shipped in ``blueprints/`` (valid, and calling only real services).
 
 from __future__ import annotations
 
+import asyncio
+import json
 from pathlib import Path
 from typing import Any
 
@@ -202,6 +204,62 @@ async def test_browser_services_need_the_entry(
         await call(hass, service, device_id=DEVICE_ID)
 
 
+# -------------------------------------------- the look the extension follows
+
+
+async def test_vault_list_brings_the_account_look(
+    setup_entry: MockConfigEntry,
+    ws: Ws,  # noqa: F811
+    http: TestClient,  # noqa: F811
+) -> None:
+    """Theme and density only, with just the own themes they use (step 4)."""
+    response = await http.get(f"{API_BASE}/vaults")
+    assert (await response.json())["look"] == {
+        "theme": "ha",
+        "theme_light": "paper",
+        "theme_dark": "midnight",
+        "density": "normal",
+        "compact": False,
+        "custom_themes": [],
+    }
+    tokens = _contrast_fixture_tokens("paper")
+    used = {"id": "harbour1", "name": "Harbour", "dark": False, "tokens": tokens}
+    unused = {**used, "id": "unused1", "name": "Unused"}
+    saved = await ws.call(
+        "prefs/set",
+        prefs={
+            "theme": "auto",
+            "theme_dark": "custom:harbour1",
+            "density": "compact",
+            "custom_themes": [used, unused],
+            "clipboard_clear_seconds": 30,
+        },
+    )
+    assert saved["success"], saved
+    look = (await (await http.get(f"{API_BASE}/vaults")).json())["look"]
+    assert look["theme"] == "auto"
+    assert look["theme_dark"] == "custom:harbour1"
+    assert look["density"] == "compact"
+    assert look["custom_themes"] == [used]
+    # Nothing else of the settings travels with the list.
+    assert set(look) == {
+        "theme",
+        "theme_light",
+        "theme_dark",
+        "density",
+        "compact",
+        "custom_themes",
+    }
+
+
+def _contrast_fixture_tokens(name: str) -> dict[str, str]:
+    path = (
+        Path(__file__).parent.parent / "packages/core/test/fixtures/theme-contrast.json"
+    )
+    cases = json.loads(path.read_text(encoding="utf-8"))
+    return next(case["tokens"] for case in cases if case["name"] == name)
+
+
 # ------------------------------------------------------- the score sensor
 
 
@@ -334,3 +392,79 @@ async def test_blueprint_is_valid(hass: HomeAssistant, path: Path) -> None:
     for service in ("lock_all", "acknowledge_browser", "revoke_browser"):
         text = text.replace(f"{DOMAIN}.{service}", "")
     assert f"{DOMAIN}." not in text, "unknown service of this integration"
+
+
+@pytest.mark.parametrize("answer", ["ok", "revoke"])
+async def test_new_browser_question_runs(hass: HomeAssistant, answer: str) -> None:
+    """The question really runs: asks with per-run action ids, the answer acts.
+
+    Found on a real Home Assistant: `context` does not exist where the
+    automation's own variables are rendered, so the run stopped before asking.
+    """
+    from homeassistant.components.automation import (  # noqa: PLC0415
+        DOMAIN as AUTOMATION,
+    )
+    from homeassistant.setup import async_setup_component  # noqa: PLC0415
+    from pytest_homeassistant_custom_component.common import (  # noqa: PLC0415
+        async_mock_service,
+    )
+
+    path = Path(__file__).parent.parent / "blueprints/automation/ha_secure_keypass"
+    target = Path(hass.config.path("blueprints/automation/ha_secure_keypass"))
+    await hass.async_add_executor_job(_copy_blueprints, path, target)
+    asked = async_mock_service(hass, "notify", "test_phone")
+    acknowledged = async_mock_service(hass, DOMAIN, "acknowledge_browser")
+    revoked = async_mock_service(hass, DOMAIN, "revoke_browser")
+    assert await async_setup_component(
+        hass,
+        AUTOMATION,
+        {
+            AUTOMATION: {
+                "use_blueprint": {
+                    "path": "ha_secure_keypass/ask_about_new_browser.yaml",
+                    "input": {"notify_service": "notify.test_phone"},
+                }
+            }
+        },
+    )
+    device_id = "ab" * 16
+    hass.bus.async_fire("ha_secure_keypass_device_registered", {"device_id": device_id})
+    # Not async_block_till_done: the run waits for the answer on purpose.
+    assert await _settles(lambda: len(asked) == 1)
+    actions = asked[0].data["data"]["actions"]
+    ok, revoke = actions[0]["action"], actions[1]["action"]
+    assert ok.startswith("HASKP_OK_")
+    assert revoke.startswith("HASKP_REVOKE_")
+    assert ok.removeprefix("HASKP_OK_") == revoke.removeprefix("HASKP_REVOKE_")
+    assert len(ok) > len("HASKP_OK_") + 20
+
+    # Someone else's id (another run, a guess) answers nothing.
+    hass.bus.async_fire("mobile_app_notification_action", {"action": "HASKP_OK_x"})
+    await _settles(lambda: False, rounds=20)
+    assert not acknowledged
+    assert not revoked
+
+    hass.bus.async_fire(
+        "mobile_app_notification_action", {"action": ok if answer == "ok" else revoke}
+    )
+    done_list = acknowledged if answer == "ok" else revoked
+    assert await _settles(lambda: len(done_list) == 1)
+    done = acknowledged if answer == "ok" else revoked
+    other = revoked if answer == "ok" else acknowledged
+    assert [call.data for call in done] == [{"device_id": device_id}]
+    assert not other
+
+
+async def _settles(test: Any, rounds: int = 200) -> bool:
+    """Lets the event loop run in small steps until `test` holds (bounded)."""
+    for _ in range(rounds):
+        if test():
+            return True
+        await asyncio.sleep(0.01)
+    return bool(test())
+
+
+def _copy_blueprints(source: Path, target: Path) -> None:
+    target.mkdir(parents=True, exist_ok=True)
+    for file in source.glob("*.yaml"):
+        (target / file.name).write_bytes(file.read_bytes())

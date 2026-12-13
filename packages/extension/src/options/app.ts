@@ -769,12 +769,28 @@ export class OptionsApp extends LitElement {
         />
         ${label}
       </label>`;
+    const follow = settings.followAccountLook;
     return html`<section aria-labelledby="appearance">
       <h2 id="appearance">${t('ext.options.appearance')}</h2>
+      <label class="check">
+        <input
+          type="checkbox"
+          id="follow-account-look"
+          .checked=${follow}
+          aria-describedby="follow-account-look-hint"
+          @change=${(event: Event) =>
+            void this.#save({ followAccountLook: (event.target as HTMLInputElement).checked })}
+        />
+        ${t('ext.options.follow_account_look')}
+      </label>
+      <p class="small muted" id="follow-account-look-hint">
+        ${t(follow ? 'ext.options.follow_account_look_hint' : 'ext.options.browser_look_hint')}
+      </p>
       <label
         >${t('ext.options.theme')}
         <select
           id="theme"
+          ?disabled=${follow}
           @change=${(event: Event) =>
             void this.#save({ theme: (event.target as HTMLSelectElement).value as Theme })}
         >
@@ -790,7 +806,7 @@ export class OptionsApp extends LitElement {
           )}
         </select>
       </label>
-      ${check('compact', 'compact', t('ext.options.compact'))}
+      ${follow ? null : check('compact', 'compact', t('ext.options.compact'))}
       ${check('monochromeIcon', 'monochrome-icon', t('ext.options.monochrome_icon'))}
     </section>`;
   }

@@ -56,9 +56,13 @@ export type FixedThemeId = (typeof FIXED_THEME_IDS)[number];
 
 /** `ha` follows Home Assistant; `auto` picks `theme_light` or `theme_dark`. */
 export const THEME_IDS = ['ha', 'auto', ...FIXED_THEME_IDS] as const;
-export type ThemeId = (typeof THEME_IDS)[number];
-/** What `auto` can pick for each mode: Home Assistant's or a fixed theme. */
-export type ModeThemeId = 'ha' | FixedThemeId;
+/** One of the user's own themes (`custom.ts`), by id. */
+type CustomRef = `custom:${string}`;
+export type ThemeId = (typeof THEME_IDS)[number] | CustomRef;
+/** What `auto` can pick for each mode: Home Assistant's, a fixed or an own theme. */
+export type ModeThemeId = 'ha' | FixedThemeId | CustomRef;
+// The same rule as `isCustomRef` in custom.ts (which imports this module).
+const CUSTOM_REF = /^custom:[a-z0-9]{1,16}$/;
 
 const theme = (id: FixedThemeId, dark: boolean, values: string): FixedTheme => {
   const list = values.trim().split(/\s+/);
@@ -129,8 +133,9 @@ export function fixedTheme(id: string): FixedTheme | undefined {
 export const isFixedThemeId = (v: unknown): v is FixedThemeId =>
   typeof v === 'string' && (FIXED_THEME_IDS as readonly string[]).includes(v);
 export const isThemeId = (v: unknown): v is ThemeId =>
-  typeof v === 'string' && (THEME_IDS as readonly string[]).includes(v);
-export const isModeThemeId = (v: unknown): v is ModeThemeId => v === 'ha' || isFixedThemeId(v);
+  typeof v === 'string' && ((THEME_IDS as readonly string[]).includes(v) || CUSTOM_REF.test(v));
+export const isModeThemeId = (v: unknown): v is ModeThemeId =>
+  v === 'ha' || isFixedThemeId(v) || (typeof v === 'string' && CUSTOM_REF.test(v));
 
 /** `#rrggbb`, lower case: the only colour form stored in settings. */
 export const isHexColor = (v: unknown): v is string =>
@@ -182,6 +187,24 @@ export const FONT_SCALES = [90, 100, 110, 125] as const;
 export type FontScale = (typeof FONT_SCALES)[number];
 export const LIST_STYLES = ['rows', 'cards'] as const;
 export type ListStyle = (typeof LIST_STYLES)[number];
+/** The header band: the theme's gradient, its first colour, or no band. */
+export const HERO_STYLES = ['gradient', 'solid', 'none'] as const;
+export type HeroStyle = (typeof HERO_STYLES)[number];
+/** Sidebar sections; `groups` always stays (it is how you move around). */
+export const SIDEBAR_SECTIONS = ['quick', 'groups', 'types', 'tags', 'searches', 'bin'] as const;
+export type SidebarSection = (typeof SIDEBAR_SECTIONS)[number];
+
+/** Sections in the order shown; the ones left out are hidden. */
+export function isSidebarSections(v: unknown): v is SidebarSection[] {
+  return (
+    Array.isArray(v) &&
+    v.length >= 1 &&
+    v.length <= SIDEBAR_SECTIONS.length &&
+    new Set(v).size === v.length &&
+    v.every((s) => (SIDEBAR_SECTIONS as readonly unknown[]).includes(s)) &&
+    v.includes('groups')
+  );
+}
 
 /** The appearance part of the panel settings (all optional on the wire). */
 export interface Appearance {
@@ -196,6 +219,10 @@ export interface Appearance {
   list_style: ListStyle;
   /** Off = no transitions, as with the system's "reduce motion". */
   animations: boolean;
+  hero_style: HeroStyle;
+  /** See-through surfaces over a tinted page, when the text stays readable. */
+  glass: boolean;
+  sidebar_sections: SidebarSection[];
 }
 
 export const DEFAULT_APPEARANCE: Readonly<Appearance> = Object.freeze({
@@ -208,6 +235,9 @@ export const DEFAULT_APPEARANCE: Readonly<Appearance> = Object.freeze({
   font_scale: 100,
   list_style: 'rows',
   animations: true,
+  hero_style: 'gradient',
+  glass: false,
+  sidebar_sections: [...SIDEBAR_SECTIONS],
 });
 
 const oneOf =
@@ -227,7 +257,29 @@ export const APPEARANCE_CHECKS: Readonly<Record<keyof Appearance, (v: unknown) =
     font_scale: oneOf(FONT_SCALES),
     list_style: oneOf(LIST_STYLES),
     animations: (v: unknown) => typeof v === 'boolean',
+    hero_style: oneOf(HERO_STYLES),
+    glass: (v: unknown) => typeof v === 'boolean',
+    sidebar_sections: isSidebarSections,
   });
+
+/**
+ * A dashboard card's own look (M11 step 4): its configuration may set a
+ * theme and a density over the user's. Nothing set = the user's look.
+ */
+export interface CardLook {
+  theme?: ThemeId;
+  density?: Density;
+}
+
+export function isCardLook(v: unknown): v is CardLook {
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) return false;
+  const look = v as Record<string, unknown>;
+  return (
+    Object.keys(look).every((key) => key === 'theme' || key === 'density') &&
+    (look.theme === undefined || isThemeId(look.theme)) &&
+    (look.density === undefined || (DENSITIES as readonly unknown[]).includes(look.density))
+  );
+}
 
 /** The theme to show: `auto` resolves with the current light or dark mode. */
 export function resolveTheme(

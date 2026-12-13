@@ -20,7 +20,14 @@
  *   the frame to each member's public key. They are ciphertext to the shell
  *   and to the server.
  */
-import { APPEARANCE_CHECKS, DEFAULT_APPEARANCE, type Appearance } from './theme/index';
+import {
+  APPEARANCE_CHECKS,
+  DEFAULT_APPEARANCE,
+  isCardLook,
+  type Appearance,
+  type CardLook,
+} from './theme/index';
+import { isCustomThemes, type CustomTheme } from './theme/custom';
 import { isBase64Of32, isCredentialId } from './quickunlock/webauthn';
 import { isHibpPrefix, MAX_RANGE_BYTES } from './reports/hibp-range';
 import {
@@ -260,6 +267,8 @@ export interface Prefs extends Appearance {
   compact: boolean;
   /** Cover the vault while the browser window is not the active one (M7). */
   hide_when_inactive: boolean;
+  /** M11 "My themes" (at most ten; "Reset" does not touch them). */
+  custom_themes: CustomTheme[];
 }
 
 export const DEFAULT_PREFS: Readonly<Prefs> = Object.freeze({
@@ -282,6 +291,7 @@ export const DEFAULT_PREFS: Readonly<Prefs> = Object.freeze({
   generator: { ...DEFAULT_GENERATOR_PREFS },
   compact: false,
   hide_when_inactive: false,
+  custom_themes: [],
   ...DEFAULT_APPEARANCE,
 });
 
@@ -338,6 +348,8 @@ export interface InitMessage {
    * panel, M11): the first-run guide offers to copy it for the extension.
    */
   ha_url?: string;
+  /** Card mode: the card's own theme and density (M11 step 4). */
+  look?: CardLook;
 }
 
 // ------------------------------------------------------- frame → shell
@@ -641,6 +653,7 @@ const PREFS_EXTRA: Shape = {
   hide_when_inactive: isBool,
   // M11.
   ...APPEARANCE_CHECKS,
+  custom_themes: isCustomThemes,
 };
 
 const PREFS_SHAPE: Shape = { ...PREFS_BASE, ...PREFS_EXTRA };
@@ -657,6 +670,8 @@ export function toPrefs(value: unknown): Prefs | null {
     ...DEFAULT_PREFS,
     ...prefs,
     table_columns: [...(prefs.table_columns ?? DEFAULT_PREFS.table_columns)],
+    sidebar_sections: [...(prefs.sidebar_sections ?? DEFAULT_PREFS.sidebar_sections)],
+    custom_themes: [...(prefs.custom_themes ?? [])],
     generator: { ...DEFAULT_GENERATOR_PREFS, ...prefs.generator },
   };
 }
@@ -1179,6 +1194,7 @@ export function isInitMessage(data: unknown): data is InitMessage {
       vault_id: isVaultId,
       user_id: isUserId,
       ha_url: isOriginString,
+      look: isCardLook,
     },
   );
 }

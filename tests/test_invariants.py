@@ -93,6 +93,13 @@ ALLOWED_WS_FIELDS = {
     "font_scale",
     "list_style",
     "animations",
+    # M11 step 4: band style, glass, sidebar sections (fixed choices) and the
+    # user's own themes (an id, a name, a light/dark flag and #rrggbb colours,
+    # checked readable on the server too).
+    "hero_style",
+    "glass",
+    "sidebar_sections",
+    "custom_themes",
     # M5 panel quick unlock: an opaque bundle sealed in the browser, its
     # master-key epoch, and public WebAuthn values (see PUBLIC_WEBAUTHN_FIELDS).
     "credential_id",

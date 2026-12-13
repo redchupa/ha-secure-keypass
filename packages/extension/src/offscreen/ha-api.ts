@@ -6,6 +6,7 @@
  * told the sign-in is gone. Server addresses are tried in order on network
  * errors (internal and external address of the same Home Assistant).
  */
+import { toAccountLook, type AccountLook } from '@haskp/core/theme/custom';
 import { isEnvelope, KEY_B64_RE, KEY_ID_RE, USER_ID_RE } from '@haskp/core/sharing/envelope';
 import { ServerRolledBackError, type UploadResult, type VaultTransport } from '@haskp/core/sync';
 import {
@@ -61,6 +62,8 @@ export interface VaultList {
   userId?: string | null;
   /** The user's sharing key, if set up; null without one or before M9. */
   identity?: SharingKeyInfo | null;
+  /** The account's look (M11 step 4); null from an older integration. */
+  look?: AccountLook | null;
 }
 
 const VAULT_ID_RE = /^[0-9a-f]{32}$/;
@@ -220,6 +223,7 @@ export class HaApi implements VaultApi {
       lock_seq?: unknown;
       user_id?: unknown;
       identity?: unknown;
+      look?: unknown;
     };
     const vaults = Array.isArray(body.vaults)
       ? body.vaults.map(toSummary).filter((v): v is VaultSummary => v !== null)
@@ -230,7 +234,13 @@ export class HaApi implements VaultApi {
         : null;
     const userId =
       typeof body.user_id === 'string' && USER_ID_RE.test(body.user_id) ? body.user_id : null;
-    return { vaults, lockSeq, userId, identity: toSharingKey(body.identity) };
+    return {
+      vaults,
+      lockSeq,
+      userId,
+      identity: toSharingKey(body.identity),
+      look: toAccountLook(body.look),
+    };
   }
 
   /** Ciphertext and revision; null when `knownRevision` is still current (304). */

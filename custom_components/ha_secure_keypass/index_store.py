@@ -75,7 +75,15 @@ DEFAULT_PREFS: dict[str, Any] = {
     "font_scale": 100,
     "list_style": "rows",
     "animations": True,
+    # M11 step 4: header band, glass, sidebar sections, the user's own themes.
+    "hero_style": "gradient",
+    "glass": False,
+    "sidebar_sections": ["quick", "groups", "types", "tags", "searches", "bin"],
+    "custom_themes": [],
 }
+
+# What the browser extension follows of the panel's look (M11 step 4).
+LOOK_KEYS = ("theme", "theme_light", "theme_dark", "density", "compact")
 
 
 def _count(value: Any) -> int:
@@ -404,4 +412,19 @@ class IndexStore:
         prefs = {**DEFAULT_PREFS, **stored}
         prefs["table_columns"] = list(prefs["table_columns"])
         prefs["generator"] = {**DEFAULT_GENERATOR_PREFS, **stored.get("generator", {})}
+        prefs["sidebar_sections"] = list(prefs["sidebar_sections"])
+        prefs["custom_themes"] = [dict(theme) for theme in prefs["custom_themes"]]
         return prefs
+
+    def look_for_user(self, user_id: str) -> dict[str, Any]:
+        """The user's theme and density, for the browser extension (no secrets).
+
+        Only the user's own themes that the theme settings use come along.
+        """
+        prefs = self.prefs_for_user(user_id)
+        look = {key: prefs[key] for key in LOOK_KEYS}
+        used = {look["theme"], look["theme_light"], look["theme_dark"]}
+        look["custom_themes"] = [
+            theme for theme in prefs["custom_themes"] if f"custom:{theme['id']}" in used
+        ]
+        return look
