@@ -20,6 +20,7 @@
  *   the frame to each member's public key. They are ciphertext to the shell
  *   and to the server.
  */
+import { APPEARANCE_CHECKS, DEFAULT_APPEARANCE, type Appearance } from './theme/index';
 import { isBase64Of32, isCredentialId } from './quickunlock/webauthn';
 import { isHibpPrefix, MAX_RANGE_BYTES } from './reports/hibp-range';
 import {
@@ -234,7 +235,8 @@ export const DEFAULT_GENERATOR_PREFS: Readonly<GeneratorPrefs> = Object.freeze({
   word_case: 'lower',
 });
 
-export interface Prefs {
+/** Panel settings; the appearance ones (M11) are in `theme/`. */
+export interface Prefs extends Appearance {
   language: string;
   auto_lock_minutes: number;
   lock_on_hidden_minutes: number;
@@ -280,6 +282,7 @@ export const DEFAULT_PREFS: Readonly<Prefs> = Object.freeze({
   generator: { ...DEFAULT_GENERATOR_PREFS },
   compact: false,
   hide_when_inactive: false,
+  ...DEFAULT_APPEARANCE,
 });
 
 /** Theme variables the shell may forward. */
@@ -622,6 +625,8 @@ const PREFS_EXTRA: Shape = {
   // M7.
   compact: isBool,
   hide_when_inactive: isBool,
+  // M11.
+  ...APPEARANCE_CHECKS,
 };
 
 const PREFS_SHAPE: Shape = { ...PREFS_BASE, ...PREFS_EXTRA };

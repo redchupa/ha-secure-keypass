@@ -519,6 +519,7 @@ test('revoking the browser in the panel locks its open vault at once', async () 
   const f = frame(panel);
   await unlockPanel(f, MASTER);
   await f.getByRole('button', { name: 'Settings' }).click();
+  await f.locator('#settings-dialog').getByRole('tab', { name: 'Browsers and data' }).click();
   panel.once('dialog', (dialog) => void dialog.accept());
   await f.locator('button.revoke').click();
   await expect(f.locator('#devices-empty')).toBeVisible();

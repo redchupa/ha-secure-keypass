@@ -15,7 +15,10 @@ import {
 import { PREFS_FILE_MAX_BYTES, type DeviceInfo, type Prefs } from '@haskp/core/frame-protocol';
 import type { FrameController, FrameState } from '../controller';
 import { LANGUAGES } from '../i18n';
-import { baseStyles, formatDateTime, icon, onEnter, type T } from './shared';
+import { baseStyles, formatDateTime, icon, onEnter, tabList, type T } from './shared';
+import './appearance-settings';
+
+type SettingsTab = 'general' | 'appearance' | 'display' | 'browsers';
 
 export class AppSettingsDialog extends LitElement {
   static override properties = {
@@ -24,6 +27,7 @@ export class AppSettingsDialog extends LitElement {
     t: { attribute: false },
     language: { attribute: false },
     renamingDevice: { state: true },
+    tab: { state: true },
   };
 
   declare controller: FrameController;
@@ -31,17 +35,22 @@ export class AppSettingsDialog extends LitElement {
   declare t: T;
   declare language: string;
   declare renamingDevice: string | null;
+  declare tab: SettingsTab;
 
   constructor() {
     super();
     this.renamingDevice = null;
+    this.tab = 'general';
   }
 
   static override styles = [
     baseStyles,
     css`
       dialog {
-        width: min(600px, calc(100vw - 24px));
+        width: min(680px, calc(100vw - 24px));
+      }
+      [role='tabpanel'][hidden] {
+        display: none;
       }
       .inline {
         display: flex;
@@ -57,8 +66,7 @@ export class AppSettingsDialog extends LitElement {
         justify-content: flex-start;
         margin-top: 8px;
       }
-      .settings-file,
-      .devices {
+      .settings-file {
         border-top: 1px solid var(--divider);
         margin-top: 12px;
         padding-top: 12px;
@@ -119,7 +127,6 @@ export class AppSettingsDialog extends LitElement {
       confirm_recycle: flag('confirm_recycle'),
       autogenerate_password: flag('autogenerate_password'),
       autocomplete_usernames: flag('autocomplete_usernames'),
-      compact: flag('compact'),
       hide_when_inactive: flag('hide_when_inactive'),
     };
     void this.controller.savePrefs(patch).then((ok) => {
@@ -256,10 +263,123 @@ export class AppSettingsDialog extends LitElement {
     </section>`;
   }
 
-  override render() {
+  #panel(tab: SettingsTab, body: unknown) {
+    return html`<div
+      role="tabpanel"
+      id=${`as-panel-${tab}`}
+      aria-labelledby=${`as-${tab}`}
+      ?hidden=${this.tab !== tab}
+    >
+      ${body}
+    </div>`;
+  }
+
+  #general() {
     const { t } = this;
     const prefs = this.state.prefs;
     const option = this.#option.bind(this);
+    return html`<label class="field">
+        ${t('settings.language')}
+        <select name="language">
+          ${option('auto', t('settings.language_auto'), prefs.language)}
+          ${Object.entries(LANGUAGES).map(([code, name]) => option(code, name, prefs.language))}
+        </select>
+      </label>
+      <label class="field">
+        ${t('settings.auto_lock')}
+        <select name="auto_lock_minutes">
+          ${[1, 5, 15, 30, 60, 240].map((m) => option(m, t('common.minutes', { count: m }), prefs.auto_lock_minutes))}
+        </select>
+      </label>
+      <label class="field">
+        ${t('settings.lock_on_hidden')}
+        <select name="lock_on_hidden_minutes">
+          ${option(-1, t('common.never'), prefs.lock_on_hidden_minutes)}
+          ${option(0, t('settings.hidden_immediately'), prefs.lock_on_hidden_minutes)}
+          ${[1, 5, 15].map((m) => option(m, t('settings.hidden_after', { count: m }), prefs.lock_on_hidden_minutes))}
+        </select>
+      </label>
+      <label class="field">
+        ${t('settings.clipboard')}
+        <select name="clipboard_clear_seconds">
+          ${[10, 20, 30, 60].map((s) => option(s, t('common.seconds', { count: s }), prefs.clipboard_clear_seconds))}
+          ${option(0, t('common.never'), prefs.clipboard_clear_seconds)}
+        </select>
+      </label>
+      <label class="field">
+        ${t('settings.clear_search')}
+        <select name="clear_search_minutes">
+          ${option(0, t('common.never'), prefs.clear_search_minutes)}
+          ${[1, 5, 15, 60].map((m) => option(m, t('common.minutes', { count: m }), prefs.clear_search_minutes))}
+        </select>
+      </label>
+      <label class="field">
+        ${t('settings.expiring')}
+        <select name="expiring_days">
+          ${option(-1, t('settings.expiring_off'), prefs.expiring_days)}
+          ${option(0, t('settings.expiring_expired'), prefs.expiring_days)}
+          ${[3, 7, 14, 30].map((d) => option(d, t('settings.expiring_days', { count: d }), prefs.expiring_days))}
+        </select>
+      </label>`;
+  }
+
+  #display() {
+    const { t } = this;
+    return html`<h3>${t('settings.display')}</h3>
+      ${this.#check('hide_usernames', t('settings.hide_usernames'))}
+      ${this.#check('hide_notes', t('settings.hide_notes'))}
+      ${this.#check('hide_password_preview', t('settings.hide_password_preview'))}
+      ${this.#check('hide_totp_preview', t('settings.hide_totp_preview'))}
+      ${this.#check('hide_when_inactive', t('settings.hide_when_inactive'))}
+      <h3>${t('settings.editing')}</h3>
+      ${this.#check('copy_on_double_click', t('settings.copy_on_double_click'))}
+      ${this.#check('confirm_recycle', t('settings.confirm_recycle'))}
+      ${this.#check('autogenerate_password', t('settings.autogenerate_password'))}
+      ${this.#check('autocomplete_usernames', t('settings.autocomplete_usernames'))}`;
+  }
+
+  #browsers() {
+    const { t } = this;
+    return html`${this.#devices()}
+      <div class="actions start">
+        <button type="button" class="danger" @click=${() => void this.controller.lockEverywhere()}>
+          ${icon(mdiLock)} ${t('settings.lock_everywhere')}
+        </button>
+      </div>
+      <p class="hint">${t('settings.lock_everywhere_hint')}</p>
+      <section class="settings-file" aria-labelledby="settings-file-title">
+        <h3 id="settings-file-title">${t('settings.file')}</h3>
+        <p class="hint">${t('settings.file_hint')}</p>
+        <div class="actions start">
+          <button
+            type="button"
+            class="outlined"
+            id="export-settings"
+            @click=${() => this.controller.exportPrefs()}
+          >
+            ${icon(mdiFileExportOutline)} ${t('settings.export')}
+          </button>
+          <label class="file-button">
+            ${icon(mdiFileImportOutline)} ${t('settings.import')}
+            <input
+              type="file"
+              id="import-settings"
+              accept=".json,application/json"
+              @change=${(event: Event) => void this.#importFile(event)}
+            />
+          </label>
+        </div>
+      </section>`;
+  }
+
+  override render() {
+    const { t } = this;
+    const tabs: [SettingsTab, string][] = [
+      ['general', t('settings.tab_general')],
+      ['appearance', t('settings.tab_appearance')],
+      ['display', t('settings.tab_display')],
+      ['browsers', t('settings.tab_browsers')],
+    ];
     return html`<dialog
       id="settings-dialog"
       aria-labelledby="settings-dialog-title"
@@ -267,95 +387,24 @@ export class AppSettingsDialog extends LitElement {
     >
       <form @keydown=${onEnter(this.#save)}>
         <h2 id="settings-dialog-title">${t('settings.title')}</h2>
-        <label class="field">
-          ${t('settings.language')}
-          <select name="language">
-            ${option('auto', t('settings.language_auto'), prefs.language)}
-            ${Object.entries(LANGUAGES).map(([code, name]) => option(code, name, prefs.language))}
-          </select>
-        </label>
-        <label class="field">
-          ${t('settings.auto_lock')}
-          <select name="auto_lock_minutes">
-            ${[1, 5, 15, 30, 60, 240].map((m) => option(m, t('common.minutes', { count: m }), prefs.auto_lock_minutes))}
-          </select>
-        </label>
-        <label class="field">
-          ${t('settings.lock_on_hidden')}
-          <select name="lock_on_hidden_minutes">
-            ${option(-1, t('common.never'), prefs.lock_on_hidden_minutes)}
-            ${option(0, t('settings.hidden_immediately'), prefs.lock_on_hidden_minutes)}
-            ${[1, 5, 15].map((m) => option(m, t('settings.hidden_after', { count: m }), prefs.lock_on_hidden_minutes))}
-          </select>
-        </label>
-        <label class="field">
-          ${t('settings.clipboard')}
-          <select name="clipboard_clear_seconds">
-            ${[10, 20, 30, 60].map((s) => option(s, t('common.seconds', { count: s }), prefs.clipboard_clear_seconds))}
-            ${option(0, t('common.never'), prefs.clipboard_clear_seconds)}
-          </select>
-        </label>
-        <label class="field">
-          ${t('settings.clear_search')}
-          <select name="clear_search_minutes">
-            ${option(0, t('common.never'), prefs.clear_search_minutes)}
-            ${[1, 5, 15, 60].map((m) => option(m, t('common.minutes', { count: m }), prefs.clear_search_minutes))}
-          </select>
-        </label>
-        <label class="field">
-          ${t('settings.expiring')}
-          <select name="expiring_days">
-            ${option(-1, t('settings.expiring_off'), prefs.expiring_days)}
-            ${option(0, t('settings.expiring_expired'), prefs.expiring_days)}
-            ${[3, 7, 14, 30].map((d) => option(d, t('settings.expiring_days', { count: d }), prefs.expiring_days))}
-          </select>
-        </label>
-        <h3>${t('settings.display')}</h3>
-        ${this.#check('hide_usernames', t('settings.hide_usernames'))}
-        ${this.#check('hide_notes', t('settings.hide_notes'))}
-        ${this.#check('hide_password_preview', t('settings.hide_password_preview'))}
-        ${this.#check('hide_totp_preview', t('settings.hide_totp_preview'))}
-        ${this.#check('compact', t('settings.compact'))}
-        ${this.#check('hide_when_inactive', t('settings.hide_when_inactive'))}
-        <h3>${t('settings.editing')}</h3>
-        ${this.#check('copy_on_double_click', t('settings.copy_on_double_click'))}
-        ${this.#check('confirm_recycle', t('settings.confirm_recycle'))}
-        ${this.#check('autogenerate_password', t('settings.autogenerate_password'))}
-        ${this.#check('autocomplete_usernames', t('settings.autocomplete_usernames'))}
-        <div class="actions">
-          <button
-            type="button"
-            class="danger"
-            @click=${() => void this.controller.lockEverywhere()}
-          >
-            ${icon(mdiLock)} ${t('settings.lock_everywhere')}
-          </button>
-        </div>
-        <p class="hint">${t('settings.lock_everywhere_hint')}</p>
-        <section class="settings-file" aria-labelledby="settings-file-title">
-          <h3 id="settings-file-title">${t('settings.file')}</h3>
-          <p class="hint">${t('settings.file_hint')}</p>
-          <div class="actions start">
-            <button
-              type="button"
-              class="outlined"
-              id="export-settings"
-              @click=${() => this.controller.exportPrefs()}
-            >
-              ${icon(mdiFileExportOutline)} ${t('settings.export')}
-            </button>
-            <label class="file-button">
-              ${icon(mdiFileImportOutline)} ${t('settings.import')}
-              <input
-                type="file"
-                id="import-settings"
-                accept=".json,application/json"
-                @change=${(event: Event) => void this.#importFile(event)}
-              />
-            </label>
-          </div>
-        </section>
-        ${this.#devices()}
+        ${tabList({
+          idPrefix: 'as',
+          tabs,
+          selected: this.tab,
+          select: (tab) => (this.tab = tab),
+          labelledBy: 'settings-dialog-title',
+          controls: (tab) => `as-panel-${tab}`,
+        })}
+        ${this.#panel('general', this.#general())}
+        ${this.#panel(
+          'appearance',
+          html`<haskp-appearance-settings
+            .controller=${this.controller}
+            .state=${this.state}
+            .t=${t}
+          ></haskp-appearance-settings>`,
+        )}
+        ${this.#panel('display', this.#display())} ${this.#panel('browsers', this.#browsers())}
         <div class="actions">
           <button type="button" @click=${() => this.#close()}>${t('common.cancel')}</button>
           <button class="primary" type="button" @click=${this.#save}>${t('common.save')}</button>

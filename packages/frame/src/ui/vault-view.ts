@@ -43,6 +43,9 @@ import {
   mdiQrcode,
   mdiRestore,
   mdiShieldCheckOutline,
+  mdiStar,
+  mdiStarOutline,
+  mdiTimerOutline,
   mdiViewColumnOutline,
 } from '@mdi/js';
 import { TABLE_COLUMNS, type GeneratorPrefs, type TableColumn } from '@haskp/core/frame-protocol';
@@ -67,7 +70,9 @@ import {
   type TypedField,
 } from '@haskp/core/vault';
 import type { FrameController, FrameState } from '../controller';
-import { groupBySite, hostOf, sortEntries, type SortKey } from '../table-model';
+import { scoreBand } from '@haskp/core/reports';
+import { siteAvatar } from '@haskp/core/theme/avatar';
+import { groupBySite, hostOf, recentEntries, sortEntries, type SortKey } from '../table-model';
 import './app-settings';
 import './entry-editor';
 import { formatSize } from './entry-editor';
@@ -325,6 +330,90 @@ export class VaultView extends LitElement {
         align-items: center;
         margin-bottom: 12px;
       }
+      /* M11: the vault's header band (name, security score, quick actions). */
+      .hero {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 12px 20px;
+        margin-bottom: 14px;
+        padding: 16px 20px;
+        border-radius: var(--radius);
+        background: linear-gradient(120deg, var(--hero-from), var(--hero-to));
+        color: var(--on-hero);
+      }
+      .hero h2 {
+        margin: 0;
+        font-size: 1.25rem;
+        line-height: 1.3;
+        overflow-wrap: anywhere;
+      }
+      .hero .hero-name {
+        flex: 1 1 200px;
+        min-width: 0;
+      }
+      .hero .hero-meta {
+        margin: 2px 0 0;
+        opacity: 0.92;
+        font-size: 0.9rem;
+      }
+      .hero .score {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        color: inherit;
+        background: transparent;
+        border: 1px solid var(--on-hero);
+        border-radius: var(--radius);
+        padding: 6px 12px 6px 6px;
+        min-height: 0;
+        text-align: start;
+      }
+      /* No tinted fills on the band: text stays on the colours the theme
+         checks (onHero on heroFrom and heroTo). Hover thickens the border. */
+      .hero .score:hover,
+      .hero .hero-actions button:hover {
+        background: transparent;
+        box-shadow: inset 0 0 0 1px var(--on-hero);
+      }
+      .hero .ring {
+        width: 46px;
+        height: 46px;
+        flex: none;
+      }
+      .hero .ring .track {
+        stroke: var(--on-hero);
+        stroke-opacity: 0.3;
+      }
+      .hero .ring .value {
+        stroke: var(--on-hero);
+        transition: stroke-dasharray calc(600ms * var(--haskp-motion, 1)) ease-out;
+      }
+      .hero .ring text {
+        fill: var(--on-hero);
+        font-size: 13px;
+        font-weight: 700;
+      }
+      .hero .score-text {
+        display: grid;
+        font-size: 0.85rem;
+        line-height: 1.3;
+      }
+      .hero .score-text strong {
+        font-size: 0.95rem;
+      }
+      .hero .hero-actions {
+        display: flex;
+        gap: 6px;
+      }
+      .hero .hero-actions button {
+        color: inherit;
+        background: transparent;
+        border: 1px solid var(--on-hero);
+      }
+      .hero :focus-visible {
+        outline-color: var(--on-hero);
+      }
       .vault-tabs {
         display: flex;
         gap: 4px;
@@ -335,7 +424,7 @@ export class VaultView extends LitElement {
       .vault-tab {
         flex: none;
         max-width: 240px;
-        border-radius: 8px 8px 0 0;
+        border-radius: var(--radius-sm) var(--radius-sm) 0 0;
         color: var(--text);
       }
       .vault-tab[aria-current='page'] {
@@ -389,7 +478,7 @@ export class VaultView extends LitElement {
         align-items: center;
         flex-wrap: wrap;
         padding: 8px 12px;
-        border-radius: 8px;
+        border-radius: var(--radius-sm);
         margin-bottom: 12px;
         background: color-mix(in srgb, var(--tint-warning) 12%, var(--card));
       }
@@ -442,6 +531,80 @@ export class VaultView extends LitElement {
         outline: 2px solid var(--primary);
         outline-offset: -2px;
       }
+      /*
+       * M11 "cards" list: the same grid (keys, selection, actions), laid out
+       * as cards. The header stays as a row of sort buttons.
+       */
+      .table-wrap.cards {
+        background: transparent;
+        box-shadow: none;
+        overflow: visible;
+      }
+      table.cards {
+        min-width: 0;
+        display: block;
+      }
+      table.cards thead,
+      table.cards thead tr {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+      }
+      table.cards thead th {
+        display: inline-flex;
+        align-items: center;
+        min-height: var(--haskp-control, 36px);
+        border: 0;
+        padding: 0 4px 4px 0;
+      }
+      table.cards thead th:last-child {
+        display: none;
+      }
+      table.cards tbody {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
+        gap: 12px;
+        margin-bottom: 12px;
+      }
+      table.cards tbody tr[data-entry] {
+        display: flex;
+        flex-direction: column;
+        background: var(--card);
+        border: 1px solid var(--divider);
+        border-radius: var(--radius);
+        padding: 10px 12px;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+      }
+      table.cards tbody tr.site-row {
+        display: block;
+        grid-column: 1 / -1;
+      }
+      table.cards td {
+        display: block;
+        border: 0;
+        padding: 2px 0;
+      }
+      table.cards td:empty {
+        display: none;
+      }
+      table.cards td:last-child {
+        margin-top: auto;
+        padding-top: 6px;
+      }
+      table.cards tr[aria-selected='true'] {
+        border-color: var(--primary);
+        background: color-mix(in srgb, var(--tint-primary) 10%, var(--card));
+      }
+      table.cards tr[aria-selected='true'] td {
+        background: transparent;
+      }
+      table.cards tr[aria-selected='true'] td:first-child {
+        box-shadow: none;
+      }
+      table.cards td.title {
+        order: -1;
+        font-size: 1.05rem;
+      }
       kbd {
         font: inherit;
         font-size: 0.85rem;
@@ -466,6 +629,40 @@ export class VaultView extends LitElement {
       td.title {
         font-weight: 500;
         overflow-wrap: anywhere;
+      }
+      /* M11: a site's letter avatar (colours set through the CSSOM). */
+      .avatar {
+        flex: none;
+        display: inline-grid;
+        place-items: center;
+        width: 28px;
+        height: 28px;
+        border-radius: var(--radius-sm);
+        font-size: 0.85rem;
+        font-weight: 600;
+        line-height: 1;
+      }
+      button.favorite {
+        width: 28px;
+        min-width: 28px;
+        min-height: 28px;
+        color: var(--muted);
+        opacity: 0;
+      }
+      tr:hover button.favorite,
+      tr:focus-within button.favorite,
+      tr[aria-selected='true'] button.favorite,
+      button.favorite[aria-pressed='true'],
+      button.favorite:focus-visible {
+        opacity: 1;
+      }
+      button.favorite[aria-pressed='true'] {
+        color: var(--warning);
+      }
+      @media (hover: none) {
+        button.favorite {
+          opacity: 1;
+        }
       }
       .title-line {
         display: flex;
@@ -515,7 +712,7 @@ export class VaultView extends LitElement {
         display: inline-block;
         margin: 1px 4px 1px 0;
         padding: 0 6px;
-        border-radius: 8px;
+        border-radius: var(--radius-sm);
         font-size: 0.75rem;
         border: 1px solid var(--divider);
       }
@@ -557,7 +754,7 @@ export class VaultView extends LitElement {
         display: inline-block;
         margin-inline-end: 6px;
         padding: 0 6px;
-        border-radius: 8px;
+        border-radius: var(--radius-sm);
         font-size: 0.75rem;
         font-weight: 500;
         color: var(--primary);
@@ -658,7 +855,7 @@ export class VaultView extends LitElement {
         height: 200px;
         background: #ffffff;
         padding: 8px;
-        border-radius: 8px;
+        border-radius: var(--radius-sm);
       }
       .qr path {
         fill: #000000;
@@ -829,7 +1026,10 @@ export class VaultView extends LitElement {
     }
     const selection = this.selection;
     if (selection?.kind === 'type') rows = rows.filter((entry) => entry.type === selection.type);
+    if (selection?.kind === 'favorites') rows = rows.filter((entry) => entry.favorite);
     if (this.searchIds) rows = rows.filter((entry) => this.searchIds!.has(entry.id));
+    // M11: the ones used last, newest first (the column sort does not apply).
+    if (selection?.kind === 'recent') return recentEntries(rows);
     return this.#sort(rows);
   }
 
@@ -887,6 +1087,33 @@ export class VaultView extends LitElement {
   }
 
   /** Entries per item type outside the recycle bin, for the sidebar (M10). */
+  /**
+   * The entry's picture: its own icon, or for a login with the standard
+   * icon and an address, a letter avatar of the site (M11, no network).
+   */
+  #picture(entry: EntrySummary) {
+    const standard = entry.type === 'login' && !entry.customIconId && entry.icon === 0;
+    if (!standard || (!entry.url && !entry.title)) {
+      return entryIcon(entry.type, entry.icon, entry.customIconId, this.state.iconUrls);
+    }
+    const avatar = siteAvatar(entry.url, entry.title);
+    return html`<span
+      class="avatar"
+      aria-hidden="true"
+      ${cssProps({ background: avatar.background, color: avatar.foreground })}
+      >${avatar.letter}</span
+    >`;
+  }
+
+  /** Favourites and recently used entries outside the recycle bin (M11 sidebar). */
+  #quickCounts(): { favorites: number; recent: number } {
+    const live = this.state.entries.filter((entry) => !entry.inRecycleBin);
+    return {
+      favorites: live.filter((entry) => entry.favorite).length,
+      recent: recentEntries(live).length,
+    };
+  }
+
   #typeCounts(): Map<ItemType, number> {
     const counts = new Map<ItemType, number>();
     for (const entry of this.state.entries) {
@@ -922,6 +1149,7 @@ export class VaultView extends LitElement {
       next.delete(key);
       clearTimeout(this.#revealTimers.get(key));
     } else {
+      this.controller.markUsed(id);
       next.set(
         key,
         field === 'Password'
@@ -1624,6 +1852,87 @@ export class VaultView extends LitElement {
   }
 
   /**
+   * M11 header band: the vault's name and item count, its security score
+   * (opens the health check) and quick actions. The score is computed in the
+   * frame from the health check; it never leaves it here.
+   */
+  #hero(live: number) {
+    const { t, state } = this;
+    const meta = state.vaults.find((vault) => vault.vault_id === state.selectedVaultId);
+    const security = state.security;
+    const score = security?.score ?? null;
+    const band = scoreBand(score);
+    const circumference = 2 * Math.PI * 19;
+    const filled = score === null ? 0 : (score / 100) * circumference;
+    const issues = security ? security.weak : 0;
+    return html`<header class="hero" id="vault-hero">
+      <div class="hero-name">
+        <h2>${meta?.label ?? ''}</h2>
+        <p class="hero-meta">${t('vault.count', { count: live })}</p>
+      </div>
+      ${
+        security
+          ? html`<button
+              type="button"
+              class="score"
+              id="security-score"
+              data-band=${band}
+              @click=${() => (this.dialog = 'reports')}
+            >
+              <svg class="ring" viewBox="0 0 46 46" aria-hidden="true">
+                <circle class="track" cx="23" cy="23" r="19" fill="none" stroke-width="5"></circle>
+                <circle
+                  class="value"
+                  cx="23"
+                  cy="23"
+                  r="19"
+                  fill="none"
+                  stroke-width="5"
+                  stroke-linecap="round"
+                  transform="rotate(-90 23 23)"
+                  stroke-dasharray=${`${filled} ${circumference}`}
+                ></circle>
+                <text x="23" y="27.5" text-anchor="middle">${score ?? '–'}</text>
+              </svg>
+              <span class="score-text">
+                <strong>${t('score.title')}</strong>
+                <span
+                  >${
+                    score === null
+                      ? t('score.none')
+                      : issues > 0
+                        ? t('score.issues', { count: issues })
+                        : t(`score.band_${band}`)
+                  }</span
+                >
+              </span>
+            </button>`
+          : nothing
+      }
+      <div class="hero-actions">
+        <button
+          type="button"
+          id="hero-generator"
+          aria-label=${t('generator.title')}
+          title=${t('generator.title')}
+          @click=${() => (this.dialog = 'generator')}
+        >
+          ${icon(mdiDice5)}
+        </button>
+        <button
+          type="button"
+          id="hero-lock"
+          aria-label=${t('common.lock')}
+          title=${t('common.lock')}
+          @click=${() => void this.controller.lock('manual')}
+        >
+          ${icon(mdiLock)}
+        </button>
+      </div>
+    </header>`;
+  }
+
+  /**
    * The open vaults (KeePassXC's database tabs, M9) in the server's order:
    * the shown one is current, unsaved ones are marked, "Open another vault"
    * goes to the unlock screen. Only when there is more than one vault.
@@ -1749,7 +2058,7 @@ export class VaultView extends LitElement {
             class="title-line"
             ${cssProps({ color: entry.fgColor || undefined, 'background-color': entry.bgColor || undefined })}
           >
-            ${entryIcon(entry.type, entry.icon, entry.customIconId, this.state.iconUrls)}
+            ${this.#picture(entry)}
             ${
               accountNumber !== undefined
                 ? html`<span class="account"
@@ -1758,6 +2067,23 @@ export class VaultView extends LitElement {
                 : nothing
             }
             <span class="title-text">${entry.title || t('table.untitled')}</span>
+            ${
+              !entry.inRecycleBin && !this.controller.readOnly
+                ? html`<button
+                    type="button"
+                    class="icon-button favorite"
+                    aria-label=${t('favorites.toggle', { title: entry.title || t('table.untitled') })}
+                    title=${entry.favorite ? t('favorites.remove') : t('favorites.add')}
+                    aria-pressed=${entry.favorite ? 'true' : 'false'}
+                    @click=${(event: Event) => {
+                      event.stopPropagation();
+                      this.controller.setFavorite(entry.id, !entry.favorite);
+                    }}
+                  >
+                    ${icon(entry.favorite ? mdiStar : mdiStarOutline)}
+                  </button>`
+                : nothing
+            }
           </span>
           ${
             entry.groupName && !prefs.table_columns.includes('group')
@@ -1858,6 +2184,19 @@ export class VaultView extends LitElement {
                   >
                     ${icon(mdiContentCopy)}
                   </button>
+                  ${
+                    entry.hasTotp
+                      ? html`<button
+                          type="button"
+                          class="icon-button copy-totp"
+                          aria-label=${t('totp.copy')}
+                          title=${t('totp.copy')}
+                          @click=${() => void this.controller.copyTotp(entry.id)}
+                        >
+                          ${icon(mdiTimerOutline)}
+                        </button>`
+                      : nothing
+                  }
                 </span>`
               : nothing
           }
@@ -2085,7 +2424,8 @@ export class VaultView extends LitElement {
     const tabStop = rows.some((entry) => entry.id === this.selectedId)
       ? (this.selectedId as string)
       : (first?.id ?? '');
-    return html`<table role="grid" aria-label=${t('table.label')}>
+    const cards = this.state.prefs.list_style === 'cards';
+    return html`<table role="grid" class=${cards ? 'cards' : ''} aria-label=${t('table.label')}>
       <thead>
         <tr>
           ${columns.map((column) => {
@@ -3035,6 +3375,8 @@ export class VaultView extends LitElement {
             .selected=${this.selection}
             .counts=${this.#counts(nodes)}
             .typeCounts=${this.#typeCounts()}
+            .favoriteCount=${this.#quickCounts().favorites}
+            .recentCount=${this.#quickCounts().recent}
             @select=${(e: CustomEvent<SidebarSelection>) => this.#onSidebarSelect(e.detail)}
             @add-group=${(e: CustomEvent<string>) => this.#editGroup(null, e.detail === state.groups?.id ? null : e.detail)}
             @edit-group=${(e: CustomEvent<string>) => this.#editGroup(e.detail, null)}
@@ -3059,7 +3401,7 @@ export class VaultView extends LitElement {
           ></haskp-sidebar>
         </aside>
         <main>
-          ${this.#vaultTabs()} ${this.#toolbar()} ${this.#banners()}
+          ${this.#vaultTabs()} ${this.#hero(live)} ${this.#toolbar()} ${this.#banners()}
           ${
             binSelected && rows.length > 0
               ? html`<div class="actions bin-actions">
@@ -3075,7 +3417,9 @@ export class VaultView extends LitElement {
                 </div>`
               : nothing
           }
-          <div class="table-wrap">${this.#table(rows)}</div>
+          <div class="table-wrap ${this.state.prefs.list_style === 'cards' ? 'cards' : ''}">
+            ${this.#table(rows)}
+          </div>
           <p class="count">
             ${
               this.searchIds || binSelected || !this.#selectedGroup(nodes)?.isRoot

@@ -83,6 +83,16 @@ ALLOWED_WS_FIELDS = {
     # M7 panel display preferences.
     "compact",
     "hide_when_inactive",
+    # M11 appearance: theme names, a #rrggbb colour and small enums (checked).
+    "theme",
+    "theme_light",
+    "theme_dark",
+    "accent",
+    "radius",
+    "density",
+    "font_scale",
+    "list_style",
+    "animations",
     # M5 panel quick unlock: an opaque bundle sealed in the browser, its
     # master-key epoch, and public WebAuthn values (see PUBLIC_WEBAUTHN_FIELDS).
     "credential_id",

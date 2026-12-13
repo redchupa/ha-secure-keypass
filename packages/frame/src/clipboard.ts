@@ -35,6 +35,20 @@ export class ClipboardService {
   readonly #adapter: ClipboardAdapter;
   #timer: ReturnType<typeof setTimeout> | undefined;
   #pendingClear = false;
+  /** When the clipboard will be cleared (ms since the epoch), or null (M11 countdown). */
+  clearAt: number | null = null;
+  readonly #listeners = new Set<() => void>();
+
+  onChange(listener: () => void): () => void {
+    this.#listeners.add(listener);
+    return () => this.#listeners.delete(listener);
+  }
+
+  #setClearAt(value: number | null): void {
+    if (value === this.clearAt) return;
+    this.clearAt = value;
+    for (const listener of this.#listeners) listener();
+  }
 
   constructor(adapter: ClipboardAdapter) {
     this.#adapter = adapter;
@@ -51,6 +65,9 @@ export class ClipboardService {
     this.#pendingClear = false;
     if (clearAfterSeconds > 0) {
       this.#timer = setTimeout(() => void this.clear(), clearAfterSeconds * 1000);
+      this.#setClearAt(Date.now() + clearAfterSeconds * 1000);
+    } else {
+      this.#setClearAt(null);
     }
     return true;
   }
@@ -58,6 +75,7 @@ export class ClipboardService {
   /** Overwrites the clipboard; retried on the next focus if the page was hidden. */
   async clear(): Promise<void> {
     clearTimeout(this.#timer);
+    this.#setClearAt(null);
     try {
       await this.#adapter.writeText('');
       this.#pendingClear = false;

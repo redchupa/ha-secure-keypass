@@ -106,6 +106,14 @@ describe('page appearance', () => {
     expect(PALETTE_CSS).toContain(":root[data-density='compact']");
     expect(resolvedScheme('system', 'dark')).toBe('dark');
     expect(resolvedScheme('light', 'dark')).toBe('light');
+    // M11: the panel's fixed themes, each with its own palette and mode.
+    applyAppearance({ theme: 'midnight', compact: false });
+    expect(root.dataset).toEqual({ theme: 'midnight' });
+    expect(PALETTE_CSS).toContain(":root[data-theme='midnight'] {\n  color-scheme: dark;");
+    expect(PALETTE_CSS).toContain(":root[data-theme='paper'] {\n  color-scheme: light;");
+    expect(PALETTE_CSS).toContain('--bg: #0a0f1e;');
+    expect(resolvedScheme('paper', 'dark')).toBe('light');
+    expect(resolvedScheme('contrast', 'light')).toBe('dark');
   });
 });
 

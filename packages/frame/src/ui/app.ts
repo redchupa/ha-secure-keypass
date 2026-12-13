@@ -6,6 +6,7 @@
  * the cover shown while the window is inactive (`hide_when_inactive`). M9:
  * the question when a shared vault's owner key changed.
  */
+import { appearance } from '../appearance';
 import { css, html, LitElement, nothing } from 'lit';
 import {
   mdiAccountKeyOutline,
@@ -28,10 +29,15 @@ export class FrameApp extends LitElement {
   static override properties = {
     state: { state: true },
     toast: { state: true },
+    clipLeft: { state: true },
   };
 
   declare state: FrameState;
   declare toast: Toast | null;
+  /** Seconds until the copied secret leaves the clipboard (M11), or 0. */
+  declare clipLeft: number;
+  #clipTotal = 0;
+  #clipTimer: ReturnType<typeof setInterval> | undefined;
   controller!: FrameController;
   translator!: Translator;
   #unsubscribe: (() => void)[] = [];
@@ -44,6 +50,7 @@ export class FrameApp extends LitElement {
   constructor() {
     super();
     this.toast = null;
+    this.clipLeft = 0;
   }
 
   static override styles = [
@@ -69,7 +76,7 @@ export class FrameApp extends LitElement {
         gap: 8px;
         align-items: flex-start;
         padding: 10px 12px;
-        border-radius: 8px;
+        border-radius: var(--radius-sm);
         background: color-mix(in srgb, var(--tint-primary) 10%, var(--card));
       }
       .notice[data-tone='warning'] {
@@ -148,11 +155,48 @@ export class FrameApp extends LitElement {
         margin: 0 auto;
         width: fit-content;
         max-width: calc(100vw - 32px);
-        background: #323232;
-        color: #ffffff;
+        background: var(--text);
+        color: var(--card);
         padding: 10px 16px;
-        border-radius: 8px;
-        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+        border-radius: var(--radius-sm);
+        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
+        animation: toast-in calc(220ms * var(--haskp-motion, 1)) ease-out;
+      }
+      @keyframes toast-in {
+        from {
+          transform: translateY(12px);
+          opacity: 0;
+        }
+      }
+      /* M11: how long a copied secret stays on the clipboard. */
+      .clip {
+        position: fixed;
+        inset-inline-end: 16px;
+        bottom: 16px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 4px 4px 4px 12px;
+        border-radius: 999px;
+        background: var(--card);
+        color: var(--text);
+        border: 1px solid var(--divider);
+        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+        font-size: 0.9rem;
+      }
+      .clip svg.ring {
+        width: 22px;
+        height: 22px;
+        transform: rotate(-90deg);
+      }
+      .clip .track {
+        stroke: var(--divider);
+      }
+      .clip .left {
+        stroke: var(--primary);
+      }
+      .clip button {
+        min-height: 30px;
       }
     `,
   ];
@@ -167,6 +211,7 @@ export class FrameApp extends LitElement {
         this.#applyDensity();
       }),
       this.controller.onToast((toast) => this.#showToast(toast)),
+      this.controller.onClipboardChange(() => this.#clipboardChanged()),
       this.translator.onChange(() => {
         document.documentElement.lang = this.translator.language;
         this.requestUpdate();
@@ -184,6 +229,7 @@ export class FrameApp extends LitElement {
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
+    clearInterval(this.#clipTimer);
     this.#unsubscribe.forEach((unsubscribe) => unsubscribe());
     window.removeEventListener('pointerdown', this.#activity, { capture: true });
     window.removeEventListener('keydown', this.#activity, { capture: true });
@@ -192,11 +238,56 @@ export class FrameApp extends LitElement {
     window.removeEventListener('blur', this.#blur);
   }
 
-  /** Compact mode (KeePassXC `GUI_CompactMode`): frame.css reads the attribute. */
+  /** Theme, density, corners, text size and motion (M7 compact mode, M11). */
   #applyDensity(): void {
-    const root = document.documentElement;
-    if (this.controller.state.prefs.compact) root.dataset.density = 'compact';
-    else delete root.dataset.density;
+    appearance.setSettings(this.controller.state.prefs);
+  }
+
+  /** Starts or stops the countdown pill when a secret is copied or cleared. */
+  #clipboardChanged(): void {
+    clearInterval(this.#clipTimer);
+    const clearAt = this.controller.clipboardClearAt;
+    if (clearAt === null) {
+      this.clipLeft = 0;
+      return;
+    }
+    this.#clipTotal = Math.max(1, Math.ceil((clearAt - Date.now()) / 1000));
+    const tick = () => {
+      this.clipLeft = Math.max(0, Math.ceil((clearAt - Date.now()) / 1000));
+      if (this.clipLeft === 0) clearInterval(this.#clipTimer);
+    };
+    tick();
+    this.#clipTimer = setInterval(tick, 1000);
+  }
+
+  #clipboardPill() {
+    if (this.clipLeft <= 0 || !this.controller.unlocked) return nothing;
+    const t = this.#t;
+    const circumference = 2 * Math.PI * 9;
+    const left = (this.clipLeft / this.#clipTotal) * circumference;
+    return html`<div class="clip" id="clipboard-countdown">
+      <svg class="ring" viewBox="0 0 22 22" aria-hidden="true">
+        <circle class="track" cx="11" cy="11" r="9" fill="none" stroke-width="3"></circle>
+        <circle
+          class="left"
+          cx="11"
+          cy="11"
+          r="9"
+          fill="none"
+          stroke-width="3"
+          stroke-linecap="round"
+          stroke-dasharray=${`${left} ${circumference}`}
+        ></circle>
+      </svg>
+      <span>${t('clipboard.clears_in', { seconds: this.clipLeft })}</span>
+      <button
+        type="button"
+        id="clipboard-clear-now"
+        @click=${() => void this.controller.clearClipboard()}
+      >
+        ${t('clipboard.clear_now')}
+      </button>
+    </div>`;
   }
 
   #showToast(toast: Toast): void {
@@ -487,7 +578,7 @@ export class FrameApp extends LitElement {
     const t = this.#t;
     return html`
       ${this.#notices()} ${this.#screen()} ${this.#unsavedDialog()} ${this.#kitDialog()}
-      ${this.#ownerKeyDialog()} ${this.#cover()}
+      ${this.#ownerKeyDialog()} ${this.#cover()} ${this.#clipboardPill()}
       ${
         this.toast
           ? html`<div class="toast" role="status" aria-live="polite">

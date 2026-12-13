@@ -327,7 +327,11 @@
       "one": "{count} paramètre importé",
       "other": "{count} paramètres importés"
     },
-    "import_invalid": "Ce n'est pas un fichier de paramètres de HA Secure KeyPass."
+    "import_invalid": "Ce n'est pas un fichier de paramètres de HA Secure KeyPass.",
+    "tab_general": "Général",
+    "tab_appearance": "Apparence",
+    "tab_display": "Affichage et modification",
+    "tab_browsers": "Navigateurs et données"
   },
   "sync": {
     "saved": "Enregistré",
@@ -356,7 +360,9 @@
   "clipboard": {
     "copied": "Copié. Le presse-papiers sera effacé dans {seconds} s.",
     "copied_no_clear": "Copié.",
-    "failed": "Impossible de copier. Sélectionnez le texte et copiez-le manuellement."
+    "failed": "Impossible de copier. Sélectionnez le texte et copiez-le manuellement.",
+    "clears_in": "Presse-papiers effacé dans {seconds} s",
+    "clear_now": "Effacer maintenant"
   },
   "errors": {
     "generic": "Une erreur s'est produite. Réessayez.",
@@ -1483,5 +1489,62 @@
     "open_list": "Coffres ouverts",
     "shared": "(partagé)",
     "unsaved": "(pas encore enregistré)"
+  },
+  "appearance": {
+    "theme": "Thème",
+    "theme_hint": "Un choix s’applique aussitôt et est enregistré dans votre compte Home Assistant : vos autres appareils l’obtiennent aussi.",
+    "theme_ha": "Home Assistant",
+    "theme_auto": "Automatique",
+    "theme_midnight": "Minuit",
+    "theme_aurora": "Aurore",
+    "theme_neon": "Néon",
+    "theme_graphite": "Graphite",
+    "theme_forest": "Forêt",
+    "theme_paper": "Papier",
+    "theme_glacier": "Glacier",
+    "theme_sakura": "Sakura",
+    "theme_contrast": "Contraste élevé",
+    "light": "Clair",
+    "dark": "Sombre",
+    "when_light": "En mode clair",
+    "when_dark": "En mode sombre",
+    "auto_hint": "Suit le mode sombre de Home Assistant (ou de votre appareil, si Home Assistant le suit).",
+    "accent": "Couleur d’accent",
+    "accent_theme": "Utiliser la couleur du thème",
+    "accent_adjusted": "Ajustée pour que le texte reste lisible",
+    "radius": "Coins",
+    "radius_sharp": "Carrés",
+    "radius_normal": "Standard",
+    "radius_round": "Arrondis",
+    "density": "Densité",
+    "density_compact": "Compacte",
+    "density_normal": "Standard",
+    "density_comfortable": "Aérée",
+    "font_scale": "Taille du texte",
+    "list_style": "Liste des entrées",
+    "list_rows": "Lignes",
+    "list_cards": "Cartes",
+    "animations": "Animations (désactivées si le système demande moins de mouvement)",
+    "undo": "Annuler les modifications",
+    "reset": "Apparence par défaut"
+  },
+  "favorites": {
+    "title": "Accès rapide",
+    "favorites": "Favoris",
+    "recent": "Utilisés récemment",
+    "toggle": "Favori : {title}",
+    "add": "Ajouter aux favoris",
+    "remove": "Retirer des favoris"
+  },
+  "score": {
+    "title": "Score de sécurité",
+    "none": "Aucun mot de passe",
+    "band_good": "Tous les mots de passe sont bons",
+    "band_fair": "Peut mieux faire",
+    "band_low": "À vérifier",
+    "issues": {
+      "one": "{count} mot de passe à corriger",
+      "other": "{count} mots de passe à corriger"
+    }
   }
 }

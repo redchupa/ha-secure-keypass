@@ -327,7 +327,11 @@
       "one": "{count} Einstellung importiert",
       "other": "{count} Einstellungen importiert"
     },
-    "import_invalid": "Das ist keine Einstellungsdatei von HA Secure KeyPass."
+    "import_invalid": "Das ist keine Einstellungsdatei von HA Secure KeyPass.",
+    "tab_general": "Allgemein",
+    "tab_appearance": "Darstellung",
+    "tab_display": "Anzeige und Bearbeiten",
+    "tab_browsers": "Browser und Daten"
   },
   "sync": {
     "saved": "Gespeichert",
@@ -356,7 +360,9 @@
   "clipboard": {
     "copied": "Kopiert. Die Zwischenablage wird in {seconds} s geleert.",
     "copied_no_clear": "Kopiert.",
-    "failed": "Kopieren fehlgeschlagen. Markiere den Text und kopiere ihn manuell."
+    "failed": "Kopieren fehlgeschlagen. Markiere den Text und kopiere ihn manuell.",
+    "clears_in": "Zwischenablage wird in {seconds} s geleert",
+    "clear_now": "Jetzt leeren"
   },
   "errors": {
     "generic": "Etwas ist schiefgelaufen. Versuche es erneut.",
@@ -1483,5 +1489,62 @@
     "open_list": "Geöffnete Tresore",
     "shared": "(geteilt)",
     "unsaved": "(noch nicht gespeichert)"
+  },
+  "appearance": {
+    "theme": "Design",
+    "theme_hint": "Eine Auswahl gilt sofort und wird in deinem Home-Assistant-Konto gespeichert, sodass deine anderen Geräte sie auch erhalten.",
+    "theme_ha": "Home Assistant",
+    "theme_auto": "Automatisch",
+    "theme_midnight": "Mitternacht",
+    "theme_aurora": "Polarlicht",
+    "theme_neon": "Neon",
+    "theme_graphite": "Graphit",
+    "theme_forest": "Wald",
+    "theme_paper": "Papier",
+    "theme_glacier": "Gletscher",
+    "theme_sakura": "Kirschblüte",
+    "theme_contrast": "Hoher Kontrast",
+    "light": "Hell",
+    "dark": "Dunkel",
+    "when_light": "Wenn hell",
+    "when_dark": "Wenn dunkel",
+    "auto_hint": "Folgt dem dunklen Modus von Home Assistant (oder deines Geräts, wenn Home Assistant ihm folgt).",
+    "accent": "Akzentfarbe",
+    "accent_theme": "Farbe des Designs verwenden",
+    "accent_adjusted": "Angepasst, damit Text lesbar bleibt",
+    "radius": "Ecken",
+    "radius_sharp": "Eckig",
+    "radius_normal": "Standard",
+    "radius_round": "Rund",
+    "density": "Dichte",
+    "density_compact": "Kompakt",
+    "density_normal": "Standard",
+    "density_comfortable": "Großzügig",
+    "font_scale": "Schriftgröße",
+    "list_style": "Eintragsliste",
+    "list_rows": "Zeilen",
+    "list_cards": "Karten",
+    "animations": "Animationen (aus, solange das System weniger Bewegung verlangt)",
+    "undo": "Änderungen rückgängig machen",
+    "reset": "Standarddarstellung"
+  },
+  "favorites": {
+    "title": "Schnellzugriff",
+    "favorites": "Favoriten",
+    "recent": "Zuletzt verwendet",
+    "toggle": "Favorit: {title}",
+    "add": "Zu Favoriten hinzufügen",
+    "remove": "Aus Favoriten entfernen"
+  },
+  "score": {
+    "title": "Sicherheitswert",
+    "none": "Noch keine Passwörter",
+    "band_good": "Alle Passwörter sind gut",
+    "band_fair": "Verbesserung möglich",
+    "band_low": "Handlungsbedarf",
+    "issues": {
+      "one": "{count} Passwort verbessern",
+      "other": "{count} Passwörter verbessern"
+    }
   }
 }

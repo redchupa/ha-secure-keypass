@@ -14,7 +14,16 @@ import {
   type Rgb,
 } from '../../core/src/contrast';
 import type { ThemeInfo } from '../../core/src/frame-protocol';
-import { HA_DEFAULTS, HOVER_TINT, TINTS, applyTheme, derivePalette } from '../src/theme';
+import { FIXED_THEMES } from '../../core/src/theme';
+import {
+  HA_DEFAULTS,
+  HOVER_TINT,
+  TINTS,
+  accentAdjusted,
+  applyTheme,
+  derivePalette,
+  effectiveTheme,
+} from '../src/theme';
 
 const WHITE: Rgb = { r: 255, g: 255, b: 255, a: 1 };
 const BLACK: Rgb = { r: 0, g: 0, b: 0, a: 1 };
@@ -190,7 +199,7 @@ describe('derived palette', () => {
     // until the first theme message (and if one never comes).
     const source = readFileSync(new URL('../src/ui/shared.ts', import.meta.url), 'utf8');
     const fallbacks = Object.fromEntries(
-      [...source.matchAll(/var\((--haskp-[a-z-]+), (#[0-9a-f]{6})\)/g)].map((m) => [m[1], m[2]]),
+      [...source.matchAll(/var\((--haskp-[a-z0-9-]+), (#[0-9a-f]{6})\)/g)].map((m) => [m[1], m[2]]),
     );
     expect(fallbacks).toEqual(derivePalette(light()));
   });
@@ -204,6 +213,7 @@ describe('applyTheme', () => {
       style: {
         colorScheme: '',
         setProperty: (name: string, value: string) => props.set(name, value),
+        removeProperty: (name: string) => props.delete(name),
       },
     } as unknown as HTMLElement;
     return { root, props };
@@ -228,5 +238,77 @@ describe('applyTheme', () => {
     applyTheme({ dark: false, vars: { '--not-a-theme-var': '#000000' } }, root);
     expect(props.size).toBe(0);
     expect(root.dataset.theme).toBeUndefined();
+  });
+});
+
+describe('appearance themes (M11)', () => {
+  const base = { theme: 'ha', theme_light: 'paper', theme_dark: 'midnight', accent: '' } as const;
+
+  it.each(FIXED_THEMES.map((t) => [t.id] as const))('%s stays readable through the frame', (id) => {
+    const { theme, extras } = effectiveTheme(light(), { ...base, theme: id });
+    const palette = derivePalette(theme, extras);
+    expectReadable(theme, true);
+    // The theme's own colours come through unchanged: they are readable already.
+    const tokens = FIXED_THEMES.find((t) => t.id === id)!.tokens;
+    expect(palette['--haskp-text']).toBe(tokens.text);
+    expect(palette['--haskp-primary-fill']).toBe(tokens.accent);
+    expect(palette['--haskp-hero-from']).toBe(tokens.heroFrom);
+    expect(palette['--haskp-surface2']).toBe(tokens.surface2);
+  });
+
+  it('Home Assistant and automatic follow the dark mode', () => {
+    expect(effectiveTheme(dark(), base).id).toBe('ha');
+    expect(effectiveTheme(dark(), base).theme.dark).toBe(true);
+    expect(effectiveTheme(light(), { ...base, theme: 'auto' }).id).toBe('paper');
+    expect(effectiveTheme(dark(), { ...base, theme: 'auto' }).id).toBe('midnight');
+  });
+
+  it('keeps any accent colour readable and says when it changed it', () => {
+    for (const accent of ['#fff176', '#000000', '#7f7f7f', '#00ff00', '#2d55c8']) {
+      for (const themeId of ['ha', 'paper', 'midnight', 'contrast'] as const) {
+        for (const ha of [light(), dark()]) {
+          const { theme, extras } = effectiveTheme(ha, { ...base, theme: themeId, accent });
+          expectReadable(theme, true);
+          const palette = derivePalette(theme, extras);
+          const changed =
+            palette['--haskp-primary-fill'] !== accent || palette['--haskp-primary'] !== accent;
+          expect(accentAdjusted(palette, accent)).toBe(changed);
+        }
+      }
+    }
+    const pale = effectiveTheme(light(), { ...base, theme: 'paper', accent: '#fff176' });
+    expect(accentAdjusted(derivePalette(pale.theme, pale.extras), '#fff176')).toBe(true);
+    expect(accentAdjusted({}, '')).toBe(false);
+  });
+
+  it('the raised surface keeps text readable in Home Assistant themes', () => {
+    for (const ha of [light(), dark(), light(HA_DEFAULTS.light), dark(HA_DEFAULTS.dark)]) {
+      const palette = derivePalette(ha);
+      const surface2 = color(palette['--haskp-surface2']!);
+      for (const name of TEXT_COLORS) {
+        expect(contrastRatio(color(palette[name]!), surface2), name).toBeGreaterThanOrEqual(
+          AA_TEXT,
+        );
+      }
+      expect(
+        contrastRatio(color(palette['--haskp-on-hero']!), color(palette['--haskp-hero-to']!)),
+      ).toBeGreaterThanOrEqual(AA_TEXT);
+    }
+  });
+
+  it('a theme switch removes the variables the previous one set', () => {
+    const props = new Map<string, string>();
+    const root = {
+      dataset: {} as DOMStringMap,
+      style: {
+        colorScheme: '',
+        setProperty: (name: string, value: string) => props.set(name, value),
+        removeProperty: (name: string) => props.delete(name),
+      },
+    } as unknown as HTMLElement;
+    applyTheme(light({ '--secondary-background-color': '#eeeeee' }), root);
+    expect(props.get('--ha-secondary-background-color')).toBe('#eeeeee');
+    applyTheme(light(), root);
+    expect(props.has('--ha-secondary-background-color')).toBe(false);
   });
 });

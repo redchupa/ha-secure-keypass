@@ -327,7 +327,11 @@
       "one": "{count} configuração importada",
       "other": "{count} configurações importadas"
     },
-    "import_invalid": "Este não é um arquivo de configurações do HA Secure KeyPass."
+    "import_invalid": "Este não é um arquivo de configurações do HA Secure KeyPass.",
+    "tab_general": "Geral",
+    "tab_appearance": "Aparência",
+    "tab_display": "Exibição e edição",
+    "tab_browsers": "Navegadores e dados"
   },
   "sync": {
     "saved": "Salvo",
@@ -356,7 +360,9 @@
   "clipboard": {
     "copied": "Copiado. A área de transferência será limpa em {seconds} s.",
     "copied_no_clear": "Copiado.",
-    "failed": "Não foi possível copiar. Selecione o texto e copie manualmente."
+    "failed": "Não foi possível copiar. Selecione o texto e copie manualmente.",
+    "clears_in": "A área de transferência será limpa em {seconds} s",
+    "clear_now": "Limpar agora"
   },
   "errors": {
     "generic": "Algo deu errado. Tente novamente.",
@@ -1483,5 +1489,62 @@
     "open_list": "Cofres abertos",
     "shared": "(compartilhado)",
     "unsaved": "(ainda não salvo)"
+  },
+  "appearance": {
+    "theme": "Tema",
+    "theme_hint": "Cada escolha é aplicada na hora e salva na sua conta do Home Assistant, então seus outros dispositivos também a recebem.",
+    "theme_ha": "Home Assistant",
+    "theme_auto": "Automático",
+    "theme_midnight": "Meia-noite",
+    "theme_aurora": "Aurora",
+    "theme_neon": "Neon",
+    "theme_graphite": "Grafite",
+    "theme_forest": "Floresta",
+    "theme_paper": "Papel",
+    "theme_glacier": "Geleira",
+    "theme_sakura": "Sakura",
+    "theme_contrast": "Alto contraste",
+    "light": "Claro",
+    "dark": "Escuro",
+    "when_light": "No modo claro",
+    "when_dark": "No modo escuro",
+    "auto_hint": "Segue o modo escuro do Home Assistant (ou do seu dispositivo, se o Home Assistant o seguir).",
+    "accent": "Cor de destaque",
+    "accent_theme": "Usar a cor do tema",
+    "accent_adjusted": "Ajustada para que o texto continue legível",
+    "radius": "Cantos",
+    "radius_sharp": "Retos",
+    "radius_normal": "Padrão",
+    "radius_round": "Arredondados",
+    "density": "Densidade",
+    "density_compact": "Compacta",
+    "density_normal": "Padrão",
+    "density_comfortable": "Espaçosa",
+    "font_scale": "Tamanho do texto",
+    "list_style": "Lista de entradas",
+    "list_rows": "Linhas",
+    "list_cards": "Cartões",
+    "animations": "Animações (desligadas quando o sistema pede menos movimento)",
+    "undo": "Desfazer alterações",
+    "reset": "Aparência padrão"
+  },
+  "favorites": {
+    "title": "Acesso rápido",
+    "favorites": "Favoritos",
+    "recent": "Usados recentemente",
+    "toggle": "Favorito: {title}",
+    "add": "Adicionar aos favoritos",
+    "remove": "Remover dos favoritos"
+  },
+  "score": {
+    "title": "Pontuação de segurança",
+    "none": "Ainda não há senhas",
+    "band_good": "Todas as senhas estão boas",
+    "band_fair": "Pode melhorar",
+    "band_low": "Precisa de atenção",
+    "issues": {
+      "one": "{count} senha para corrigir",
+      "other": "{count} senhas para corrigir"
+    }
   }
 }

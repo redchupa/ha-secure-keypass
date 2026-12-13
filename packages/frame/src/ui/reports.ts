@@ -131,7 +131,7 @@ export class ReportsDialog extends LitElement {
         max-height: min(56vh, 560px);
         overflow: auto;
         border: 1px solid var(--divider);
-        border-radius: 8px;
+        border-radius: var(--radius-sm);
       }
       table {
         width: 100%;
@@ -172,7 +172,7 @@ export class ReportsDialog extends LitElement {
         display: inline-block;
         margin-inline-start: 6px;
         padding: 0 6px;
-        border-radius: 8px;
+        border-radius: var(--radius-sm);
         font-size: 0.75rem;
         background: color-mix(in srgb, var(--tint-muted) 12%, transparent);
         color: var(--muted);

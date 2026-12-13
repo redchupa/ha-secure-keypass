@@ -320,7 +320,11 @@
     "imported": {
       "other": "설정 {count}개를 가져왔습니다"
     },
-    "import_invalid": "HA Secure KeyPass 설정 파일이 아닙니다."
+    "import_invalid": "HA Secure KeyPass 설정 파일이 아닙니다.",
+    "tab_general": "일반",
+    "tab_appearance": "모양",
+    "tab_display": "표시·편집",
+    "tab_browsers": "브라우저·데이터"
   },
   "sync": {
     "saved": "저장됨",
@@ -348,7 +352,9 @@
   "clipboard": {
     "copied": "복사했습니다. {seconds}초 뒤 클립보드를 지웁니다.",
     "copied_no_clear": "복사했습니다.",
-    "failed": "복사하지 못했습니다. 글자를 선택해 직접 복사하세요."
+    "failed": "복사하지 못했습니다. 글자를 선택해 직접 복사하세요.",
+    "clears_in": "{seconds}초 뒤 클립보드를 지웁니다",
+    "clear_now": "지금 지우기"
   },
   "errors": {
     "generic": "문제가 생겼습니다. 다시 시도하세요.",
@@ -1467,5 +1473,61 @@
     "open_list": "열린 금고",
     "shared": "(공유)",
     "unsaved": "(아직 저장 안 됨)"
+  },
+  "appearance": {
+    "theme": "테마",
+    "theme_hint": "누르면 바로 적용되고 Home Assistant 계정에 저장돼 다른 기기에서도 같은 모양이 됩니다.",
+    "theme_ha": "Home Assistant",
+    "theme_auto": "자동",
+    "theme_midnight": "미드나이트",
+    "theme_aurora": "오로라",
+    "theme_neon": "네온",
+    "theme_graphite": "그래파이트",
+    "theme_forest": "포레스트",
+    "theme_paper": "페이퍼",
+    "theme_glacier": "글래시어",
+    "theme_sakura": "벚꽃",
+    "theme_contrast": "고대비",
+    "light": "밝음",
+    "dark": "어두움",
+    "when_light": "밝을 때",
+    "when_dark": "어두울 때",
+    "auto_hint": "Home Assistant의 어두운 모드를 따릅니다(Home Assistant가 기기를 따르면 기기 설정).",
+    "accent": "강조 색",
+    "accent_theme": "테마 색 쓰기",
+    "accent_adjusted": "글자가 잘 보이도록 보정했어요",
+    "radius": "모서리",
+    "radius_sharp": "각지게",
+    "radius_normal": "기본",
+    "radius_round": "둥글게",
+    "density": "간격",
+    "density_compact": "컴팩트",
+    "density_normal": "기본",
+    "density_comfortable": "여유",
+    "font_scale": "글자 크기",
+    "list_style": "항목 목록",
+    "list_rows": "줄",
+    "list_cards": "카드",
+    "animations": "애니메이션 (시스템에서 동작 줄이기를 켜면 꺼짐)",
+    "undo": "되돌리기",
+    "reset": "기본 모양으로"
+  },
+  "favorites": {
+    "title": "바로 가기",
+    "favorites": "즐겨찾기",
+    "recent": "최근 사용",
+    "toggle": "즐겨찾기: {title}",
+    "add": "즐겨찾기에 추가",
+    "remove": "즐겨찾기에서 빼기"
+  },
+  "score": {
+    "title": "보안 점수",
+    "none": "아직 비밀번호 없음",
+    "band_good": "모든 비밀번호가 좋습니다",
+    "band_fair": "개선할 여지가 있습니다",
+    "band_low": "점검이 필요합니다",
+    "issues": {
+      "other": "고칠 비밀번호 {count}개"
+    }
   }
 }

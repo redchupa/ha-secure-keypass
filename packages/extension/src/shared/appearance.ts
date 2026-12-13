@@ -6,6 +6,7 @@
  * and `baseStyles` only reads the variables. Pages also report the browser's
  * mode, which the service worker cannot see, for the monochrome toolbar icon.
  */
+import { FIXED_THEMES, extensionPalette, fixedTheme } from '@haskp/core/theme';
 import type { ExtensionSettings, Theme } from './settings';
 
 export type ColorScheme = 'light' | 'dark';
@@ -58,6 +59,16 @@ const declarations = (scheme: ColorScheme): string =>
 const LIGHT = declarations('light');
 const DARK = declarations('dark');
 
+/** M11: the panel's fixed themes, with the same tokens (`@haskp/core/theme`). */
+const FIXED_CSS = FIXED_THEMES.map(
+  (theme) => `:root[data-theme='${theme.id}'] {
+  color-scheme: ${theme.dark ? 'dark' : 'light'};
+${Object.entries(extensionPalette(theme.tokens))
+  .map(([name, value]) => `  ${name}: ${value};`)
+  .join('\n')}
+}`,
+).join('\n');
+
 /**
  * No `data-theme` = the browser's mode. Explicit light or dark also sets
  * `color-scheme` so that scroll bars and form controls follow.
@@ -81,6 +92,7 @@ export const PALETTE_CSS = `
     ${DARK}
   }
 }
+${FIXED_CSS}
 :root[data-density='compact'] {
   --control: 28px;
   --input: 28px;
@@ -106,7 +118,9 @@ function installPalette(): void {
 
 /** The theme a page should show for a setting and the browser's mode. */
 export function resolvedScheme(theme: Theme, browser: ColorScheme): ColorScheme {
-  return theme === 'system' ? browser : theme;
+  if (theme === 'system') return browser;
+  if (theme === 'light' || theme === 'dark') return theme;
+  return fixedTheme(theme)?.dark ? 'dark' : 'light';
 }
 
 function browserScheme(): ColorScheme {

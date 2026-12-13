@@ -327,7 +327,11 @@
       "one": "{count} impostazione importata",
       "other": "{count} impostazioni importate"
     },
-    "import_invalid": "Questo non è un file di impostazioni di HA Secure KeyPass."
+    "import_invalid": "Questo non è un file di impostazioni di HA Secure KeyPass.",
+    "tab_general": "Generale",
+    "tab_appearance": "Aspetto",
+    "tab_display": "Visualizzazione e modifica",
+    "tab_browsers": "Browser e dati"
   },
   "sync": {
     "saved": "Salvato",
@@ -356,7 +360,9 @@
   "clipboard": {
     "copied": "Copiato. Gli appunti verranno cancellati tra {seconds} s.",
     "copied_no_clear": "Copiato.",
-    "failed": "Impossibile copiare. Seleziona il testo e copialo manualmente."
+    "failed": "Impossibile copiare. Seleziona il testo e copialo manualmente.",
+    "clears_in": "Gli appunti si svuotano tra {seconds} s",
+    "clear_now": "Svuota ora"
   },
   "errors": {
     "generic": "Qualcosa è andato storto. Riprova.",
@@ -1483,5 +1489,62 @@
     "open_list": "Casseforti aperte",
     "shared": "(condivisa)",
     "unsaved": "(non ancora salvata)"
+  },
+  "appearance": {
+    "theme": "Tema",
+    "theme_hint": "Ogni scelta si applica subito e viene salvata nel tuo account Home Assistant, così anche gli altri dispositivi la ricevono.",
+    "theme_ha": "Home Assistant",
+    "theme_auto": "Automatico",
+    "theme_midnight": "Mezzanotte",
+    "theme_aurora": "Aurora",
+    "theme_neon": "Neon",
+    "theme_graphite": "Grafite",
+    "theme_forest": "Foresta",
+    "theme_paper": "Carta",
+    "theme_glacier": "Ghiacciaio",
+    "theme_sakura": "Sakura",
+    "theme_contrast": "Contrasto elevato",
+    "light": "Chiaro",
+    "dark": "Scuro",
+    "when_light": "In modalità chiara",
+    "when_dark": "In modalità scura",
+    "auto_hint": "Segue la modalità scura di Home Assistant (o del dispositivo, se Home Assistant la segue).",
+    "accent": "Colore di accento",
+    "accent_theme": "Usa il colore del tema",
+    "accent_adjusted": "Regolato perché il testo resti leggibile",
+    "radius": "Angoli",
+    "radius_sharp": "Squadrati",
+    "radius_normal": "Standard",
+    "radius_round": "Arrotondati",
+    "density": "Densità",
+    "density_compact": "Compatta",
+    "density_normal": "Standard",
+    "density_comfortable": "Ampia",
+    "font_scale": "Dimensione del testo",
+    "list_style": "Elenco delle voci",
+    "list_rows": "Righe",
+    "list_cards": "Schede",
+    "animations": "Animazioni (disattivate se il sistema chiede di ridurre il movimento)",
+    "undo": "Annulla modifiche",
+    "reset": "Aspetto predefinito"
+  },
+  "favorites": {
+    "title": "Accesso rapido",
+    "favorites": "Preferiti",
+    "recent": "Usati di recente",
+    "toggle": "Preferito: {title}",
+    "add": "Aggiungi ai preferiti",
+    "remove": "Rimuovi dai preferiti"
+  },
+  "score": {
+    "title": "Punteggio di sicurezza",
+    "none": "Ancora nessuna password",
+    "band_good": "Tutte le password sono buone",
+    "band_fair": "Si può migliorare",
+    "band_low": "Richiede attenzione",
+    "issues": {
+      "one": "{count} password da sistemare",
+      "other": "{count} password da sistemare"
+    }
   }
 }

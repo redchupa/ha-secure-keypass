@@ -65,6 +65,16 @@ DEFAULT_PREFS: dict[str, Any] = {
     # M7: denser rows; cover the vault while the window is inactive.
     "compact": False,
     "hide_when_inactive": False,
+    # M11: appearance (themes in packages/core/src/theme).
+    "theme": "ha",
+    "theme_light": "paper",
+    "theme_dark": "midnight",
+    "accent": "",
+    "radius": "normal",
+    "density": "normal",
+    "font_scale": 100,
+    "list_style": "rows",
+    "animations": True,
 }
 
 

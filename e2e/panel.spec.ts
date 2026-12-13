@@ -336,6 +336,7 @@ test('lists, renames and revokes connected browsers (M2)', async ({ page }) => {
     ),
   );
   await f.getByRole('button', { name: 'Settings' }).click();
+  await f.locator('#settings-dialog').getByRole('tab', { name: 'Browsers and data' }).click();
   const list = f.locator('.device-list');
   await expect(list.locator('.device-name')).toHaveText('Work laptop');
   await expect(list).toContainText('Extension 0.1.0');

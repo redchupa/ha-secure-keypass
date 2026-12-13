@@ -781,7 +781,11 @@ export class OptionsApp extends LitElement {
           ${THEMES.map(
             (theme) =>
               html`<option value=${theme} ?selected=${theme === settings.theme}>
-                ${t(`ext.options.theme_${theme}`)}
+                ${t(
+                  theme === 'system' || theme === 'light' || theme === 'dark'
+                    ? `ext.options.theme_${theme}`
+                    : `appearance.theme_${theme}`,
+                )}
               </option>`,
           )}
         </select>

@@ -99,6 +99,23 @@ TABLE_COLUMNS = (
     "strength",
 )
 STRICT_BOOL = vol.All(bool)
+
+# M11 appearance (packages/core/src/theme): not secrets, but only these values.
+FIXED_THEMES = (
+    "midnight",
+    "aurora",
+    "neon",
+    "graphite",
+    "forest",
+    "paper",
+    "glacier",
+    "sakura",
+    "contrast",
+)
+THEMES = ("ha", "auto", *FIXED_THEMES)
+MODE_THEMES = ("ha", *FIXED_THEMES)
+HEX_COLOR = r"^#[0-9a-f]{6}$"
+
 SHORT_TEXT = vol.All(str, vol.Length(max=128))
 
 GENERATOR_SCHEMA = vol.Schema(
@@ -156,6 +173,17 @@ PREFS_SCHEMA = vol.Schema(
         vol.Optional("generator"): GENERATOR_SCHEMA,
         vol.Optional("compact"): STRICT_BOOL,
         vol.Optional("hide_when_inactive"): STRICT_BOOL,
+        vol.Optional("theme"): vol.All(str, vol.In(THEMES)),
+        vol.Optional("theme_light"): vol.All(str, vol.In(MODE_THEMES)),
+        vol.Optional("theme_dark"): vol.All(str, vol.In(MODE_THEMES)),
+        vol.Optional("accent"): vol.All(str, vol.Any("", vol.Match(HEX_COLOR))),
+        vol.Optional("radius"): vol.All(str, vol.In(("sharp", "normal", "round"))),
+        vol.Optional("density"): vol.All(
+            str, vol.In(("compact", "normal", "comfortable"))
+        ),
+        vol.Optional("font_scale"): vol.All(int, vol.In((90, 100, 110, 125))),
+        vol.Optional("list_style"): vol.All(str, vol.In(("rows", "cards"))),
+        vol.Optional("animations"): STRICT_BOOL,
     }
 )
 

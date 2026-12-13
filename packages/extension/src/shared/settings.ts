@@ -8,6 +8,7 @@
  * compact mode, `useMonochromeToolbarIcon`), M8 its passkey settings
  * (`passkeys` off by default, `passkeysFallback`, `defaultPasskeyGroup`).
  */
+import { FIXED_THEME_IDS } from '@haskp/core/theme';
 import { LANGUAGES as UI_LANGUAGES } from '@haskp/core/i18n';
 import {
   sanitizeCustomFields,
@@ -27,8 +28,8 @@ export const BANNER_POSITIONS = ['top', 'bottom'] as const;
 export type BannerPosition = (typeof BANNER_POSITIONS)[number];
 export const CREDENTIAL_SORTING = ['priority', 'title', 'username', 'group_title'] as const;
 export type CredentialSorting = (typeof CREDENTIAL_SORTING)[number];
-/** "system" follows the browser's light or dark mode. */
-export const THEMES = ['system', 'light', 'dark'] as const;
+/** "system" follows the browser's light or dark mode; M11 adds the fixed themes. */
+export const THEMES = ['system', 'light', 'dark', ...FIXED_THEME_IDS] as const;
 export type Theme = (typeof THEMES)[number];
 /** KDBX group ids are base64 UUIDs. */
 const GROUP_ID = /^[A-Za-z0-9+/]{22}==$/;

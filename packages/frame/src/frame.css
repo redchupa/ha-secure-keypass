@@ -32,14 +32,15 @@ body {
     'Noto Sans KR',
     'Apple SD Gothic Neo',
     sans-serif;
-  font-size: 15px;
+  /* M11: text size from the appearance settings (rem in components follows). */
+  font-size: calc(15px * var(--haskp-font-scale, 1));
   line-height: 1.45;
 }
 
 /* Compact mode (M7, KeePassXC GUI_CompactMode): components read these. */
 html[data-density='compact'],
 html[data-density='compact'] body {
-  font-size: 14px;
+  font-size: calc(14px * var(--haskp-font-scale, 1));
   line-height: 1.35;
 }
 
@@ -49,6 +50,31 @@ html[data-density='compact'] {
   --haskp-input-pad: 4px 8px;
   --haskp-cell-pad: 2px 8px;
   --haskp-item: 26px;
+}
+
+/* M11: roomier rows and larger touch targets. */
+html[data-density='comfortable'] {
+  --haskp-control: 44px;
+  --haskp-input: 46px;
+  --haskp-input-pad: 11px 14px;
+  --haskp-cell-pad: 12px 12px;
+  --haskp-item: 40px;
+}
+
+/*
+ * M11 motion: components multiply every duration by --haskp-motion, so the
+ * system's "reduce motion" and the "animations" setting stop them all.
+ */
+:root {
+  --haskp-motion: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --haskp-motion: 0;
+  }
+}
+html[data-motion='reduced'] {
+  --haskp-motion: 0;
 }
 
 .boot {

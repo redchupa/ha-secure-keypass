@@ -327,7 +327,11 @@
       "one": "Imported {count} setting",
       "other": "Imported {count} settings"
     },
-    "import_invalid": "This is not a settings file from HA Secure KeyPass."
+    "import_invalid": "This is not a settings file from HA Secure KeyPass.",
+    "tab_general": "General",
+    "tab_appearance": "Appearance",
+    "tab_display": "Display and editing",
+    "tab_browsers": "Browsers and data"
   },
   "sync": {
     "saved": "Saved",
@@ -356,7 +360,9 @@
   "clipboard": {
     "copied": "Copied. The clipboard is cleared in {seconds} s.",
     "copied_no_clear": "Copied.",
-    "failed": "Could not copy. Select the text and copy it manually."
+    "failed": "Could not copy. Select the text and copy it manually.",
+    "clears_in": "Clipboard clears in {seconds} s",
+    "clear_now": "Clear now"
   },
   "errors": {
     "generic": "Something went wrong. Try again.",
@@ -1483,5 +1489,62 @@
     "open_list": "Open vaults",
     "shared": "(shared)",
     "unsaved": "(not saved yet)"
+  },
+  "appearance": {
+    "theme": "Theme",
+    "theme_hint": "A choice applies at once and is saved to your Home Assistant account, so your other devices get it too.",
+    "theme_ha": "Home Assistant",
+    "theme_auto": "Automatic",
+    "theme_midnight": "Midnight",
+    "theme_aurora": "Aurora",
+    "theme_neon": "Neon",
+    "theme_graphite": "Graphite",
+    "theme_forest": "Forest",
+    "theme_paper": "Paper",
+    "theme_glacier": "Glacier",
+    "theme_sakura": "Sakura",
+    "theme_contrast": "High contrast",
+    "light": "Light",
+    "dark": "Dark",
+    "when_light": "When light",
+    "when_dark": "When dark",
+    "auto_hint": "Follows the dark mode of Home Assistant (or of your device, if Home Assistant follows it).",
+    "accent": "Accent colour",
+    "accent_theme": "Use the theme’s colour",
+    "accent_adjusted": "Adjusted so that text stays readable",
+    "radius": "Corners",
+    "radius_sharp": "Square",
+    "radius_normal": "Standard",
+    "radius_round": "Round",
+    "density": "Density",
+    "density_compact": "Compact",
+    "density_normal": "Standard",
+    "density_comfortable": "Spacious",
+    "font_scale": "Text size",
+    "list_style": "Entry list",
+    "list_rows": "Rows",
+    "list_cards": "Cards",
+    "animations": "Animations (off while the system asks for reduced motion)",
+    "undo": "Undo changes",
+    "reset": "Default look"
+  },
+  "favorites": {
+    "title": "Quick access",
+    "favorites": "Favourites",
+    "recent": "Recently used",
+    "toggle": "Favourite: {title}",
+    "add": "Add to favourites",
+    "remove": "Remove from favourites"
+  },
+  "score": {
+    "title": "Security score",
+    "none": "No passwords yet",
+    "band_good": "All passwords look good",
+    "band_fair": "Room to improve",
+    "band_low": "Needs attention",
+    "issues": {
+      "one": "{count} password to fix",
+      "other": "{count} passwords to fix"
+    }
   }
 }

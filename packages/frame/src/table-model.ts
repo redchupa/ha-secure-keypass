@@ -64,3 +64,17 @@ export function hostOf(url: string): string {
     return url;
   }
 }
+
+/** How many entries "Recent" lists (M11). */
+export const RECENT_LIMIT = 20;
+
+/**
+ * Entries used last (copied, revealed, filled, edited: KeePass's access
+ * time), newest first; never-used ones are left out.
+ */
+export function recentEntries<T extends { accessed: number; usageCount: number }>(rows: T[]): T[] {
+  return rows
+    .filter((entry) => entry.usageCount > 0 && entry.accessed > 0)
+    .sort((a, b) => b.accessed - a.accessed)
+    .slice(0, RECENT_LIMIT);
+}

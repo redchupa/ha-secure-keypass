@@ -1,0 +1,309 @@
+/**
+ * Panel e2e for M11, themes and appearance: the theme gallery applies a
+ * theme at once and saves it to the Home Assistant user, "Automatic" follows
+ * Home Assistant's dark mode, an accent colour that would be unreadable is
+ * adjusted (and the panel says so), "Undo changes" brings the opening look
+ * back, density, corners, text size and the card list change the layout,
+ * and the audit in e2e/a11y.ts passes in a light, a dark and the
+ * high-contrast theme. Every test also fails on a CSP violation in the frame.
+ */
+import type { Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { expect, test, type FrameLocator, type Locator, type Page } from '@playwright/test';
+import { expectAccessible } from './a11y';
+import { startServer } from './server.mjs';
+
+const MASTER = 'copper lantern drifts 4 slow rivers';
+
+let server: Server;
+let port = 0;
+const base = () => `http://127.0.0.1:${port}`;
+let cspErrors: string[] = [];
+
+test.beforeAll(async () => {
+  server = (await startServer(0)) as Server;
+  port = (server.address() as AddressInfo).port;
+});
+
+test.afterAll(() => {
+  server.close();
+});
+
+test.beforeEach(({ page }) => {
+  cspErrors = [];
+  page.on('console', (message) => {
+    if (/Content Security Policy|Refused to/i.test(message.text())) cspErrors.push(message.text());
+  });
+});
+
+test.afterEach(() => {
+  expect(cspErrors).toEqual([]);
+});
+
+// ---------------------------------------------------------------- helpers
+
+function fake<T>(page: Page, method: string, ...args: unknown[]): Promise<T> {
+  return page.evaluate(
+    ([name, params]) =>
+      (window as unknown as { __fake: Record<string, (...a: unknown[]) => unknown> }).__fake[
+        name as string
+      ]!(...(params as unknown[])),
+    [method, args] as const,
+  ) as Promise<T>;
+}
+
+const frame = (page: Page): FrameLocator => page.frameLocator('ha-secure-keypass-panel iframe');
+const prefs = (page: Page) => fake<Record<string, unknown>>(page, 'prefs');
+
+async function createVault(page: Page, path = '/'): Promise<FrameLocator> {
+  await page.goto(`${base()}${path}`);
+  const f = frame(page);
+  await f.locator('#password').fill(MASTER);
+  await f.locator('#confirm').fill(MASTER);
+  await f.getByRole('checkbox').check();
+  await f.getByRole('button', { name: 'Create vault' }).click();
+  await f.locator('#kit-dialog').getByRole('button', { name: 'Later' }).click();
+  await expect(f.getByText('No logins yet. Add your first one.')).toBeVisible();
+  return f;
+}
+
+async function addLogin(f: FrameLocator, title: string, url: string): Promise<void> {
+  await f.locator('#add').click();
+  const dialog = f.locator('#entry-dialog');
+  await dialog.locator('input[name="title"]').fill(title);
+  await dialog.locator('input[name="url"]').fill(url);
+  await dialog.locator('input[name="username"]').fill('user@example.com');
+  await dialog.locator('input[name="password"]').fill('correct-horse-battery-9');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toHaveCount(0);
+}
+
+async function openAppearance(f: FrameLocator): Promise<Locator> {
+  await f.getByRole('button', { name: 'Settings', exact: true }).click();
+  const settings = f.locator('#settings-dialog');
+  await settings.getByRole('tab', { name: 'Appearance' }).click();
+  await expect(settings.locator('#as-panel-appearance')).toBeVisible();
+  return settings;
+}
+
+/** A computed custom property (or property) of the frame's root element. */
+function rootStyle(f: FrameLocator, name: string): Promise<string> {
+  return f
+    .locator('html')
+    .evaluate((root, prop) => getComputedStyle(root).getPropertyValue(prop).trim(), name);
+}
+
+/** The background the vault list actually shows (the page behind it). */
+const bodyBackground = (f: FrameLocator) =>
+  f.locator('body').evaluate((body) => getComputedStyle(body).backgroundColor);
+
+// ------------------------------------------------------------------ tests
+
+test('the theme gallery applies a theme at once and saves it to the user', async ({ page }) => {
+  const f = await createVault(page);
+  const html = f.locator('html');
+  await expect(html).toHaveAttribute('data-theme-id', 'ha');
+  const haBackground = await bodyBackground(f);
+
+  const settings = await openAppearance(f);
+  // Ten choices: Home Assistant, automatic and the nine fixed themes.
+  await expect(settings.locator('[data-theme-choice]')).toHaveCount(11);
+  await settings.locator('[data-theme-choice="midnight"]').click();
+  await expect(html).toHaveAttribute('data-theme-id', 'midnight');
+  await expect(html).toHaveAttribute('data-theme', 'dark');
+  expect(await bodyBackground(f)).toBe('rgb(10, 15, 30)');
+  await expect.poll(async () => (await prefs(page)).theme).toBe('midnight');
+  expect(await rootStyle(f, '--haskp-hero-from')).toBe('#1d3b8a');
+
+  // Locked, the panel keeps the theme (it comes with the settings, not the vault).
+  await settings.getByRole('button', { name: 'Cancel' }).click();
+  await f.locator('#lock').click();
+  await expect(f.getByRole('button', { name: 'Unlock', exact: true })).toBeVisible();
+  await expect(f.locator('html')).toHaveAttribute('data-theme-id', 'midnight');
+  await f.locator('#password').fill(MASTER);
+  await f.locator('#password').press('Enter');
+  await expect(f.locator('#lock')).toBeVisible();
+
+  // Undo goes back to the look the dialog opened with.
+  const again = await openAppearance(f);
+  await again.locator('[data-theme-choice="paper"]').click();
+  await expect(f.locator('html')).toHaveAttribute('data-theme-id', 'paper');
+  await expect(f.locator('html')).toHaveAttribute('data-theme', 'light');
+  await again.locator('#appearance-undo').click();
+  await expect(f.locator('html')).toHaveAttribute('data-theme-id', 'midnight');
+  await expect.poll(async () => (await prefs(page)).theme).toBe('midnight');
+  await expect(again.locator('#appearance-undo')).toBeDisabled();
+
+  // "Default look" is Home Assistant's theme again.
+  await again.locator('#appearance-reset').click();
+  await expect(f.locator('html')).toHaveAttribute('data-theme-id', 'ha');
+  expect(await bodyBackground(f)).toBe(haBackground);
+  await expect.poll(async () => (await prefs(page)).theme).toBe('ha');
+});
+
+test('automatic follows the dark mode of Home Assistant', async ({ page }) => {
+  const f = await createVault(page);
+  const settings = await openAppearance(f);
+  await settings.locator('[data-theme-choice="auto"]').click();
+  await settings.locator('select[name="appearance-theme_light"]').selectOption('glacier');
+  await settings.locator('select[name="appearance-theme_dark"]').selectOption('aurora');
+  await expect(f.locator('html')).toHaveAttribute('data-theme-id', 'glacier');
+  await expect.poll(async () => (await prefs(page)).theme_dark).toBe('aurora');
+
+  await fake(page, 'setDark', true);
+  await expect(f.locator('html')).toHaveAttribute('data-theme-id', 'aurora');
+  await expect(f.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await fake(page, 'setDark', false);
+  await expect(f.locator('html')).toHaveAttribute('data-theme-id', 'glacier');
+});
+
+test('an accent colour is kept readable and the panel says when it changed it', async ({
+  page,
+}) => {
+  const f = await createVault(page);
+  const settings = await openAppearance(f);
+  await settings.locator('[data-theme-choice="paper"]').click();
+  const accent = settings.locator('#appearance-accent');
+
+  // A dark blue reads well on paper: used as it is.
+  await accent.fill('#1d3a8f');
+  await expect.poll(async () => (await prefs(page)).accent).toBe('#1d3a8f');
+  expect(await rootStyle(f, '--haskp-primary-fill')).toBe('#1d3a8f');
+  await expect(settings.locator('#accent-adjusted')).toHaveCount(0);
+
+  // Pale yellow does not: the panel darkens it and says so.
+  await accent.fill('#fff176');
+  await expect.poll(async () => (await prefs(page)).accent).toBe('#fff176');
+  await expect(settings.locator('#accent-adjusted')).toBeVisible();
+  expect(await rootStyle(f, '--haskp-primary')).not.toBe('#fff176');
+
+  await settings.locator('#appearance-accent-reset').click();
+  await expect.poll(async () => (await prefs(page)).accent).toBe('');
+  expect(await rootStyle(f, '--haskp-primary-fill')).toBe('#2d55c8');
+});
+
+test('density, corners, text size, motion and the card list', async ({ page }) => {
+  const f = await createVault(page);
+  await addLogin(f, 'Example Shop', 'https://shop.example.com');
+  await addLogin(f, 'Example Mail', 'https://mail.example.com');
+  const html = f.locator('html');
+  const fontSize = () => html.evaluate((root) => getComputedStyle(root).fontSize);
+  expect(await fontSize()).toBe('15px');
+
+  const settings = await openAppearance(f);
+  await settings.getByRole('radio', { name: 'Spacious' }).check();
+  await expect(html).toHaveAttribute('data-density', 'comfortable');
+  await settings.getByRole('radio', { name: 'Compact' }).check();
+  await expect(html).toHaveAttribute('data-density', 'compact');
+  // M7's switch follows, so an older panel shows the same.
+  await expect.poll(async () => (await prefs(page)).compact).toBe(true);
+
+  await settings.getByRole('radio', { name: 'Round' }).check();
+  expect(await rootStyle(f, '--haskp-radius')).toBe('20px');
+  await settings.getByRole('radio', { name: '125%' }).check();
+  await expect.poll(fontSize).toBe('17.5px');
+
+  await settings.locator('#appearance-animations').uncheck();
+  await expect(html).toHaveAttribute('data-motion', 'reduced');
+  expect(await rootStyle(f, '--haskp-motion')).toBe('0');
+
+  await settings.getByRole('radio', { name: 'Cards' }).check();
+  await expect.poll(async () => (await prefs(page)).list_style).toBe('cards');
+  await settings.getByRole('button', { name: 'Cancel' }).click();
+  const table = f.locator('table[role="grid"]');
+  await expect(table).toHaveClass(/cards/);
+  // Cards sit side by side, and the rows keep working as rows.
+  const boxes = await f
+    .locator('tbody tr[data-entry]')
+    .evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().top));
+  expect(boxes).toHaveLength(2);
+  expect(Math.abs(boxes[0]! - boxes[1]!)).toBeLessThan(2);
+  await f.locator('tbody tr[data-entry]').first().click();
+  await expect(f.locator('tbody tr[data-entry]').first()).toHaveAttribute('aria-selected', 'true');
+
+  const saved = await prefs(page);
+  expect(saved).toMatchObject({
+    density: 'compact',
+    radius: 'round',
+    font_scale: 125,
+    animations: false,
+    list_style: 'cards',
+  });
+});
+
+for (const theme of ['paper', 'midnight', 'contrast'] as const) {
+  test(`the panel passes the accessibility audit in the ${theme} theme`, async ({ page }) => {
+    const f = await createVault(page);
+    await addLogin(f, 'Example Shop', 'https://shop.example.com');
+    const settings = await openAppearance(f);
+    await settings.locator(`[data-theme-choice="${theme}"]`).click();
+    await expect(f.locator('html')).toHaveAttribute('data-theme-id', theme);
+    await expectAccessible(f, `appearance settings (${theme})`);
+    await settings.getByRole('tab', { name: 'General' }).click();
+    await expectAccessible(f, `general settings (${theme})`);
+    await settings.getByRole('button', { name: 'Cancel' }).click();
+    await f.locator('tbody tr[data-entry]').first().click();
+    await expectAccessible(f, `vault (${theme})`);
+    await f.locator('#lock').click();
+    await expect(f.getByRole('button', { name: 'Unlock', exact: true })).toBeVisible();
+    await expectAccessible(f, `unlock (${theme})`);
+  });
+}
+
+// ---------------------------------------------------------------- step 2
+
+test('header band, security score, site avatars, favourites, recent and the clipboard countdown (M11 step 2)', async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: base() });
+  const f = await createVault(page);
+  await addLogin(f, 'Shop', 'https://shop.example.com');
+  await addLogin(f, 'Mail', 'https://mail.example.org');
+
+  // The band names the vault and scores it; both logins share one password,
+  // so the score points at the health check.
+  const hero = f.locator('#vault-hero');
+  await expect(hero.getByRole('heading')).not.toBeEmpty();
+  const score = hero.locator('#security-score');
+  await expect(score).toContainText('Security score');
+  await expect(score).toContainText('2 passwords to fix');
+  await score.click();
+  await expect(f.getByRole('dialog', { name: /Reports/ })).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  // Letter avatars from the address, the same colour for every page of a site.
+  const avatars = f.locator('tbody .avatar');
+  await expect(avatars).toHaveCount(2);
+  await expect(avatars.first()).toHaveText(/[MS]/);
+
+  // Favourites: the star marks the entry and the sidebar lists it.
+  const shopRow = f.locator('tbody tr', { hasText: 'Shop' });
+  await shopRow.hover();
+  await shopRow.getByRole('button', { name: 'Favourite: Shop' }).click();
+  await expect(shopRow.getByRole('button', { name: 'Favourite: Shop' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await f.locator('[data-quick="favorites"] button').click();
+  await expect(f.locator('tbody tr')).toHaveCount(1);
+  await expect(f.locator('tbody tr')).toContainText('Shop');
+
+  // Copying a password counts as a use: "Recently used" lists it, and the
+  // countdown shows until the clipboard is cleared ("Clear now" clears it).
+  await f.locator('[data-group] button.label').first().click();
+  await f
+    .locator('tbody tr', { hasText: 'Mail' })
+    .getByRole('button', { name: 'Copy password' })
+    .click();
+  const countdown = f.locator('#clipboard-countdown');
+  await expect(countdown).toContainText(/Clipboard clears in \d+ s/);
+  await f.locator('[data-quick="recent"] button').click();
+  await expect(f.locator('tbody tr')).toHaveCount(1);
+  await expect(f.locator('tbody tr')).toContainText('Mail');
+  await countdown.getByRole('button', { name: 'Clear now' }).click();
+  await expect(countdown).toHaveCount(0);
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('');
+
+  await expectAccessible(f, 'vault with the header band');
+});

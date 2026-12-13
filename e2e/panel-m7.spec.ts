@@ -64,7 +64,11 @@ test('compact mode, the cover while the window is inactive and the settings file
 
   await f.getByRole('button', { name: 'Settings', exact: true }).click();
   const settings = f.locator('#settings-dialog');
-  await settings.getByLabel('Compact mode (smaller rows and buttons)').check();
+  // M11: compact is one of the densities on the Appearance tab, applied at once.
+  await settings.getByRole('tab', { name: 'Appearance' }).click();
+  await settings.getByRole('radio', { name: 'Compact' }).check();
+  await expect(html).toHaveAttribute('data-density', 'compact');
+  await settings.getByRole('tab', { name: 'Display and editing' }).click();
   await settings.getByLabel('Hide the vault while this window is not active').check();
   await settings.getByRole('button', { name: 'Save' }).click();
   await expect(settings).toHaveCount(0);
@@ -87,6 +91,7 @@ test('compact mode, the cover while the window is inactive and the settings file
 
   // The settings file holds the preferences only, and brings them back.
   await f.getByRole('button', { name: 'Settings', exact: true }).click();
+  await settings.getByRole('tab', { name: 'Browsers and data' }).click();
   const download = page.waitForEvent('download');
   await settings.locator('#export-settings').click();
   const file = await download;
@@ -96,13 +101,16 @@ test('compact mode, the cover while the window is inactive and the settings file
   expect(JSON.stringify(saved)).toContain('"compact":true');
   expect(text).not.toContain(MASTER);
 
-  await settings.getByLabel('Compact mode (smaller rows and buttons)').uncheck();
+  await settings.getByRole('tab', { name: 'Appearance' }).click();
+  await settings.locator('input[name="appearance-density"][value="normal"]').check();
+  await settings.getByRole('tab', { name: 'Display and editing' }).click();
   await settings.getByLabel('Hide the vault while this window is not active').uncheck();
   await settings.getByRole('button', { name: 'Save' }).click();
   await expect(html).not.toHaveAttribute('data-density', 'compact');
   await expect.poll(async () => (await prefs(page)).compact).toBe(false);
 
   await f.getByRole('button', { name: 'Settings', exact: true }).click();
+  await settings.getByRole('tab', { name: 'Browsers and data' }).click();
   await settings.locator('#import-settings').setInputFiles({
     name: 'ha-secure-keypass-settings.json',
     mimeType: 'application/json',
@@ -114,6 +122,7 @@ test('compact mode, the cover while the window is inactive and the settings file
 
   // Something that is not a settings file changes nothing.
   await f.getByRole('button', { name: 'Settings', exact: true }).click();
+  await settings.getByRole('tab', { name: 'Browsers and data' }).click();
   await settings.locator('#import-settings').setInputFiles({
     name: 'notes.json',
     mimeType: 'application/json',

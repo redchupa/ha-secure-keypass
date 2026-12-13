@@ -89,7 +89,7 @@
 | 사용자명·비밀번호·메모 숨김 | `Config::GUI_Hide*`, `Security_HideNotes` | ✅ | M3 | 비밀번호 숨김은 M1부터 기본 · `tests/test_websocket_api.py` |
 | 잠금 해제 시 만료(임박) 항목 표시 | `Config::GUI_ShowExpiredEntriesOnDatabaseUnlock` | ✅ | M3 | 기본 3일 전 · `packages/frame/test/controller-m3.test.ts` |
 | 테마 | `src/gui/styles/` | 🔁 | M1 | Home Assistant 테마 색을 따른다 |
-| 컴팩트 모드 | `Config::GUI_CompactMode` | ✅ | M7 | 앱 설정 `compact`(행·버튼을 작게, 서버 `prefs`에 저장) · `e2e/panel-m7.spec.ts`, `tests/test_invariants.py` |
+| 컴팩트 모드 | `Config::GUI_CompactMode` | ✅ | M7 | 앱 설정 `compact`(행·버튼을 작게, 서버 `prefs`에 저장), M11부터 앱 설정 › 모양의 간격(컴팩트·기본·여유) · `e2e/panel-m7.spec.ts`, `e2e/panel-m11.spec.ts`, `tests/test_invariants.py` |
 | 키보드 단축키 | `docs/topics/KeyboardShortcuts.adoc` | ✅ | M3, M7 | 프레임 안에서 동작. M7: 키보드만으로 전체 흐름(메뉴·탭은 화살표, 창을 닫으면 초점 복귀) · `e2e/a11y.spec.ts` |
 | 더블클릭 복사 | `Config::Security_EnableCopyOnDoubleClick` | ✅ | M3 | 기본 꺼짐 |
 | 언어 선택 | `Config::GUI_Language` | ✅ | M1 | 자동(HA 언어)·직접 선택, 새로고침 없이 · `e2e/panel.spec.ts` |

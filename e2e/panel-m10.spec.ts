@@ -140,6 +140,7 @@ const typeOf = (entry: kdbxweb.KdbxEntry) => entry.customData?.get('HASKP_TYPE')
 async function allowPreviewPasswords(f: FrameLocator): Promise<void> {
   await f.getByRole('button', { name: 'Settings', exact: true }).click();
   const settings = f.locator('#settings-dialog');
+  await settings.getByRole('tab', { name: 'Display and editing' }).click();
   await settings.getByLabel('Never show the password in the preview pane').uncheck();
   await settings.getByRole('button', { name: 'Save' }).click();
   await expect(settings).toHaveCount(0);

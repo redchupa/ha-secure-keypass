@@ -4,6 +4,7 @@ export * from './benchmark';
 export * from './browser-options';
 export * from './entries';
 export * from './entry-data';
+export * from './favorites';
 export * from './groups';
 export * from './item-fill';
 export * from './item-types';

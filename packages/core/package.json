@@ -12,6 +12,8 @@
     "./sync": "./src/sync/index.ts",
     "./frame-protocol": "./src/frame-protocol.ts",
     "./contrast": "./src/contrast.ts",
+    "./theme": "./src/theme/index.ts",
+    "./theme/avatar": "./src/theme/avatar.ts",
     "./i18n": "./src/i18n/index.ts",
     "./i18n/catalogs": "./src/i18n/catalogs.ts",
     "./generator": "./src/generator/index.ts",

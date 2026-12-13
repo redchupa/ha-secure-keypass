@@ -320,7 +320,11 @@
     "imported": {
       "other": "{count} 件の設定をインポートしました"
     },
-    "import_invalid": "これは HA Secure KeyPass の設定ファイルではありません。"
+    "import_invalid": "これは HA Secure KeyPass の設定ファイルではありません。",
+    "tab_general": "一般",
+    "tab_appearance": "外観",
+    "tab_display": "表示と編集",
+    "tab_browsers": "ブラウザーとデータ"
   },
   "sync": {
     "saved": "保存済み",
@@ -348,7 +352,9 @@
   "clipboard": {
     "copied": "コピーしました。クリップボードは {seconds} 秒後に消去されます。",
     "copied_no_clear": "コピーしました。",
-    "failed": "コピーできませんでした。テキストを選択して手動でコピーしてください。"
+    "failed": "コピーできませんでした。テキストを選択して手動でコピーしてください。",
+    "clears_in": "{seconds} 秒後にクリップボードを消去",
+    "clear_now": "今すぐ消去"
   },
   "errors": {
     "generic": "問題が発生しました。もう一度お試しください。",
@@ -1467,5 +1473,61 @@
     "open_list": "開いている保管庫",
     "shared": "（共有）",
     "unsaved": "（未保存）"
+  },
+  "appearance": {
+    "theme": "テーマ",
+    "theme_hint": "選ぶとすぐに適用され、Home Assistant アカウントに保存されるため、ほかの端末にも反映されます。",
+    "theme_ha": "Home Assistant",
+    "theme_auto": "自動",
+    "theme_midnight": "ミッドナイト",
+    "theme_aurora": "オーロラ",
+    "theme_neon": "ネオン",
+    "theme_graphite": "グラファイト",
+    "theme_forest": "フォレスト",
+    "theme_paper": "ペーパー",
+    "theme_glacier": "グレイシャー",
+    "theme_sakura": "桜",
+    "theme_contrast": "ハイコントラスト",
+    "light": "ライト",
+    "dark": "ダーク",
+    "when_light": "ライトのとき",
+    "when_dark": "ダークのとき",
+    "auto_hint": "Home Assistant のダークモードに従います(Home Assistant が端末に従う設定なら端末の設定)。",
+    "accent": "アクセントカラー",
+    "accent_theme": "テーマの色を使う",
+    "accent_adjusted": "文字が読みやすいように調整しました",
+    "radius": "角",
+    "radius_sharp": "四角",
+    "radius_normal": "標準",
+    "radius_round": "丸く",
+    "density": "密度",
+    "density_compact": "コンパクト",
+    "density_normal": "標準",
+    "density_comfortable": "ゆったり",
+    "font_scale": "文字サイズ",
+    "list_style": "エントリー一覧",
+    "list_rows": "行",
+    "list_cards": "カード",
+    "animations": "アニメーション(システムで視差効果を減らす設定のときはオフ)",
+    "undo": "変更を元に戻す",
+    "reset": "既定の外観に戻す"
+  },
+  "favorites": {
+    "title": "クイックアクセス",
+    "favorites": "お気に入り",
+    "recent": "最近使用",
+    "toggle": "お気に入り: {title}",
+    "add": "お気に入りに追加",
+    "remove": "お気に入りから外す"
+  },
+  "score": {
+    "title": "セキュリティスコア",
+    "none": "まだパスワードがありません",
+    "band_good": "すべてのパスワードが良好です",
+    "band_fair": "改善の余地があります",
+    "band_low": "確認が必要です",
+    "issues": {
+      "other": "見直すパスワード {count} 件"
+    }
   }
 }

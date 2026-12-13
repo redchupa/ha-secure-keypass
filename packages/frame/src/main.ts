@@ -10,7 +10,7 @@ import { FrameController } from './controller';
 import { saveFile } from './download';
 import { translator } from './i18n';
 import { connectToShell } from './shell-link';
-import { applyTheme } from './theme';
+import { appearance } from './appearance';
 import { FrameApp } from './ui/app';
 
 const app = document.getElementById('app')!;
@@ -39,8 +39,8 @@ async function boot(): Promise<void> {
   message('frame.waiting_for_shell');
 
   const { init, link } = await connectToShell(window);
-  applyTheme(init.theme);
-  link.listen({ theme: (theme) => applyTheme(theme) });
+  appearance.setHaTheme(init.theme);
+  link.listen({ theme: (theme) => appearance.setHaTheme(theme) });
 
   const controller = new FrameController({
     link,

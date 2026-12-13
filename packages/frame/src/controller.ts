@@ -80,8 +80,10 @@ import {
   passkeyReport,
   removeBrowserSettings,
   statsWarnings,
+  securityScore,
   summaryOf,
   vaultStats,
+  type SecurityScore,
   type BrowserStatsItem,
   type HealthOptions,
   type HealthReport,
@@ -252,6 +254,8 @@ export interface FrameState {
   /** Custom icon id → data URL (PNG). */
   iconUrls: Record<string, string>;
   commonUserNames: string[];
+  /** Security score of the open vault (M11 header band); null until computed. */
+  security: SecurityScore | null;
   /** KDBX version of the open vault, e.g. 4.0 (3.1 gets an upgrade notice). */
   vaultVersion: { major: number; minor: number } | null;
   /** Entries that expired or expire soon, counted when the vault was unlocked. */
@@ -454,6 +458,8 @@ export function decodeBundle(text: string): SealedBundle {
 const PUSH_DEBOUNCE_MS = 300;
 /** Statistics for Home Assistant wait until edits settle (M6). */
 export const STATS_DEBOUNCE_MS = 3_000;
+/** The security score waits this long after the last change (M11). */
+export const SCORE_DEBOUNCE_MS = 400;
 /** HIBP ranges asked at once. */
 export const HIBP_CONCURRENCY = 4;
 const RETRY_DELAYS_MS = [5_000, 15_000, 30_000, 60_000, 300_000];
@@ -543,6 +549,7 @@ export class FrameController {
   #idleTimer: ReturnType<typeof setInterval> | undefined;
   #lastActivity: number;
   #statsTimer: ReturnType<typeof setTimeout> | undefined;
+  #scoreTimer: ReturnType<typeof setTimeout> | undefined;
   readonly #statsDelayMs: number;
   /** The last statistics sent for the open vault (only changes are sent). */
   #lastStats = '';
@@ -580,6 +587,7 @@ export class FrameController {
       savedSearches: {},
       iconUrls: {},
       commonUserNames: [],
+      security: null,
       vaultVersion: null,
       expiringCount: 0,
       sync: 'saved',
@@ -837,6 +845,7 @@ export class FrameController {
   #clearVaultView(): void {
     clearTimeout(this.#pushTimer);
     clearTimeout(this.#statsTimer);
+    clearTimeout(this.#scoreTimer);
     this.#qualityCache.clear();
     this.#entropyCache.clear();
     this.#iconCache.clear();
@@ -850,6 +859,7 @@ export class FrameController {
       savedSearches: {},
       iconUrls: {},
       commonUserNames: [],
+      security: null,
       vaultVersion: null,
       expiringCount: 0,
       backups: null,
@@ -1212,6 +1222,22 @@ export class FrameController {
       vaultVersion: { major: db.versionMajor, minor: db.versionMinor },
     });
     this.#scheduleStats();
+    this.#scheduleScore();
+  }
+
+  /**
+   * The header band's security score (M11). zxcvbn per entry costs time on a
+   * large vault, so it runs once the changes settle; entropy is cached per
+   * entry and modification time.
+   */
+  #scheduleScore(): void {
+    clearTimeout(this.#scoreTimer);
+    const session = this.#session;
+    if (!session) return;
+    this.#scoreTimer = setTimeout(() => {
+      if (this.#session !== session) return;
+      this.#set({ security: securityScore(session.client.db, this.#reportOptions()) });
+    }, SCORE_DEBOUNCE_MS);
   }
 
   /** After a local change (entry ids name what changed here, for merges). */
@@ -1291,7 +1317,45 @@ export class FrameController {
 
   async copyField(id: string, field: 'UserName' | 'Password' | 'URL'): Promise<boolean> {
     this.touch();
-    return this.copyText(this.resolvedField(id, field), field === 'Password');
+    const ok = await this.copyText(this.resolvedField(id, field), field === 'Password');
+    if (ok) this.markUsed(id);
+    return ok;
+  }
+
+  /**
+   * Records a use of an entry (copy, reveal): KeePass's access time and
+   * usage count, for "Recent". Not an edit: the vault is not marked changed
+   * and nothing is uploaded for it (M11; PLAN.md M11 step 2).
+   */
+  markUsed(id: string): void {
+    if (this.readOnly || !this.#session) return;
+    const entry = vault.findAnyEntry(this.#db, id);
+    if (!entry) return;
+    vault.touchEntry(entry, new Date(this.#now()));
+    this.#refresh();
+  }
+
+  /** Marks or unmarks a favourite (`HASKP_FAVORITE`, kept by KeePassXC). */
+  setFavorite(id: string, favorite: boolean): boolean {
+    if (this.readOnly || !this.#session) return false;
+    const entry = vault.findAnyEntry(this.#db, id);
+    if (!entry || !vault.setFavorite(entry, favorite)) return false;
+    this.#changed([id]);
+    return true;
+  }
+
+  /** When the copied secret leaves the clipboard (ms), or null. */
+  get clipboardClearAt(): number | null {
+    return this.#clipboard.clearAt;
+  }
+
+  onClipboardChange(listener: () => void): () => void {
+    return this.#clipboard.onChange(listener);
+  }
+
+  /** "Clear now" on the countdown. */
+  async clearClipboard(): Promise<void> {
+    await this.#clipboard.clear();
   }
 
   /** Copies a custom attribute (protected ones clear like passwords). */
@@ -1461,7 +1525,9 @@ export class FrameController {
 
   async copyTotp(id: string): Promise<boolean> {
     const code = await this.totpCode(id);
-    return code ? this.copyText(code, true) : false;
+    const ok = code ? await this.copyText(code, true) : false;
+    if (ok) this.markUsed(id);
+    return ok;
   }
 
   // ------------------------------------------------------------ groups
@@ -3358,6 +3424,25 @@ export class FrameController {
       this.#notice({ key: errorKey(caught), tone: 'error' });
       return false;
     }
+  }
+
+  /**
+   * Appearance (M11): shown at once, then saved. While a colour is being
+   * picked the view follows without saving (`save: false`); a save that
+   * fails puts those settings back.
+   */
+  async setAppearance(patch: Partial<Prefs>, save = true): Promise<boolean> {
+    const before = this.#state.prefs;
+    this.#set({ prefs: { ...before, ...patch } });
+    if (!save) return true;
+    const ok = await this.savePrefs(patch, true);
+    if (!ok) {
+      const restore = Object.fromEntries(
+        Object.keys(patch).map((key) => [key, before[key as keyof Prefs]]),
+      );
+      this.#set({ prefs: { ...this.#state.prefs, ...restore } });
+    }
+    return ok;
   }
 
   /** Saves the panel settings as a file (M7). They hold no secrets. */

@@ -320,7 +320,11 @@
     "imported": {
       "other": "已导入 {count} 项设置"
     },
-    "import_invalid": "这不是 HA Secure KeyPass 的设置文件。"
+    "import_invalid": "这不是 HA Secure KeyPass 的设置文件。",
+    "tab_general": "常规",
+    "tab_appearance": "外观",
+    "tab_display": "显示与编辑",
+    "tab_browsers": "浏览器与数据"
   },
   "sync": {
     "saved": "已保存",
@@ -348,7 +352,9 @@
   "clipboard": {
     "copied": "已复制。剪贴板将在 {seconds} 秒后清除。",
     "copied_no_clear": "已复制。",
-    "failed": "无法复制。请选中文本后手动复制。"
+    "failed": "无法复制。请选中文本后手动复制。",
+    "clears_in": "{seconds} 秒后清除剪贴板",
+    "clear_now": "立即清除"
   },
   "errors": {
     "generic": "出错了。请重试。",
@@ -1467,5 +1473,61 @@
     "open_list": "已打开的密码库",
     "shared": "（共享）",
     "unsaved": "（尚未保存）"
+  },
+  "appearance": {
+    "theme": "主题",
+    "theme_hint": "选择后立即生效，并保存到你的 Home Assistant 账户，其他设备也会使用相同外观。",
+    "theme_ha": "Home Assistant",
+    "theme_auto": "自动",
+    "theme_midnight": "午夜",
+    "theme_aurora": "极光",
+    "theme_neon": "霓虹",
+    "theme_graphite": "石墨",
+    "theme_forest": "森林",
+    "theme_paper": "纸张",
+    "theme_glacier": "冰川",
+    "theme_sakura": "樱花",
+    "theme_contrast": "高对比度",
+    "light": "浅色",
+    "dark": "深色",
+    "when_light": "浅色时",
+    "when_dark": "深色时",
+    "auto_hint": "跟随 Home Assistant 的深色模式(如果 Home Assistant 跟随设备,则跟随设备)。",
+    "accent": "强调色",
+    "accent_theme": "使用主题颜色",
+    "accent_adjusted": "已调整以保持文字清晰可读",
+    "radius": "圆角",
+    "radius_sharp": "直角",
+    "radius_normal": "标准",
+    "radius_round": "圆润",
+    "density": "密度",
+    "density_compact": "紧凑",
+    "density_normal": "标准",
+    "density_comfortable": "宽松",
+    "font_scale": "文字大小",
+    "list_style": "条目列表",
+    "list_rows": "行",
+    "list_cards": "卡片",
+    "animations": "动画(系统要求减少动态效果时关闭)",
+    "undo": "撤销更改",
+    "reset": "恢复默认外观"
+  },
+  "favorites": {
+    "title": "快速访问",
+    "favorites": "收藏",
+    "recent": "最近使用",
+    "toggle": "收藏:{title}",
+    "add": "加入收藏",
+    "remove": "取消收藏"
+  },
+  "score": {
+    "title": "安全评分",
+    "none": "还没有密码",
+    "band_good": "所有密码状况良好",
+    "band_fair": "仍有改进空间",
+    "band_low": "需要注意",
+    "issues": {
+      "other": "{count} 个密码需要处理"
+    }
   }
 }

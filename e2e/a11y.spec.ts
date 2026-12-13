@@ -175,6 +175,11 @@ async function auditVaultScreens(page: Page, f: FrameLocator, theme: string): Pr
   await f.getByRole('button', { name: 'Settings', exact: true }).click();
   await expect(f.locator('#settings-dialog')).toBeVisible();
   await check('app settings');
+  // M11: every tab of the settings, the theme gallery included.
+  for (const tab of ['Appearance', 'Display and editing', 'Browsers and data']) {
+    await f.locator('#settings-dialog').getByRole('tab', { name: tab }).click();
+    await check(`app settings: ${tab}`);
+  }
   await page.keyboard.press('Escape');
 
   await row(f, 'Example Shop').getByRole('button', { name: 'Delete', exact: true }).click();

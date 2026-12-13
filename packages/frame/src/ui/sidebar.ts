@@ -7,6 +7,8 @@ import { css, html, LitElement, nothing } from 'lit';
 import {
   mdiBookmarkOutline,
   mdiChevronDown,
+  mdiHistory,
+  mdiStar,
   mdiChevronRight,
   mdiClose,
   mdiDelete,
@@ -23,7 +25,10 @@ export type SidebarSelection =
   | { kind: 'group'; id: string }
   | { kind: 'tag'; tag: string }
   | { kind: 'search'; name: string }
-  | { kind: 'type'; type: ItemType };
+  | { kind: 'type'; type: ItemType }
+  // M11: entries marked as favourites, and the ones used last.
+  | { kind: 'favorites' }
+  | { kind: 'recent' };
 
 export class VaultSidebar extends LitElement {
   static override properties = {
@@ -32,6 +37,8 @@ export class VaultSidebar extends LitElement {
     tags: { attribute: false },
     searches: { attribute: false },
     iconUrls: { attribute: false },
+    favoriteCount: { attribute: false },
+    recentCount: { attribute: false },
     selected: { attribute: false },
     counts: { attribute: false },
     typeCounts: { attribute: false },
@@ -48,6 +55,9 @@ export class VaultSidebar extends LitElement {
   declare counts: Map<string, number>;
   /** Entries per item type, outside the recycle bin (M10). */
   declare typeCounts: Map<ItemType, number>;
+  /** M11: favourites and recently used entries (outside the recycle bin). */
+  declare favoriteCount: number;
+  declare recentCount: number;
   declare collapsed: Set<string>;
 
   constructor() {
@@ -59,6 +69,8 @@ export class VaultSidebar extends LitElement {
     this.selected = null;
     this.counts = new Map();
     this.typeCounts = new Map();
+    this.favoriteCount = 0;
+    this.recentCount = 0;
     this.collapsed = new Set();
   }
 
@@ -91,7 +103,7 @@ export class VaultSidebar extends LitElement {
         display: flex;
         align-items: center;
         gap: 2px;
-        border-radius: 8px;
+        border-radius: var(--radius-sm);
       }
       li > .item.current {
         background: color-mix(in srgb, var(--tint-primary) 10%, transparent);
@@ -161,7 +173,41 @@ export class VaultSidebar extends LitElement {
       return current.name === selection.name;
     if (current.kind === 'type' && selection.kind === 'type')
       return current.type === selection.type;
-    return false;
+    return current.kind === 'favorites' || current.kind === 'recent';
+  }
+
+  /** M11: Favourites and Recent, above the groups once there is something in them. */
+  #quick(): unknown {
+    const { t } = this;
+    if (this.favoriteCount === 0 && this.recentCount === 0) return nothing;
+    const item = (selection: SidebarSelection, picture: string, label: string, count: number) => {
+      const current = this.#isSelected(selection);
+      return html`<li>
+        <div class=${current ? 'item current' : 'item'} data-quick=${selection.kind}>
+          <span class="spacer"></span>
+          <button
+            type="button"
+            class="label"
+            aria-current=${current ? 'true' : nothing}
+            @click=${() => this.#emit('select', selection)}
+          >
+            ${icon(picture)} <span class="name">${label}</span>
+            <span class="count">${count}</span>
+          </button>
+        </div>
+      </li>`;
+    };
+    return html`<nav aria-labelledby="quick-title">
+      <h3 id="quick-title">${t('favorites.title')}</h3>
+      <ul id="quick-list">
+        ${item({ kind: 'favorites' }, mdiStar, t('favorites.favorites'), this.favoriteCount)}
+        ${
+          this.recentCount > 0
+            ? item({ kind: 'recent' }, mdiHistory, t('favorites.recent'), this.recentCount)
+            : nothing
+        }
+      </ul>
+    </nav>`;
   }
 
   /**
@@ -302,6 +348,7 @@ export class VaultSidebar extends LitElement {
     const bin = root.children.find((child) => child.isRecycleBin);
     const searches = Object.entries(this.searches).sort(([a], [b]) => a.localeCompare(b));
     return html`
+      ${this.#quick()}
       <nav aria-labelledby="groups-title">
         <h3 id="groups-title">${t('groups.title')}</h3>
         <ul id="group-tree">

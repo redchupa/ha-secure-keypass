@@ -126,7 +126,7 @@ export class ImportDialog extends LitElement {
         overflow: auto;
         max-height: 200px;
         border: 1px solid var(--divider);
-        border-radius: 8px;
+        border-radius: var(--radius-sm);
         margin-top: 8px;
       }
       .preview table {

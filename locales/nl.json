@@ -327,7 +327,11 @@
       "one": "{count} instelling geïmporteerd",
       "other": "{count} instellingen geïmporteerd"
     },
-    "import_invalid": "Dit is geen instellingenbestand van HA Secure KeyPass."
+    "import_invalid": "Dit is geen instellingenbestand van HA Secure KeyPass.",
+    "tab_general": "Algemeen",
+    "tab_appearance": "Weergave",
+    "tab_display": "Weergave en bewerken",
+    "tab_browsers": "Browsers en gegevens"
   },
   "sync": {
     "saved": "Opgeslagen",
@@ -356,7 +360,9 @@
   "clipboard": {
     "copied": "Gekopieerd. Het klembord wordt over {seconds} s gewist.",
     "copied_no_clear": "Gekopieerd.",
-    "failed": "Kopiëren mislukt. Selecteer de tekst en kopieer hem handmatig."
+    "failed": "Kopiëren mislukt. Selecteer de tekst en kopieer hem handmatig.",
+    "clears_in": "Klembord wordt gewist over {seconds} s",
+    "clear_now": "Nu wissen"
   },
   "errors": {
     "generic": "Er is iets misgegaan. Probeer het opnieuw.",
@@ -1483,5 +1489,62 @@
     "open_list": "Geopende kluizen",
     "shared": "(gedeeld)",
     "unsaved": "(nog niet opgeslagen)"
+  },
+  "appearance": {
+    "theme": "Thema",
+    "theme_hint": "Een keuze geldt meteen en wordt in je Home Assistant-account opgeslagen, zodat je andere apparaten hem ook krijgen.",
+    "theme_ha": "Home Assistant",
+    "theme_auto": "Automatisch",
+    "theme_midnight": "Middernacht",
+    "theme_aurora": "Noorderlicht",
+    "theme_neon": "Neon",
+    "theme_graphite": "Grafiet",
+    "theme_forest": "Bos",
+    "theme_paper": "Papier",
+    "theme_glacier": "Gletsjer",
+    "theme_sakura": "Sakura",
+    "theme_contrast": "Hoog contrast",
+    "light": "Licht",
+    "dark": "Donker",
+    "when_light": "Bij licht",
+    "when_dark": "Bij donker",
+    "auto_hint": "Volgt de donkere modus van Home Assistant (of van je apparaat, als Home Assistant dat volgt).",
+    "accent": "Accentkleur",
+    "accent_theme": "Kleur van het thema gebruiken",
+    "accent_adjusted": "Aangepast zodat tekst leesbaar blijft",
+    "radius": "Hoeken",
+    "radius_sharp": "Hoekig",
+    "radius_normal": "Standaard",
+    "radius_round": "Rond",
+    "density": "Dichtheid",
+    "density_compact": "Compact",
+    "density_normal": "Standaard",
+    "density_comfortable": "Ruim",
+    "font_scale": "Tekstgrootte",
+    "list_style": "Lijst met items",
+    "list_rows": "Rijen",
+    "list_cards": "Kaarten",
+    "animations": "Animaties (uit als het systeem om minder beweging vraagt)",
+    "undo": "Wijzigingen ongedaan maken",
+    "reset": "Standaardweergave"
+  },
+  "favorites": {
+    "title": "Snelle toegang",
+    "favorites": "Favorieten",
+    "recent": "Recent gebruikt",
+    "toggle": "Favoriet: {title}",
+    "add": "Aan favorieten toevoegen",
+    "remove": "Uit favorieten verwijderen"
+  },
+  "score": {
+    "title": "Beveiligingsscore",
+    "none": "Nog geen wachtwoorden",
+    "band_good": "Alle wachtwoorden zijn goed",
+    "band_fair": "Kan beter",
+    "band_low": "Vraagt aandacht",
+    "issues": {
+      "one": "{count} wachtwoord te verbeteren",
+      "other": "{count} wachtwoorden te verbeteren"
+    }
   }
 }

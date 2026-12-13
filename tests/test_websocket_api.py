@@ -266,6 +266,53 @@ async def test_m3_prefs_round_trip(ws: Ws) -> None:
     assert prefs["confirm_recycle"] is True
 
 
+async def test_m11_appearance_prefs(ws: Ws) -> None:
+    """Themes and appearance: allowed values only, the server checks again."""
+    appearance = {
+        "theme": "auto",
+        "theme_light": "sakura",
+        "theme_dark": "ha",
+        "accent": "#ff6600",
+        "radius": "round",
+        "density": "comfortable",
+        "font_scale": 125,
+        "list_style": "cards",
+        "animations": False,
+    }
+    saved = await ws.call("prefs/set", prefs=appearance)
+    assert saved["success"], saved
+    prefs = (await ws.call("prefs/get"))["result"]["prefs"]
+    assert {key: prefs[key] for key in appearance} == appearance
+    assert (await ws.call("prefs/set", prefs={"accent": ""}))["success"]
+
+    for bad in (
+        {"theme": "Midnight"},
+        {"theme": "custom"},
+        {"theme": 3},
+        {"theme_light": "auto"},
+        {"theme_dark": None},
+        {"accent": "#FFF"},
+        {"accent": "#FF6600"},
+        {"accent": "red"},
+        {"accent": "url(https://example.com/x)"},
+        {"accent": "#ff6600; background: red"},
+        {"radius": "pill"},
+        {"density": "tiny"},
+        {"font_scale": 95},
+        {"font_scale": 100.5},
+        {"font_scale": "100"},
+        {"font_scale": True},
+        {"list_style": "grid"},
+        {"animations": "false"},
+        {"animations": 0},
+    ):
+        response = await ws.call("prefs/set", prefs=bad)
+        assert not response["success"], bad
+    # Nothing that failed was stored.
+    after = (await ws.call("prefs/get"))["result"]["prefs"]
+    assert {key: after[key] for key in appearance} == {**appearance, "accent": ""}
+
+
 async def test_prefs_are_per_user(ws: Ws, other_ws: Ws) -> None:
     """One user's preferences do not leak to another."""
     await ws.call("prefs/set", prefs={"language": "ko"})

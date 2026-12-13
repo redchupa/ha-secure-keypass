@@ -332,7 +332,7 @@ export class EntryEditor extends LitElement {
       }
       fieldset.other-fields {
         border: 1px solid var(--divider);
-        border-radius: 8px;
+        border-radius: var(--radius-sm);
         margin: 12px 0 0;
         padding: 4px 12px 8px;
       }
@@ -408,7 +408,7 @@ export class EntryEditor extends LitElement {
         height: 180px;
         background: #ffffff;
         padding: 8px;
-        border-radius: 8px;
+        border-radius: var(--radius-sm);
       }
       .qr path {
         fill: #000000;
@@ -424,7 +424,7 @@ export class EntryEditor extends LitElement {
         overflow-wrap: anywhere;
         background: var(--bg);
         padding: 8px;
-        border-radius: 8px;
+        border-radius: var(--radius-sm);
       }
       dl.props {
         display: grid;

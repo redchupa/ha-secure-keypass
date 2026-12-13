@@ -15,12 +15,21 @@ import {
   composite,
   contrastRatio,
   ensureContrast,
+  mix,
   opaqueRounded,
   parseColor,
   toHex,
   type Rgb,
 } from '@haskp/core/contrast';
-import { isThemeInfo, type ThemeInfo } from '@haskp/core/frame-protocol';
+import { THEME_VARS, isThemeInfo, type ThemeInfo } from '@haskp/core/frame-protocol';
+import {
+  fixedTheme,
+  isHexColor,
+  resolveTheme,
+  themeAsHaVars,
+  type Appearance,
+  type ThemeTokens,
+} from '@haskp/core/theme';
 
 /** Home Assistant's default theme colors, used for what a theme leaves out. */
 export const HA_DEFAULTS: Record<'light' | 'dark', Record<string, string>> = {
@@ -35,6 +44,7 @@ export const HA_DEFAULTS: Record<'light' | 'dark', Record<string, string>> = {
     '--error-color': '#db4437',
     '--warning-color': '#ffa600',
     '--success-color': '#43a047',
+    '--accent-color': '#ff9800',
   },
   dark: {
     '--primary-background-color': '#111111',
@@ -47,6 +57,7 @@ export const HA_DEFAULTS: Record<'light' | 'dark', Record<string, string>> = {
     '--error-color': '#db4437',
     '--warning-color': '#ffa600',
     '--success-color': '#43a047',
+    '--accent-color': '#ff9800',
   },
 };
 
@@ -86,8 +97,11 @@ function readableOn(start: Rgb, minimum: number, sets: Rgb[][]): Rgb {
   return fallback;
 }
 
+/** Colours a fixed theme (M11) brings beyond the Home Assistant variables. */
+export type ThemeExtras = Pick<ThemeTokens, 'surface2' | 'heroFrom' | 'heroTo' | 'onHero'>;
+
 /** The readable colours (`--haskp-*`) for a theme; all `#rrggbb`. */
-export function derivePalette(theme: ThemeInfo): Record<string, string> {
+export function derivePalette(theme: ThemeInfo, extras?: ThemeExtras): Record<string, string> {
   const defaults = HA_DEFAULTS[theme.dark ? 'dark' : 'light'];
   const color = (name: string): Rgb =>
     parseColor(theme.vars[name] ?? '') ?? parseColor(defaults[name]!)!;
@@ -119,12 +133,24 @@ export function derivePalette(theme: ThemeInfo): Record<string, string> {
 
   const primary = own('--primary-color');
   const onPrimary = composite(color('--text-primary-color'), primary);
+  const primaryFill = ensureContrast(primary, onPrimary, AA_TEXT);
+  const textColor = own('--primary-text-color');
+
+  // M11: a raised surface, a second accent and the header band.
+  const surface2 = extras ? parseColor(extras.surface2)! : mix(card, textColor, 0.06);
+  const hero = extras
+    ? { from: extras.heroFrom, to: extras.heroTo, on: extras.onHero }
+    : {
+        from: toHex(primaryFill),
+        to: toHex(ensureContrast(mix(primaryFill, BLACK, 0.3), onPrimary, AA_TEXT)),
+        on: toHex(onPrimary),
+      };
 
   return {
     '--haskp-text': text('--primary-text-color'),
     '--haskp-muted': text('--secondary-text-color'),
     '--haskp-primary': text('--primary-color'),
-    '--haskp-primary-fill': toHex(ensureContrast(primary, onPrimary, AA_TEXT)),
+    '--haskp-primary-fill': toHex(primaryFill),
     '--haskp-on-primary': toHex(onPrimary),
     '--haskp-error': text('--error-color'),
     '--haskp-error-fill': toHex(ensureContrast(tints.error, WHITE, AA_TEXT)),
@@ -135,17 +161,69 @@ export function derivePalette(theme: ThemeInfo): Record<string, string> {
     '--haskp-tint-warning': toHex(tints.warning),
     '--haskp-tint-error': toHex(tints.error),
     '--haskp-tint-muted': toHex(tints.muted),
+    '--haskp-surface2': toHex(surface2),
+    '--haskp-accent2': toHex(own('--accent-color')),
+    '--haskp-hero-from': hero.from,
+    '--haskp-hero-to': hero.to,
+    '--haskp-on-hero': hero.on,
   };
 }
 
-export function applyTheme(theme: ThemeInfo, root: HTMLElement = document.documentElement): void {
+export function applyTheme(
+  theme: ThemeInfo,
+  root: HTMLElement = document.documentElement,
+  extras?: ThemeExtras,
+): void {
   if (!isThemeInfo(theme)) return;
   root.dataset.theme = theme.dark ? 'dark' : 'light';
   root.style.colorScheme = theme.dark ? 'dark' : 'light';
+  // A variable the previous theme set and this one leaves out goes back to its default.
+  for (const name of THEME_VARS) root.style.removeProperty(name.replace(/^--/, '--ha-'));
   for (const [name, value] of Object.entries(theme.vars)) {
     root.style.setProperty(name.replace(/^--/, '--ha-'), value);
   }
-  for (const [name, value] of Object.entries(derivePalette(theme))) {
+  for (const [name, value] of Object.entries(derivePalette(theme, extras))) {
     root.style.setProperty(name, value);
   }
+}
+
+/**
+ * The theme to show for the appearance settings (M11): Home Assistant's
+ * theme as it is, or a fixed theme as Home Assistant variables (so the same
+ * readability step runs on it), with the user's accent colour if any.
+ */
+export function effectiveTheme(
+  ha: ThemeInfo,
+  appearance: Pick<Appearance, 'theme' | 'theme_light' | 'theme_dark' | 'accent'>,
+): { theme: ThemeInfo; extras?: ThemeExtras; id: string } {
+  const id = resolveTheme(appearance, ha.dark);
+  const fixed = id === 'ha' ? undefined : fixedTheme(id);
+  const accent = isHexColor(appearance.accent) ? appearance.accent : '';
+  if (!fixed) {
+    if (!accent) return { theme: ha, id: 'ha' };
+    // An accent on Home Assistant's theme: readable text on it, the rest as is.
+    const vars = { ...ha.vars, ...pickAccent(themeAsHaVars(HA_ACCENT_BASE, accent)) };
+    return { theme: { dark: ha.dark, vars }, id: 'ha' };
+  }
+  return {
+    theme: { dark: fixed.dark, vars: themeAsHaVars(fixed.tokens, accent) },
+    extras: fixed.tokens,
+    id: fixed.id,
+  };
+}
+
+const pickAccent = (vars: Record<string, string>): Record<string, string> => ({
+  '--primary-color': vars['--primary-color']!,
+  '--text-primary-color': vars['--text-primary-color']!,
+});
+
+/** Only the accent pair is taken from this when an accent goes on HA's theme. */
+const HA_ACCENT_BASE = fixedTheme('glacier')!.tokens;
+
+/** Whether the accent colour was changed to stay readable (the frame says so). */
+export function accentAdjusted(palette: Record<string, string>, accent: string): boolean {
+  return (
+    isHexColor(accent) &&
+    (palette['--haskp-primary'] !== accent || palette['--haskp-primary-fill'] !== accent)
+  );
 }

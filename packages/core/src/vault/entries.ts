@@ -18,6 +18,7 @@ import {
   rootGroup,
   searchingEnabled,
 } from './groups';
+import { isFavorite } from './favorites';
 import type { ItemType } from './item-types';
 import { entrySubtitle, entryType } from './item-values';
 import type { Kdbx, KdbxEntry, KdbxGroup } from './kdbx';
@@ -57,6 +58,10 @@ export interface EntrySummary {
   type: ItemType;
   /** What the list shows for a typed item in place of the username (card network and last digits, a name). */
   subtitle: string;
+  /** `HASKP_FAVORITE` (M11). */
+  favorite: boolean;
+  /** `Times.UsageCount`: copies, fills and views counted (M11). */
+  usageCount: number;
 }
 
 function summarize(
@@ -96,6 +101,8 @@ function summarize(
     searchable: searchingEnabled(group),
     type,
     subtitle: type === 'login' ? '' : entrySubtitle(entry, type),
+    favorite: isFavorite(entry),
+    usageCount: entry.times.usageCount ?? 0,
   };
 }
 

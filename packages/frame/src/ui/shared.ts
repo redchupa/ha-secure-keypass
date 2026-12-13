@@ -66,6 +66,8 @@ export function tabList<T extends string>(options: {
   select: (tab: T) => void;
   labelledBy?: string;
   label?: string;
+  /** The id of each tab's panel, when every panel stays in the page (default: one shared panel). */
+  controls?: (tab: T) => string;
 }): TemplateResult {
   const { idPrefix, tabs, selected, select } = options;
   return html`<div
@@ -82,7 +84,7 @@ export function tabList<T extends string>(options: {
           role="tab"
           id=${`${idPrefix}-${tab}`}
           aria-selected=${tab === selected ? 'true' : 'false'}
-          aria-controls=${`${idPrefix}-panel`}
+          aria-controls=${options.controls ? options.controls(tab) : `${idPrefix}-panel`}
           tabindex=${tab === selected ? '0' : '-1'}
           @click=${() => select(tab)}
         >
@@ -166,7 +168,13 @@ export const baseStyles = css`
     --tint-warning: var(--haskp-tint-warning, #ffa600);
     --tint-error: var(--haskp-tint-error, #db4437);
     --tint-muted: var(--haskp-tint-muted, #727272);
-    --radius: 12px;
+    --surface2: var(--haskp-surface2, #f2f2f2);
+    --accent2: var(--haskp-accent2, #ff9800);
+    --hero-from: var(--haskp-hero-from, #027eb6);
+    --hero-to: var(--haskp-hero-to, #01587f);
+    --on-hero: var(--haskp-on-hero, #ffffff);
+    --radius: var(--haskp-radius, 12px);
+    --radius-sm: var(--haskp-radius-sm, 8px);
     color: var(--text);
     font: inherit;
   }
@@ -182,7 +190,7 @@ export const baseStyles = css`
   button {
     font: inherit;
     cursor: pointer;
-    border-radius: 8px;
+    border-radius: var(--radius-sm);
     border: 1px solid transparent;
     min-height: var(--haskp-control, 36px);
     padding: 0 14px;
@@ -242,7 +250,7 @@ export const baseStyles = css`
     color: var(--text);
     background: var(--card);
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--radius-sm);
     padding: var(--haskp-input-pad, 9px 12px);
     min-height: var(--haskp-input, 40px);
     width: 100%;
@@ -317,7 +325,7 @@ export const baseStyles = css`
     gap: 6px;
     cursor: pointer;
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--radius-sm);
     padding: 0 14px;
     min-height: 36px;
     color: var(--primary);
@@ -347,7 +355,7 @@ export const baseStyles = css`
     min-width: 220px;
     background: var(--card);
     border: 1px solid var(--divider);
-    border-radius: 8px;
+    border-radius: var(--radius-sm);
     box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
     padding: 4px;
     display: grid;
