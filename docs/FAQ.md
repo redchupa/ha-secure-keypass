@@ -19,9 +19,10 @@ Home Assistant에는 암호문(KDBX 4)만 있습니다. 마스터 비밀번호, 
 
 ### KeePassXC에서도 열 수 있나요?
 
-네. 금고는 표준 KDBX 4 파일입니다. 패널의 도구 › **내보내기**(KDBX)나 금고 설정 › **백업**에서
-받은 파일을 KeePassXC, KeePassDX, Strongbox가 그대로 엽니다. 다른 앱에서 만든 KDBX는 도구 ›
-**가져오기**로 들여옵니다. 같은 파일을 여러 앱이 실시간으로 함께 고치는 동기화는 하지 않습니다.
+네. 금고는 표준 KDBX 4 파일입니다. 패널의 ⋮(**더 보기**) › **내보내기**(KDBX)나 금고 설정 ›
+**백업**에서 받은 파일을 KeePassXC, KeePassDX, Strongbox가 그대로 엽니다. 다른 앱에서 만든 KDBX는
+⋮(**더 보기**) › **가져오기**로 들여옵니다. 같은 파일을 여러 앱이 실시간으로 함께 고치는 동기화는
+하지 않습니다.
 
 ### 크롬 웹 스토어에 있나요?
 
@@ -100,8 +101,11 @@ Home Assistant에는 열 수 없는 묶음만 저장됩니다. 마스터 키를 
 
 ### 가족과 금고를 함께 쓸 수 있나요?
 
-1.0에는 금고 공유가 없습니다. Home Assistant 사용자마다 자기 금고를 가지고, 관리자도 다른
-사람의 금고를 열 수 없습니다.
+네(1.1부터). Home Assistant 사용자마다 자기 금고를 가지고, 관리자도 다른 사람의 금고를 열 수
+없습니다. 함께 쓰려면 공유 금고를 만듭니다. 금고 키는 사람마다 그 사람의 공유 키로 봉해 두므로
+Home Assistant는 열 수 없고, 사람을 더하기 전에 서로의 지문(다섯 단어)을 비교합니다. 누군가를
+빼면 새 키로 다시 암호화합니다. 소유자 말고 10명까지 넣을 수 있습니다. 순서는
+[README › 가족과 함께 쓰기](../README.md#가족과-함께-쓰기)에 있습니다.
 
 ### 왜 HTTPS가 필요한가요?
 
@@ -141,10 +145,10 @@ change the Home Assistant server can change the panel's code, though. The
 **extension never runs code sent by Home Assistant**, which makes it the
 strongest path. See [SECURITY.md](../SECURITY.md).
 
-**Does KeePassXC open my vault?** Yes. Files from Tools › **Export** (KDBX) or
-Vault settings › **Backups** open in KeePassXC, KeePassDX and Strongbox. Bring
-other KDBX files in with Tools › **Import**. Live two-way sync of one file
-between several apps is not supported.
+**Does KeePassXC open my vault?** Yes. Files from ⋮ (**More**) › **Export**
+(KDBX) or Vault settings › **Backups** open in KeePassXC, KeePassDX and
+Strongbox. Bring other KDBX files in with ⋮ (**More**) › **Import**. Live
+two-way sync of one file between several apps is not supported.
 
 **Is the extension in the Chrome Web Store?** Yes:
 [Chrome Web Store](https://chromewebstore.google.com/detail/ha-secure-keypass/njnjddlbflinibkpmebiifnohkonlhgp). Without the
@@ -215,8 +219,13 @@ a key from your passkey (WebAuthn PRF) or PIN; Home Assistant stores only a
 bundle it can't open. Changing the master key invalidates every bundle; the
 session PIN is gone when the browser closes or after five wrong tries.
 
-**Can my family share a vault?** Not in 1.0. Each Home Assistant user has
-their own vaults, and administrators can't open other people's.
+**Can my family share a vault?** Yes, since 1.1. Each Home Assistant user has
+their own vaults, and administrators can't open other people's. To share,
+create a shared vault: its key is sealed to each person's sharing key, so Home
+Assistant can't open it, and you compare five-word fingerprints before adding
+someone. Removing a person re-encrypts the vault with a new key. Up to 10
+people besides the owner. The steps are in
+[README › Sharing with your family](../README.en.md#sharing-with-your-family).
 
 **Why HTTPS?** Over plain HTTP another device on the network can change the
 page and capture your master password. The panel opens vaults only over HTTPS
