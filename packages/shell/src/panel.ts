@@ -62,7 +62,17 @@ export class SecureKeyPassPanel extends HTMLElement {
     translator.setLanguage(hassLanguage(this.#hass));
     this.style.display = 'flex';
     this.style.flexDirection = 'column';
-    this.style.height = '100%';
+    this.style.boxSizing = 'border-box';
+    // Home Assistant's <ha-panel-custom> has no height of its own (height:
+    // auto, plus the safe-area padding it adds around the panel), so
+    // `height: 100%` resolved to auto and the frame shrank to the 150px
+    // default of an iframe. Fill the viewport instead, as Home Assistant sizes
+    // its own embedded-iframe panels (100vh, then 100dvh where supported),
+    // less that safe-area padding. The sidebar sits beside the panel, so the
+    // width is left to the layout.
+    const insets = 'var(--safe-area-inset-top, 0px) - var(--safe-area-inset-bottom, 0px)';
+    this.style.height = `calc(100vh - ${insets})`;
+    this.style.height = `calc(100dvh - ${insets})`; // ignored without dvh support
     this.style.background = 'var(--primary-background-color)';
 
     const toolbar = document.createElement('div');
@@ -92,7 +102,7 @@ export class SecureKeyPassPanel extends HTMLElement {
       themeSource: this,
       onMissing: () => this.append(noticeBox('shell.frame_missing')),
     });
-    host.frame.style.cssText = 'flex:1;width:100%;border:0;display:block;';
+    host.frame.style.cssText = 'flex:1;min-height:0;width:100%;border:0;display:block;';
     this.append(host.frame);
     host.hass = this.#hass!;
     host.attach();

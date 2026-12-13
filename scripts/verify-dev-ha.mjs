@@ -192,6 +192,26 @@ try {
   await createHeading.or(unlockHeading).waitFor({ timeout: 60_000 });
   check('panel_loaded', true);
 
+  // The frame fills the window below the panel's title bar. Home Assistant's
+  // <ha-panel-custom> has no height of its own, so a panel sized with
+  // `height: 100%` showed the vault in a 150px strip.
+  const heights = await page.locator('ha-secure-keypass-panel').evaluate((panel) => {
+    const height = (element) => element?.getBoundingClientRect().height ?? 0;
+    return {
+      window: window.innerHeight,
+      panel: height(panel),
+      bar: height(panel?.firstElementChild),
+      frame: height(panel?.querySelector('iframe')),
+    };
+  });
+  check(
+    'panel_fills_window',
+    heights.bar > 0 &&
+      Math.abs(heights.panel - heights.window) <= 1 &&
+      Math.abs(heights.frame - (heights.window - heights.bar)) <= 1,
+    JSON.stringify(heights),
+  );
+
   if (await createHeading.isVisible()) {
     await frame.locator('#password').fill(MASTER);
     await frame.locator('#confirm').fill(MASTER);
@@ -810,6 +830,12 @@ try {
   const card = page.locator('ha-secure-keypass-card');
   await card.waitFor({ timeout: 60_000 });
   const cardFrame = card.locator('iframe').contentFrame();
+  await cardFrame.locator('#password').waitFor({ timeout: 60_000 });
+  // The card's frame keeps its minimum height (360px) on the dashboard.
+  const cardFrameHeight = await card
+    .locator('iframe')
+    .evaluate((element) => element.getBoundingClientRect().height);
+  check('m6_card_height', cardFrameHeight >= 359, `${Math.round(cardFrameHeight)}px`);
   await cardFrame.locator('#password').fill(MASTER);
   await cardFrame.getByRole('button', { name: 'Unlock', exact: true }).click();
   const cardRow = cardFrame.locator('#card-table tbody tr', { hasText: title });
@@ -829,6 +855,53 @@ try {
       editControls === 0 &&
       readIndex().vaults[vaultId].revision === revisionBeforeCard,
     `/${dashboardPath}/0, revision ${revisionBeforeCard} unchanged`,
+  );
+
+  // In a sections view at its smallest size the card still holds its frame:
+  // nothing of it runs past the card's bottom edge (hidden overflow).
+  await callWS({
+    type: 'lovelace/config/save',
+    url_path: dashboardPath,
+    config: {
+      views: [
+        {
+          title: 'Sections',
+          type: 'sections',
+          sections: [
+            {
+              type: 'grid',
+              cards: [
+                {
+                  type: 'custom:ha-secure-keypass-card',
+                  title: 'Dev sections card',
+                  vault_id: vaultId,
+                  grid_options: { rows: 1 }, // raised to the card's min_rows
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+  });
+  await page.goto(`${base}/${dashboardPath}/0`);
+  const sectionsCard = page.locator('ha-secure-keypass-card');
+  await sectionsCard
+    .locator('iframe')
+    .contentFrame()
+    .locator('#password')
+    .waitFor({ timeout: 60_000 });
+  const sectionsFit = await sectionsCard.evaluate((element) => {
+    const box = (selector) => element.shadowRoot.querySelector(selector).getBoundingClientRect();
+    return {
+      card: Math.round(box('ha-card, .card').bottom),
+      frame: Math.round(box('iframe').bottom),
+    };
+  });
+  check(
+    'm6_card_fits_sections',
+    sectionsFit.frame <= sectionsFit.card + 1,
+    JSON.stringify(sectionsFit),
   );
   if (options.before.stats_sensors !== true) await setOptions({ stats_sensors: false });
 

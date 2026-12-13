@@ -683,7 +683,11 @@ async function startPanelAs(user, elementId) {
   element.panel = { config: { frame_url: '/ha_secure_keypass/frame.html' } };
   element.hass = makeHass(user);
   panels.set(element, user);
-  document.body.append(element);
+  // Home Assistant puts a custom panel inside <ha-panel-custom>, whose height
+  // is auto (see index.html), not inside a box of the window's height.
+  const container = document.createElement('ha-panel-custom');
+  container.append(element);
+  document.body.append(container);
 }
 
 async function startPanel() {

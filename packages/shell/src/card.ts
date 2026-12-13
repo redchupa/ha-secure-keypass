@@ -127,7 +127,9 @@ export class SecureKeyPassCard extends HTMLElement {
   }
 
   getGridOptions(): Record<string, number> {
-    return { columns: 12, rows: 7, min_columns: 6, min_rows: 6 };
+    // Seven rows of a sections view (7 × 56px + 6 × 8px gaps = 440px) hold
+    // the header and the frame's 360px minimum; six (376px) cut off its foot.
+    return { columns: 12, rows: 7, min_columns: 6, min_rows: 7 };
   }
 
   connectedCallback(): void {

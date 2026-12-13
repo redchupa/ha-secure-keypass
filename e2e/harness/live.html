@@ -15,8 +15,14 @@
         --primary-text-color: #212121;
         --divider-color: rgba(0, 0, 0, 0.12);
       }
-      ha-secure-keypass-panel {
-        height: 100vh;
+      /* As Home Assistant's <ha-panel-custom> (2026.8 and later): a block with
+         no height of its own and safe-area padding around the panel. */
+      ha-panel-custom {
+        display: block;
+        box-sizing: border-box;
+        padding-top: var(--safe-area-inset-top);
+        padding-bottom: var(--safe-area-inset-bottom);
+        background-color: var(--primary-background-color);
       }
     </style>
   </head>

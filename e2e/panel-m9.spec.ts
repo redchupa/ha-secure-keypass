@@ -106,7 +106,7 @@ async function openHarness(page: Page, sideBySide = false): Promise<void> {
   await page.goto(`${base()}/?manual`);
   if (sideBySide) {
     await page.addStyleTag({
-      content: 'body { display: flex; } ha-secure-keypass-panel { flex: 1 1 0; min-width: 0; }',
+      content: 'body { display: flex; } ha-panel-custom { flex: 1 1 0; min-width: 0; }',
     });
   }
 }

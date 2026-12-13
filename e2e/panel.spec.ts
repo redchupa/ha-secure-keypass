@@ -93,6 +93,46 @@ async function uploadsAsText(page: Page): Promise<string[]> {
   return uploads.map((b64) => Buffer.from(b64, 'base64').toString('latin1'));
 }
 
+/** Heights of the panel, its title bar and its frame, in CSS pixels. */
+async function panelHeights(
+  page: Page,
+): Promise<{ window: number; panel: number; bar: number; frame: number }> {
+  return page.evaluate(() => {
+    const panel = document.querySelector('ha-secure-keypass-panel') as HTMLElement;
+    const height = (element: Element | null) => element?.getBoundingClientRect().height ?? 0;
+    return {
+      window: window.innerHeight,
+      panel: height(panel),
+      bar: height(panel.firstElementChild),
+      frame: height(panel.querySelector('iframe')),
+    };
+  });
+}
+
+test('the frame fills the window below the title bar inside ha-panel-custom', async ({ page }) => {
+  // Home Assistant's <ha-panel-custom> has no height of its own; a panel that
+  // took `height: 100%` from it showed the vault in a 150px strip.
+  await page.setViewportSize({ width: 660, height: 657 });
+  await page.goto(`${base()}/`);
+  await expect(frame(page).locator('#password')).toBeVisible();
+  let heights = await panelHeights(page);
+  expect(heights.bar).toBeGreaterThan(0);
+  expect(heights.panel).toBeCloseTo(heights.window, 0);
+  expect(heights.frame).toBeCloseTo(heights.window - heights.bar, 0);
+
+  // It follows the window, and leaves room for the safe-area padding Home
+  // Assistant puts around the panel on phones.
+  await page.addStyleTag({
+    content: 'html { --safe-area-inset-top: 20px; --safe-area-inset-bottom: 10px; }',
+  });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expect.poll(async () => (await panelHeights(page)).panel).toBeCloseTo(870, 0);
+  heights = await panelHeights(page);
+  expect(heights.frame).toBeCloseTo(870 - heights.bar, 0);
+  const pageHeight = await page.evaluate(() => document.documentElement.scrollHeight);
+  expect(pageHeight).toBeLessThanOrEqual(900);
+});
+
 test('creates a vault and lists logins with a masked password', async ({ page }) => {
   const f = await createVault(page);
   await addLogin(f, LOGIN);

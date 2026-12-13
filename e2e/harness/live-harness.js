@@ -89,4 +89,7 @@ await import('/shell.js');
 const panel = document.createElement('ha-secure-keypass-panel');
 panel.panel = { config: { frame_url: '/ha_secure_keypass/frame.html' } };
 panel.hass = hass;
-document.body.append(panel);
+// Inside <ha-panel-custom> as in Home Assistant (height auto, see live.html).
+const container = document.createElement('ha-panel-custom');
+container.append(panel);
+document.body.append(container);
