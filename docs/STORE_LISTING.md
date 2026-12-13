@@ -21,13 +21,17 @@
 ## 이미지
 
 `scripts/make-store-images.mjs`가 README 스크린샷(합성 데이터)으로 만든다. 만드는 순서는 그
-파일 머리말에 있다. 결과는 `dist/store/`(저장소에 넣지 않음).
+파일 머리말에 있다. 결과는 `dist/store/`(저장소에 넣지 않음. 버전마다 따로 두려면 두 번째
+인자로 폴더를 준다 — 1.2.0은 `dist/store-1.2.0/`).
+
+1.2.0의 다섯 장: 금고(보안 점수·빠른 찾기), 테마 갤러리, 확장, Home Assistant라서 되는 것
+(대시보드 카드와 자동화), 상태 점검. 1.1의 편집기·어두운 화면은 테마 갤러리가 대신한다.
 
 | 파일 | 크롬 웹 스토어 | 엣지 | AMO |
 |---|---|---|---|
 | `icon-128.png` | 스토어 아이콘(필수) | | (패키지 아이콘을 씀) |
 | `logo-300.png` | | 확장 로고(필수, 1:1) | |
-| `screenshot-1…5-*.png`(1280×800) | 스크린샷 1–5장(1장 이상 필수) | 스크린샷(선택, 6장까지) | 스크린샷(선택) |
+| `screenshot-1-vault` … `screenshot-5-reports.png`(1280×800) | 스크린샷 1–5장(1장 이상 필수) | 스크린샷(선택, 6장까지) | 스크린샷(선택) |
 | `promo-440x280.png` | 작은 홍보 타일(선택) | 작은 홍보 타일(선택) | |
 
 ## 공통 정보
@@ -49,6 +53,15 @@
 
 ```
 HA Secure KeyPass is a password manager for people who run Home Assistant.
+
+New in 1.2:
+• Ten themes, or your own colours. The extension follows the look you pick in
+  Home Assistant, or keeps its own. Every theme keeps text readable (WCAG AA).
+• In the Home Assistant panel: a security score, quick find (Ctrl+K) and site
+  avatars.
+• What only Home Assistant can do: lock every vault when everyone leaves or the
+  alarm arms, by voice ("lock my passwords") or with an NFC tag; confirm or
+  disconnect a newly signed-in browser from your phone. Ready-made blueprints.
 
 • Your vault is a standard KeePass file (KDBX 4). Home Assistant stores it
   encrypted; it is decrypted only inside this extension. Your master password
@@ -79,6 +92,14 @@ Source code and security model: github.com/redchupa/ha-secure-keypass
 ```
 Home Assistant를 쓰는 사람을 위한 비밀번호 관리자입니다.
 
+1.2에서 새로워진 것:
+• 테마 10종, 또는 내 색으로 만든 테마. 확장은 Home Assistant에서 고른 모양을 따르거나
+  자기 모양을 씁니다. 어떤 테마든 글자가 잘 읽힙니다(WCAG AA).
+• Home Assistant 패널: 보안 점수, 빠른 찾기(Ctrl+K), 사이트 아바타.
+• Home Assistant라서 되는 것: 모두 집을 나가거나 경보를 켜면 모든 금고 잠금, 음성("비밀번호
+  잠가 줘")이나 NFC 태그로 잠금, 새로 로그인한 브라우저를 휴대폰에서 확인하거나 끊기.
+  바로 쓰는 블루프린트.
+
 • 금고는 표준 KeePass 파일(KDBX 4)입니다. Home Assistant는 암호문으로만 보관하고,
   복호화는 이 확장 안에서만 합니다. 마스터 비밀번호는 브라우저 밖으로 나가지 않습니다.
 • Home Assistant 계정으로 로그인합니다(2단계 인증 지원).
@@ -100,7 +121,8 @@ Home Assistant 2026.10.0 이상(HTTPS)에 HA Secure KeyPass 통합(무료, HACS)
 ## AMO 요약과 설명
 
 파이어폭스판은 페이지 연동(칸 아이콘·계정 메뉴·저장 제안), 패스키, HTTP 기본 인증, 패스키
-간편 잠금 해제가 없다(M10). 설명은 그것을 말한다.
+간편 잠금 해제, 화면이 잠길 때 금고 잠금이 없다(M10). 설명은 그것을 말한다. 1.2의 테마·계정
+모양 따르기는 파이어폭스판에도 있다(같은 코드).
 
 요약(250자 이하):
 
@@ -112,6 +134,15 @@ Self-hosted password manager: your KeePass (KDBX 4) vault is stored encrypted in
 
 ```
 HA Secure KeyPass is a password manager for people who run Home Assistant.
+
+New in 1.2:
+• Ten themes, or your own colours. The add-on follows the look you pick in
+  Home Assistant, or keeps its own. Every theme keeps text readable (WCAG AA).
+• In the Home Assistant panel: a security score, quick find (Ctrl+K) and site
+  avatars.
+• What only Home Assistant can do: lock every vault when everyone leaves or the
+  alarm arms, by voice or with an NFC tag; confirm or disconnect a newly
+  signed-in browser from your phone. Ready-made blueprints.
 
 • Your vault is a standard KeePass file (KDBX 4). Home Assistant stores it
   encrypted; it is decrypted only inside this add-on. Your master password
@@ -128,9 +159,10 @@ HA Secure KeyPass is a password manager for people who run Home Assistant.
 • No analytics, no ads, no developer servers. The add-on talks only to the
   Home Assistant addresses you enter.
 
-The Firefox version has no icons or menus inside web pages, no passkeys and no
-HTTP authentication: they rely on browser features Firefox lacks. The Chrome
-and Edge versions have them.
+The Firefox version has no icons, menus or save offers inside web pages, no
+passkeys, no HTTP authentication, no passkey quick unlock and no locking when
+the screen locks: they rely on browser features Firefox lacks. The Chrome and
+Edge versions have them.
 
 Requires the HA Secure KeyPass integration (free, HACS) on Home Assistant
 2026.10.0 or later, reached over HTTPS.
@@ -180,9 +212,22 @@ Fill and save website logins from the user's own KeePass (KDBX 4) vault, which i
   - 단일 목적과 관계없는 용도로 쓰거나 전송하지 않음
   - 신용도 판단·대출 목적으로 쓰거나 전송하지 않음
 
+1.2.0에서 다시 확인했다: **신고는 바뀌지 않는다.** 확장이 새로 다루는 것은 계정 모양(테마·
+간격·쓰는 테마의 색)뿐이고, 이것은 금고 목록 응답에 실려 Home Assistant에서 **받아** 이
+브라우저에 두는 화면 설정이다. 개인 정보도 아니고 어디로 보내지도 않는다. 보안 점수·통계
+센서·블루프린트는 패널과 통합 쪽 기능이라 확장의 데이터 흐름이 아니다.
+
 파이어폭스는 manifest의 `data_collection_permissions`가 같은 내용을 말한다
 (`authenticationInfo`, `personallyIdentifyingInfo`, `financialAndPaymentInfo`,
 `packages/extension/build/firefox.mjs`). AMO는 사용자 자신의 서버로 가는 데이터도 센다.
+
+## 버전 노트
+
+AMO는 버전마다 "Release notes"를 받는다(크롬·엣지는 칸이 없다). 1.2.0:
+
+```
+Themes: ten built-in themes or your own colours, and the add-on can follow the look you chose in Home Assistant (Options > "Follow my Home Assistant account's look"). Popup header and site avatars. Needs the HA Secure KeyPass integration 1.2.0 for the shared look; older integrations keep working.
+```
 
 ## 검토자 안내
 

@@ -4,7 +4,8 @@
 
 적용 대상: HA Secure KeyPass 통합(`ha_secure_keypass`), 사이드바 패널과 대시보드 카드,
 브라우저 확장프로그램 "HA Secure KeyPass"(크롬·엣지, 파이어폭스판), 명령줄 도구 `haskp`.
-시행일: 2026-12-12(버전 1.1.1). 이전 판: 2026-12-12(버전 1.1.0), 2026-12-05(버전 1.0.0).
+시행일: 2026-12-14(버전 1.2.0). 이전 판: 2026-12-12(버전 1.1.1), 2026-12-12(버전 1.1.0),
+2026-12-05(버전 1.0.0).
 
 ---
 
@@ -27,6 +28,7 @@
 | 로그인하려는 사이트(페이지 자신) | 확장 옵션 "새 계정에 사이트 아이콘 저장"을 켰을 때만(기본 꺼짐) | 그 사이트의 아이콘 요청 하나. 쿠키는 보내지 않습니다 |
 | 페이지가 패스키에 지정한 사이트 | 확장 옵션 "패스키에 금고 사용"을 켰고(기본 꺼짐), 페이지가 자기 도메인이 아닌 사이트의 패스키를 요청할 때만 | 그 사이트의 `/.well-known/webauthn` 요청 하나(두 사이트가 패스키를 함께 쓰는지 확인). 쿠키와 리퍼러는 보내지 않습니다 |
 | Have I Been Pwned(`api.pwnedpasswords.com`) | 패널에서 유출 확인을 직접 시작했을 때만 | 확인하는 비밀번호마다 SHA-1 해시의 **앞 5글자**. 비밀번호와 전체 해시는 보내지 않습니다. 이 서비스는 여러분의 IP 주소와, 브라우저가 붙이는 `Origin` 헤더로 Home Assistant 주소를 봅니다 |
+| 블루프린트에서 여러분이 고른 알림 서비스(예: 컴패니언 앱으로 휴대폰) | 이 통합의 블루프린트로 자동화를 만들었을 때만 | Home Assistant가 보내는 일반 문구(블루프린트에 적힌 기본 문구 또는 여러분이 바꾼 문구)와, "새 브라우저" 알림이면 확인·끊기 단추의 id(실행마다 새로 만든 값). 브라우저·사람 이름, 금고 내용은 넣지 않습니다. 알림이 어디를 거쳐 가는지는 그 알림 서비스의 방침을 따릅니다 |
 
 이 밖의 곳으로는 아무것도 보내지 않습니다. 확장프로그램은 원격 코드를 내려받거나 실행하지
 않습니다.
@@ -37,15 +39,23 @@
 
 - 금고 파일(KDBX 4 암호문)과 그 백업
 - 금고 목록: 이름, 소유자(Home Assistant 사용자 ID), 리비전, 크기, 시각
-- 패널 설정(열 선택 같은 화면 설정. 비밀은 없음)
+- 패널 설정(열 선택 같은 화면 설정. 비밀은 없음)과 모양 설정: 테마, 강조 색, 간격·글자 크기,
+  사이드바 항목과 순서, 여러분이 만든 테마(이름과 색). 비밀은 없습니다
 - 연결된 브라우저 목록: 사용자가 정한 이름, 확장 버전, 만든 시각, 그 브라우저의 Home
   Assistant 로그인 토큰 ID
 - 간편 잠금 해제 묶음: 패스키나 PIN 없이는 열 수 없는 암호화된 데이터
-- 통계 공개를 켠 금고의 숫자(항목 수, 약한·재사용·만료된 비밀번호 수, 다음 만료 시각)
+- 통계 공개를 켠 금고의 숫자(항목 수, 약한·재사용·만료된 비밀번호 수, 다음 만료 시각, 보안
+  점수 0–100)
 - 공유 키를 만든 사용자: 공개 공유 키와, 개인 키를 둔 금고의 ID(개인 키는 그 금고 안에
   암호문으로만 있습니다)
 - 공유 금고: 구성원(Home Assistant 사용자 ID)과, 사람마다 그 사람의 공유 키로 봉한 금고
   키(암호문)
+
+관리자가 통계 센서를 켜고 금고 주인이 통계를 공개하면 그 숫자가 Home Assistant 센서가 됩니다.
+Home Assistant는 다른 센서처럼 그 값을 기록(recorder)과 장기 통계에 남기고, 대시보드와 자동화를
+만들 수 있는 사람은 그 값을 봅니다. 숫자와 시각뿐이며 항목 이름이나 비밀번호는 없습니다. 공개를
+끄면 센서는 사라집니다. 이미 남은 기록은 Home Assistant의 기록 보관 기간이 지나면 지워지고,
+장기 통계는 개발자 도구 › 통계에서 지울 수 있습니다.
 
 공유 키를 만들면 같은 Home Assistant의 다른 사용자가 금고를 함께 쓸 사람을 고를 때 여러분의
 Home Assistant 이름과 공개 공유 키를 봅니다. 공유 키를 지우면 이 목록에서 빠집니다.
@@ -56,7 +66,8 @@ Home Assistant 이름과 공개 공유 키를 봅니다. 공유 키를 지우면
 **확장프로그램(이 브라우저 안)**
 
 - `chrome.storage.local`(파이어폭스에서는 `browser.storage.local`): 설정, Home Assistant 주소,
-  Home Assistant 로그인 토큰, 브라우저 ID
+  Home Assistant 로그인 토큰, 브라우저 ID, 패널과 같은 모양을 쓰도록 받아 둔 계정 모양 사본
+  (테마·간격과 쓰는 테마의 색. 로그아웃하면 지워짐)
 - IndexedDB: 마지막으로 받은 금고 암호문과 아직 올리지 못한 변경(암호문), 패스키 간편 잠금
   해제 묶음(암호화), "이 브라우저에 기억"을 고른 경우의 키 파일 값
 - `chrome.storage.session`: 세션 PIN으로 봉한 잠금 해제 정보. 브라우저를 닫으면 사라집니다
@@ -127,6 +138,7 @@ Assistant로 가기 때문입니다(파이어폭스 부가 기능 정책은 사�
 | The site you sign in to (the page itself) | Only with the extension option "Store the site icon with new logins" turned on (off by default) | One request for that site's icon, without cookies |
 | The site a page names for a passkey | Only with the extension option "Use the vault for passkeys" turned on (off by default), when a page asks for a passkey of a domain other than its own | One request for that site's `/.well-known/webauthn`, which says whether the two sites share passkeys; no cookies or referrer |
 | Have I Been Pwned (`api.pwnedpasswords.com`) | Only when you start a breach check in the panel | The **first five characters** of each checked password's SHA-1 hash; never the password or the full hash. The service sees your IP address, and your Home Assistant address in the `Origin` header the browser adds |
+| The notification service you pick in a blueprint (for example your phone through the companion app) | Only when you create an automation from one of this integration's blueprints | Generic text sent by Home Assistant (the blueprint's default wording or yours) and, for the new-browser notification, the ids of its confirm and disconnect buttons (new for each run). No browser or person names and nothing from your vaults. The notification service's own policy covers where it travels |
 
 Nothing is sent anywhere else. The extension never downloads or runs remote
 code.
@@ -137,17 +149,28 @@ code.
 
 - Vault files (KDBX 4 ciphertext) and their backups
 - The vault list: name, owner (Home Assistant user ID), revision, size, times
-- Panel preferences (display settings such as chosen columns; no secrets)
+- Panel preferences (display settings such as chosen columns) and appearance
+  settings: theme, accent colour, spacing and text size, sidebar sections and
+  their order, and the themes you made (names and colours). No secrets
 - Connected browsers: the name you gave, extension version, creation time and
   the ID of that browser's Home Assistant sign-in token
 - Quick-unlock bundles: encrypted data that opens only with your passkey or PIN
 - For vaults whose statistics you publish: counts (entries, weak, reused and
-  expired passwords) and the next expiry time
+  expired passwords), the next expiry time and the security score (0–100)
 - For users who create a sharing key: the public key and the ID of the vault
   that holds the private key (the private key exists only inside that vault,
   encrypted)
 - For shared vaults: the members (Home Assistant user IDs) and, for each
   person, the vault key sealed with their sharing key (ciphertext)
+
+When an administrator turns on statistics sensors and a vault's owner
+publishes its statistics, those numbers become Home Assistant sensors. Like
+any sensor, Home Assistant keeps their values in its recorder and long-term
+statistics, and anyone who can build dashboards and automations sees them.
+They are numbers and times only, never entry names or passwords. Turning
+publishing off removes the sensors. Recorded values go when your Home
+Assistant's recorder retention period ends; delete the long-term statistics
+under Developer tools › Statistics.
 
 Once you create a sharing key, other users of the same Home Assistant see
 your Home Assistant name and public sharing key when they pick people to
@@ -159,7 +182,9 @@ remove the data. Home Assistant backups include it (vaults stay encrypted).
 **The extension (in this browser)**
 
 - `chrome.storage.local` (`browser.storage.local` in Firefox): settings, Home
-  Assistant addresses, the Home Assistant sign-in token, the browser ID
+  Assistant addresses, the Home Assistant sign-in token, the browser ID, and a
+  copy of your account's look so the extension matches the panel (theme,
+  spacing and the colours of the theme in use; deleted when you sign out)
 - IndexedDB: the latest vault ciphertext and changes not uploaded yet
   (ciphertext), passkey quick-unlock bundles (encrypted), and a key file you
   chose to "remember in this browser"

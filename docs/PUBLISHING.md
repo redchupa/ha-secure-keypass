@@ -15,7 +15,10 @@
 - 바꾼 뒤 `npm install --package-lock-only`로 잠금 파일을 맞춘다.
 - `MIN_CLIENT_VERSION`(통합이 받아 주는 가장 낮은 확장 버전)은 프로토콜이 호환되지 않게 바뀔
   때만 올린다. 1.1.0도 `0.1.0`이다(M8–M10은 명령·필드·`info.features`를 더하기만 했다. 1.0.0
-  확장은 공유 금고를 열지 못해도 그 밖은 전처럼 쓴다).
+  확장은 공유 금고를 열지 못해도 그 밖은 전처럼 쓴다). 1.2.0도 `0.1.0`이다(M11은 `GET /vaults`의
+  `look`, `stats/report`의 선택 필드 `score`, 이벤트 `device_added`, 서비스·엔티티·prefs 키를
+  더하기만 했다. 1.1 확장은 계정 모양을 따르지 않을 뿐이고, 1.2 확장은 `look`이 없는 옛 통합에서
+  자기 모양을 쓴다).
 - 1.0.x는 보안 수정과 버그 수정, 1.x는 기능 추가.
 
 ## 릴리스 전 점검
@@ -41,15 +44,15 @@
 ## 릴리스 만들기
 
 ```powershell
-git tag -a v1.1.0 -m "v1.1.0"
+git tag -a v1.2.0 -m "v1.2.0"
 ```
 
 ```powershell
-git push origin v1.1.0
+git push origin v1.2.0
 ```
 
 ```powershell
-gh release create v1.1.0 --title "v1.1.0" --notes-file release-notes.md
+gh release create v1.2.0 --title "v1.2.0" --notes-file release-notes.md
 ```
 
 릴리스를 **발행**하면 `.github/workflows/release.yml`이 태그된 코드에서 `npm ci`·`npm audit`·

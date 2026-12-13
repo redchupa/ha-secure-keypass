@@ -273,16 +273,17 @@ test('header band, security score, site avatars, favourites, recent and the clip
   const reports = f.getByRole('dialog', { name: /Reports/ });
   await expect(reports).toBeVisible();
   await page.keyboard.press('Escape');
-  // The report's own table has rows too: wait until it is gone.
   await expect(reports).toBeHidden();
+  // The vault's own rows: a closed dialog's table can stay in the page a moment.
+  const rows = f.locator('table[role="grid"] tbody tr');
 
   // Letter avatars from the address, the same colour for every page of a site.
-  const avatars = f.locator('tbody .avatar');
+  const avatars = f.locator('table[role="grid"] tbody .avatar');
   await expect(avatars).toHaveCount(2);
   await expect(avatars.first()).toHaveText(/[MS]/);
 
   // Favourites: the star marks the entry and the sidebar lists it.
-  const shopRow = f.locator('tbody tr', { hasText: 'Shop' });
+  const shopRow = rows.filter({ hasText: 'Shop' });
   await shopRow.hover();
   await shopRow.getByRole('button', { name: 'Favourite: Shop' }).click();
   await expect(shopRow.getByRole('button', { name: 'Favourite: Shop' })).toHaveAttribute(
@@ -290,21 +291,18 @@ test('header band, security score, site avatars, favourites, recent and the clip
     'true',
   );
   await f.locator('[data-quick="favorites"] button').click();
-  await expect(f.locator('tbody tr')).toHaveCount(1);
-  await expect(f.locator('tbody tr')).toContainText('Shop');
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText('Shop');
 
   // Copying a password counts as a use: "Recently used" lists it, and the
   // countdown shows until the clipboard is cleared ("Clear now" clears it).
   await f.locator('[data-group] button.label').first().click();
-  await f
-    .locator('tbody tr', { hasText: 'Mail' })
-    .getByRole('button', { name: 'Copy password' })
-    .click();
+  await rows.filter({ hasText: 'Mail' }).getByRole('button', { name: 'Copy password' }).click();
   const countdown = f.locator('#clipboard-countdown');
   await expect(countdown).toContainText(/Clipboard clears in \d+ s/);
   await f.locator('[data-quick="recent"] button').click();
-  await expect(f.locator('tbody tr')).toHaveCount(1);
-  await expect(f.locator('tbody tr')).toContainText('Mail');
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText('Mail');
   await countdown.getByRole('button', { name: 'Clear now' }).click();
   await expect(countdown).toHaveCount(0);
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('');

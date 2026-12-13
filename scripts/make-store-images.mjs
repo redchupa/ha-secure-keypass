@@ -9,7 +9,7 @@
  * The e2e files run in serial mode, so run them whole: the screenshot tests
  * need the sign-in the earlier tests do. Writes:
  *
- * - screenshot-1-vault.png … screenshot-5-dark.png   1280x800 (all stores)
+ * - screenshot-1-vault.png … screenshot-5-reports.png   1280x800 (all stores)
  * - promo-440x280.png    small promo tile (Chrome Web Store, Edge)
  * - logo-300.png         extension logo (Edge)
  * - icon-128.png         store icon (Chrome Web Store), the package's own
@@ -97,32 +97,79 @@ const extensionShot = (caption) =>
       figcaption { margin-top: 16px; text-align: center; font-size: 16px; color: #2b3445; }`,
   );
 
+/** A picture smaller than the screenshot, centred on a light background. */
+const framedShot = (file, width, height, caption, note) =>
+  page(
+    `${band(caption, 'b')}<main>
+      <figure><img src="${image(file)}" width="${width}" height="${height}" alt="">
+        ${note ? `<figcaption>${escape(note)}</figcaption>` : ''}</figure>
+    </main>`,
+    1280,
+    800,
+    `main { height: 760px; display: flex; justify-content: center; align-items: center;
+        background: #eef2f7; }
+      figure { margin: 0; }
+      img { display: block; border-radius: 10px; box-shadow: 0 10px 30px rgba(16, 40, 80, 0.2); }
+      figcaption { margin-top: 18px; text-align: center; font-size: 17px; color: #2b3445; }`,
+  );
+
+/** What Home Assistant adds (M11 step 3): the dashboard card and a list. */
+const homeAssistantShot = (caption) =>
+  page(
+    `${band(caption, 'b')}<main>
+      <figure><img src="${image('card.png')}" width="540" height="300" alt="">
+        <figcaption>A dashboard card that opens the vault</figcaption></figure>
+      <ul>
+        <li>Lock every vault when everyone leaves or the alarm arms</li>
+        <li>“Lock my passwords” by voice, or with an NFC tag</li>
+        <li>A new browser signed in? Confirm or disconnect it from your phone</li>
+        <li>Sensors for the security score and the next expiry, for your automations</li>
+        <li>Ready-made blueprints: import, pick, done</li>
+      </ul>
+    </main>`,
+    1280,
+    800,
+    `main { height: 760px; display: flex; justify-content: center; align-items: center; gap: 56px;
+        background: #eef2f7; }
+      figure { margin: 0; }
+      img { display: block; border-radius: 10px; box-shadow: 0 10px 30px rgba(16, 40, 80, 0.2); }
+      figcaption { margin-top: 16px; text-align: center; font-size: 16px; color: #2b3445; }
+      ul { margin: 0; padding: 0; list-style: none; max-width: 520px; }
+      li { position: relative; padding: 0 0 22px 34px; font-size: 21px; line-height: 1.35;
+        color: #1d2633; }
+      li::before { content: ''; position: absolute; left: 0; top: 7px; width: 14px; height: 14px;
+        border-radius: 4px; background: linear-gradient(180deg, ${BLUE_TOP}, ${BLUE_BOTTOM}); }`,
+  );
+
 const SHOTS = [
   [
     'screenshot-1-vault.png',
     panelShot(
       'panel-vault.png',
-      'Your KeePass vault, stored encrypted in Home Assistant and opened only in your browser',
+      'Your KeePass vault in Home Assistant: security score, quick find, opened only in your browser',
     ),
   ],
   [
-    'screenshot-2-extension.png',
+    'screenshot-2-themes.png',
+    framedShot(
+      'themes.png',
+      1200,
+      527,
+      'Ten themes, or make your own: colours, corners, spacing, glass',
+      'Every theme keeps text readable (WCAG AA); yours are checked before they are saved',
+    ),
+  ],
+  [
+    'screenshot-3-extension.png',
     extensionShot('Fill logins from the toolbar, or from a menu in the page if you turn it on'),
   ],
   [
-    'screenshot-3-editor.png',
-    panelShot(
-      'panel-editor.png',
-      'Full KeePass editing: password generator, one-time codes (TOTP), history',
-    ),
+    'screenshot-4-home-assistant.png',
+    homeAssistantShot('What only Home Assistant can do: lock when you leave, by voice or NFC'),
   ],
   [
-    'screenshot-4-reports.png',
+    'screenshot-5-reports.png',
     panelShot('panel-reports.png', 'Health check: weak, reused, expiring and breached passwords'),
-  ],
-  [
-    'screenshot-5-dark.png',
-    panelShot('panel-dark.png', 'Follows your Home Assistant theme, light or dark'),
   ],
 ];
 
