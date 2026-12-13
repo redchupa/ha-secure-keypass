@@ -554,9 +554,19 @@ test('table rows stay one line at 1280×800 and 1024×768; narrower panels fold 
     });
   const tableFits = () =>
     f.locator('.table-wrap').evaluate((wrap) => wrap.scrollWidth <= wrap.clientWidth + 1);
+  // The toolbar is one row: its visible controls all start at one height.
+  const toolbarRows = () =>
+    f.locator('.toolbar').evaluate((toolbar) => {
+      const tops = [...toolbar.children]
+        .filter((item) => (item as HTMLElement).offsetParent !== null)
+        .map((item) => item.getBoundingClientRect())
+        .map((rect) => Math.round(rect.top + rect.height / 2));
+      return Math.max(...tops) - Math.min(...tops) < 3 ? 1 : 2;
+    });
 
   expect(await wrapped()).toEqual([]);
   expect(await tableFits()).toBe(true);
+  expect(await toolbarRows()).toBe(1);
   await expect(f.locator('thead th.col-created')).toBeVisible();
   const bank = f.locator('tbody tr').filter({ hasText: 'Example Bank' });
   await expect(bank.getByRole('button', { name: 'Edit' })).toBeVisible();
@@ -568,6 +578,41 @@ test('table rows stay one line at 1280×800 and 1024×768; narrower panels fold 
   await expect(f.locator('thead th.col-created')).toBeHidden();
   expect(await wrapped()).toEqual([]);
   expect(await tableFits()).toBe(true);
+  // One toolbar row: search, Add, ⋮ and Lock stay; the rest is in ⋮ by name.
+  expect(await toolbarRows()).toBe(1);
+  await expect(f.locator('#lock')).toBeVisible();
+  const search = f.getByRole('searchbox', { name: /title, username, address/ });
+  await expect(search).toHaveAttribute('placeholder', 'Search');
+  await f.locator('#menu-tools').click();
+  const tools = f.locator('#menu-tools-list');
+  for (const name of [
+    'Quick find',
+    'Search options',
+    'Group by site',
+    'Columns and view',
+    'Settings',
+  ]) {
+    await expect(
+      tools.getByRole(/^Group by/.test(name) ? 'menuitemcheckbox' : 'menuitem', {
+        name,
+        exact: true,
+      }),
+    ).toBeVisible();
+  }
+  await tools.getByRole('menuitem', { name: 'Columns and view' }).click();
+  await expect(tools.getByRole('checkbox', { name: 'Preview pane' })).toBeVisible();
+  await expect(tools.getByRole('checkbox').first()).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(tools).toHaveCount(0);
+  await expect(f.locator('#menu-tools')).toBeFocused();
+  await f.locator('#menu-tools').click();
+  await tools.getByRole('menuitem', { name: 'Search options' }).click();
+  await expect(tools.getByRole('checkbox', { name: 'Case sensitive' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  // The shortcut still opens quick find.
+  await page.keyboard.press('Control+K');
+  await expect(f.locator('#quick-input')).toBeFocused();
+  await page.keyboard.press('Escape');
   await expect(bank.getByRole('button', { name: 'Edit' })).toHaveCount(0);
   await bank.getByRole('button', { name: 'More actions' }).click();
   await bank.getByRole('menuitem', { name: 'Edit' }).click();
