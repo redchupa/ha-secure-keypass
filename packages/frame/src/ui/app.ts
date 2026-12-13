@@ -50,7 +50,10 @@ export class FrameApp extends LitElement {
     baseStyles,
     css`
       :host {
-        display: block;
+        /* flow-root keeps a view's top margin inside: as a plain block it
+           collapsed through, and the document ran that margin past the
+           frame (a scroll bar on the unlock and create screens). */
+        display: flow-root;
         min-height: 100vh;
         background: var(--bg);
       }
@@ -78,6 +81,27 @@ export class FrameApp extends LitElement {
       .notice p {
         margin: 0;
         flex: 1;
+      }
+      /* The Lovelace card: exactly the frame's height, the read-only view
+         taking what the notices leave (it scrolls inside, not the page). */
+      :host([card]) {
+        display: flex;
+        flex-direction: column;
+        height: 100vh;
+        min-height: 0;
+      }
+      :host([card]) > * {
+        flex: none;
+      }
+      :host([card]) haskp-card-view {
+        flex: 1 1 0;
+        height: auto;
+        min-height: 0;
+      }
+      :host([card]) haskp-unlock,
+      :host([card]) .card-message {
+        width: 100%;
+        box-sizing: border-box;
       }
       .card-message {
         max-width: 440px;
@@ -445,6 +469,10 @@ export class FrameApp extends LitElement {
       ${icon(mdiEyeOffOutline)}
       <p id="privacy-cover-text">${t('settings.cover_text')}</p>
     </dialog>`;
+  }
+
+  override willUpdate(): void {
+    this.toggleAttribute('card', this.state.mode === 'card');
   }
 
   override updated(): void {

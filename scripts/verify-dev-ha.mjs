@@ -115,6 +115,18 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const readIndex = () =>
   JSON.parse(readFileSync(join(configDir, '.storage', 'ha_secure_keypass'), 'utf8')).data;
 
+/**
+ * How far the document inside `iframe` (an element handle or locator) runs
+ * past the frame: 0 means no scroll bar of its own.
+ */
+async function frameOverflow(iframe) {
+  const handle = 'elementHandle' in iframe ? await iframe.elementHandle() : iframe;
+  const inner = await handle.contentFrame();
+  return inner.evaluate(
+    () => document.documentElement.scrollHeight - document.documentElement.clientHeight,
+  );
+}
+
 /** Polls `probe` until it returns something truthy (20 s). */
 async function poll(probe) {
   for (let attempt = 0; attempt < 40; attempt++) {
@@ -211,6 +223,10 @@ try {
       Math.abs(heights.frame - (heights.window - heights.bar)) <= 1,
     JSON.stringify(heights),
   );
+  // The unlock or create screen fits the frame: a view's top margin used to
+  // collapse through the app element and leave a scroll bar.
+  const firstScreenOverflow = await frameOverflow(page.locator('ha-secure-keypass-panel iframe'));
+  check('panel_screen_no_scroll', firstScreenOverflow === 0, `${firstScreenOverflow}px`);
 
   if (await createHeading.isVisible()) {
     await frame.locator('#password').fill(MASTER);
@@ -844,8 +860,15 @@ try {
   await cardRow.getByRole('button', { name: 'Show password' }).click();
   const shownText = await cardRow.locator('.password').innerText();
   const editControls = await cardFrame.getByRole('button', { name: 'Add login' }).count();
+  const unlockedCardOverflow = await frameOverflow(card.locator('iframe'));
   await cardFrame.locator('#card-lock').click();
   await cardFrame.locator('#password').waitFor();
+  const lockedCardOverflow = await frameOverflow(card.locator('iframe'));
+  check(
+    'm6_card_no_scroll',
+    unlockedCardOverflow === 0 && lockedCardOverflow === 0,
+    `unlocked ${unlockedCardOverflow}px, locked ${lockedCardOverflow}px`,
+  );
   await sleep(4_000); // longer than the statistics delay: nothing is sent
   check(
     'm6_card_on_dashboard',

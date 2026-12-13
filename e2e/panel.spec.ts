@@ -133,6 +133,39 @@ test('the frame fills the window below the title bar inside ha-panel-custom', as
   expect(pageHeight).toBeLessThanOrEqual(900);
 });
 
+/** How far the vault frame's document runs past the frame (0: no scroll bar). */
+async function frameOverflow(page: Page): Promise<number> {
+  const vaultFrame = page.frames().find((candidate) => candidate.url().includes('/frame.html'));
+  if (!vaultFrame) throw new Error('no vault frame');
+  return vaultFrame.evaluate(
+    () => document.documentElement.scrollHeight - document.documentElement.clientHeight,
+  );
+}
+
+test('the create, vault and unlock screens fit the frame without a scroll bar', async ({
+  page,
+}) => {
+  // A view's top margin collapsed through the app element, so the document
+  // was that margin taller than the frame (48px on the unlock screen).
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(`${base()}/`);
+  const f = frame(page);
+  await expect(f.locator('#password')).toBeVisible();
+  expect(await frameOverflow(page), 'create').toBe(0);
+
+  await f.locator('#password').fill(MASTER);
+  await f.locator('#confirm').fill(MASTER);
+  await f.getByRole('checkbox').check();
+  await f.getByRole('button', { name: 'Create vault' }).click();
+  await f.locator('#kit-dialog').getByRole('button', { name: 'Later' }).click();
+  await expect(f.getByText('No logins yet. Add your first one.')).toBeVisible();
+  expect(await frameOverflow(page), 'vault').toBe(0);
+
+  await f.locator('#lock').click();
+  await expect(f.getByRole('heading', { name: 'Unlock vault' })).toBeVisible();
+  expect(await frameOverflow(page), 'unlock').toBe(0);
+});
+
 test('creates a vault and lists logins with a masked password', async ({ page }) => {
   const f = await createVault(page);
   await addLogin(f, LOGIN);

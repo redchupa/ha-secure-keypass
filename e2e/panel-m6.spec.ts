@@ -10,7 +10,7 @@
 import { createHash } from 'node:crypto';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { expect, test, type FrameLocator, type Page } from '@playwright/test';
+import { expect, test, type FrameLocator, type Locator, type Page } from '@playwright/test';
 import { startServer } from './server.mjs';
 
 const MASTER = 'violet tractor quietly sings 7 tunes';
@@ -269,6 +269,16 @@ test('publishing statistics sends counts only, again after each change', async (
   expect(second).toMatchObject({ vault_id: vaultId, revision: 5, entries: 4, reused: 1 });
 });
 
+/** How far a card's frame document runs past its frame (0: no scroll bar). */
+async function cardFrameOverflow(card: Locator): Promise<number> {
+  const handle = await card.locator('iframe').elementHandle();
+  const cardFrame = await handle?.contentFrame();
+  if (!cardFrame) throw new Error('no card frame');
+  return cardFrame.evaluate(
+    () => document.documentElement.scrollHeight - document.documentElement.clientHeight,
+  );
+}
+
 test('the Lovelace card unlocks on its own and only reads', async ({ page }) => {
   await vaultWithLogins(page);
   const [created] = await fake<string[]>(page, 'vaultIds');
@@ -293,6 +303,9 @@ test('the Lovelace card unlocks on its own and only reads', async ({ page }) => 
   await expect(first.locator('#card-table tbody tr')).toHaveCount(3);
   await expect(second.locator('#password')).toBeVisible();
   await expect(second.locator('#card-table')).toHaveCount(0);
+  // Both screens fit the card's frame without a scroll bar of their own.
+  expect(await cardFrameOverflow(cards.nth(0)), 'unlocked card').toBe(0);
+  expect(await cardFrameOverflow(cards.nth(1)), 'locked card').toBe(0);
 
   // Read only: masked until shown, a search box, nothing to edit.
   const shop = first.locator('#card-table tbody tr').filter({ hasText: 'Shop' });
