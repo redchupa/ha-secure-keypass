@@ -19,14 +19,28 @@ English: see [the English section](#english) at the end.
 
 ## 1. 통합 설치
 
-### HACS
+### Marketplace(Home Assistant 2026.11 이상)
+
+Home Assistant 2026.11부터 HACS는 설정 › **Marketplace**로 들어왔습니다.
+
+1. [README의 Marketplace 버튼](../README.md#1단계-통합-구성-요소-설치)을 누르거나, 설정 ›
+   **Marketplace** › 오른쪽 위 ⋮ › **사용자 지정 저장소** › **링크로 추가**를 엽니다. "GitHub 링크로
+   추가" 창의 **GitHub 링크**에 `https://github.com/redchupa/ha-secure-keypass`를 넣고 **추가**를
+   누릅니다. Marketplace를 처음 쓰면 안내 창에서 **위험을 이해하고 동의합니다** › **계속**을 먼저
+   거치고, GitHub를 아직 연결하지 않았으면 **GitHub 연결**도 거칩니다
+2. **HA Secure KeyPass** 화면에서 **설치**를 누르고, 설치가 끝나면 **Home Assistant 다시 시작**을
+   누릅니다
+3. 다시 시작한 뒤 같은 화면의 **설정** 버튼을 누르거나, 설정 › 기기 및 서비스 ›
+   **통합 구성 요소 추가** › **HA Secure KeyPass**를 고릅니다
+
+### HACS(Home Assistant 2026.10)
 
 1. HACS › 오른쪽 위 ⋮ › **사용자 지정 저장소**에 `https://github.com/redchupa/ha-secure-keypass`를
-   종류 **통합구성요소**로 추가합니다
-2. **HA Secure KeyPass**를 내려받고 Home Assistant를 다시 시작합니다
-3. 설정 › 기기 및 서비스 › **통합구성요소 추가** › **HA Secure KeyPass**
+   유형 통합(Integration)으로 추가합니다
+2. **HA Secure KeyPass**를 **다운로드**하고 Home Assistant를 다시 시작합니다
+3. 설정 › 기기 및 서비스 › **통합 구성 요소 추가** › **HA Secure KeyPass**
 
-HACS는 릴리스의 `ha_secure_keypass.zip`(패널 파일 포함)을 설치합니다.
+Marketplace와 HACS 모두 릴리스의 `ha_secure_keypass.zip`(패널 파일 포함)을 설치합니다.
 
 ### 직접 설치
 
@@ -34,7 +48,7 @@ HACS는 릴리스의 `ha_secure_keypass.zip`(패널 파일 포함)을 설치합�
    받습니다. `SHA256SUMS.txt`로 내려받은 파일을 확인할 수 있습니다
 2. `<config>/custom_components/ha_secure_keypass/` 폴더를 만들고 그 안에 zip을 풉니다
    (`manifest.json`이 바로 그 폴더에 있어야 합니다)
-3. Home Assistant를 다시 시작하고 통합구성요소를 추가합니다
+3. Home Assistant를 다시 시작하고 통합 구성 요소를 추가합니다
 
 저장소의 소스 코드를 그대로 복사하면 패널 파일(`frontend/`)이 없어 패널이 열리지 않습니다.
 그때는 수리 항목 "HA Secure KeyPass 패널 파일이 없습니다"가 뜹니다. 릴리스 zip을 쓰세요.
@@ -160,8 +174,9 @@ Assistant에 올라갑니다. 그사이 다른 곳에서 바뀌었으면 keepass
 
 ## 업데이트
 
-- **통합**: HACS에 업데이트가 뜨면 설치하고 Home Assistant를 다시 시작한 뒤, 열려 있던 Home Assistant
-  탭을 새로고침합니다
+- **통합**: 설정 화면이나 Marketplace(2026.10은 HACS)에 업데이트가 뜨면 설치하고 Home Assistant를
+  다시 시작한 뒤, 열려 있던 Home Assistant 탭을 새로고침합니다. 새 버전이 아직 보이지 않으면
+  Marketplace의 HA Secure KeyPass 화면 › ⋮ › **정보 새로고침**을 누릅니다
 - **확장(스토어판)**: 크롬이 자동으로 업데이트합니다. 설정, 로그인, 캐시가 그대로 남습니다
 - **확장(zip판)**: 새 zip을 받아, 쓰던 폴더의 내용을 지우고 그 자리에 풉니다. 그다음
   `chrome://extensions`에서 확장 카드의 새로고침(⟳)을 누릅니다. 설정, 로그인, 캐시가 그대로
@@ -177,8 +192,8 @@ Assistant에 올라갑니다. 그사이 다른 곳에서 바뀌었으면 keepass
 - 통합이 금고마다 백업을 남깁니다(위 옵션). 패널 › 금고 설정 › **백업**에서 목록을 보고,
   내려받고, 되돌릴 수 있습니다
 - Home Assistant 백업에 `<config>/ha_secure_keypass/` 폴더가 들어갑니다(금고는 암호문 그대로)
-- 가끔은 도구 › **내보내기**의 KDBX 사본을 Home Assistant 밖(USB 등)에도 두세요. KeePassXC,
-  KeePassDX, Strongbox로 열립니다
+- 가끔은 패널의 ⋮(**더 보기**) › **내보내기**로 만든 KDBX 사본을 Home Assistant 밖(USB 등)에도
+  두세요. KeePassXC, KeePassDX, Strongbox로 열립니다
 - 마스터 비밀번호와 키 파일은 어떤 백업으로도 되살릴 수 없습니다. 금고를 만들 때 주는 비상
   키트를 인쇄해 두세요
 
@@ -186,8 +201,10 @@ Assistant에 올라갑니다. 그사이 다른 곳에서 바뀌었으면 keepass
 
 1. 금고를 KDBX로 내보내 둡니다
 2. 패널 › 설정 › **연결된 브라우저**에서 브라우저를 해지합니다
-3. 설정 › 기기 및 서비스 › HA Secure KeyPass › ⋮ › **삭제**, 그다음 HACS에서 제거하고 다시
-   시작합니다
+3. 설정 › 기기 및 서비스 › HA Secure KeyPass › ⋮ › **삭제**. Home Assistant 2026.11 이상에서
+   "HA Secure KeyPass 설치도 제거하시겠습니까?"가 나오면 **제거**를 누릅니다(**유지**를 눌렀다면
+   Marketplace의 HA Secure KeyPass 화면에서 **제거**). 2026.10은 HACS에서 제거합니다. 그다음
+   Home Assistant를 다시 시작합니다
 4. 금고 파일은 `<config>/ha_secure_keypass/`에 남습니다. 필요 없으면 이 폴더를 직접 지웁니다
 5. 크롬: `chrome://extensions`에서 **삭제**. 크롬이 확장의 저장 데이터를 모두 지웁니다
 6. 명령줄 도구: `haskp logout`으로 저장한 토큰을 지우고, Home Assistant 프로필에서 그 장기
@@ -198,7 +215,7 @@ Assistant에 올라갑니다. 그사이 다른 곳에서 바뀌었으면 keepass
 | 증상 | 확인할 것 |
 |---|---|
 | 패널이 "HTTPS가 필요합니다"라고 함 | Home Assistant를 HTTPS 주소로 열었는지. 설정 › 시스템 › 네트워크의 HTTPS 주소 |
-| 패널이 비어 있거나 "패널 파일이 없습니다" 수리 항목이 뜸 | 릴리스 zip(HACS)으로 다시 설치하고 다시 시작 |
+| 패널이 비어 있거나 "패널 파일이 없습니다" 수리 항목이 뜸 | Marketplace의 HA Secure KeyPass 화면 › ⋮ › **다시 설치**(2026.10은 HACS에서 다시 다운로드, 직접 설치했다면 릴리스 zip)를 하고 다시 시작 |
 | 확장이 "연결 안 됨" | 옵션에 주소가 있는지, **접근 허용**을 했는지, 로그인했는지 |
 | 바깥에서만 연결 안 됨 | 바깥 주소도 옵션에 추가 |
 | 로그인 창이 바로 닫힘 | 주소가 Home Assistant에 실제로 접속되는 주소인지(브라우저로 열어 보기) |
@@ -222,11 +239,25 @@ Microsoft Edge 120 or later for the extension (the same extension files), or
 Firefox 153 or later (a Firefox build, below); for the optional command-line
 tool, Python 3.10 or later and KeePassXC 2.7 or later.
 
-**Integration (HACS)**: HACS › ⋮ › Custom repositories ›
-`https://github.com/redchupa/ha-secure-keypass`, type Integration. Download
-**HA Secure KeyPass**, restart, then Settings › Devices & services › Add
-integration › **HA Secure KeyPass**. HACS installs the release's
-`ha_secure_keypass.zip`, which includes the panel files.
+**Integration (Marketplace, Home Assistant 2026.11 or later)**: since
+2026.11, HACS is part of Home Assistant as Settings › **Marketplace**. Use the
+Marketplace button in the
+[README](../README.en.md#step-1-install-the-integration), or open Settings ›
+**Marketplace** › ⋮ › **Custom repositories** › **Add from link**, enter
+`https://github.com/redchupa/ha-secure-keypass` as the **GitHub link** and add
+it. The first time, accept the Marketplace's warning
+(**I understand the risks and agree** › **Continue**) and **Connect GitHub** if
+it isn't connected yet.
+Then **Install** HA Secure KeyPass, select **Restart Home Assistant**, and
+afterwards **Set up** on the same page (or Settings › Devices & services ›
+**Add integration** › **HA Secure KeyPass**).
+
+**Integration (HACS, Home Assistant 2026.10)**: HACS › ⋮ › Custom
+repositories › `https://github.com/redchupa/ha-secure-keypass`, type
+Integration. Download **HA Secure KeyPass**, restart, then Settings › Devices
+& services › Add integration › **HA Secure KeyPass**. The Marketplace and HACS
+both install the release's `ha_secure_keypass.zip`, which includes the panel
+files.
 
 **Manual**: unzip `ha_secure_keypass.zip` from the
 [releases](https://github.com/redchupa/ha-secure-keypass/releases) into
@@ -309,8 +340,10 @@ this computer unless you add `--allow-http`; use `--cafile` for a private
 certificate authority. Shared vaults open only in the panel and the
 extension.
 
-**Updating**: the integration updates through HACS (restart, then reload
-open Home Assistant tabs). The store copy of the extension updates itself. For
+**Updating**: the integration updates through the Marketplace (HACS on
+2026.10): install the update, restart, then reload open Home Assistant tabs.
+If a new version doesn't show yet, select ⋮ › **Refresh information** on the
+HA Secure KeyPass page in the Marketplace. The store copy of the extension updates itself. For
 the zip copy, replace the contents of its folder with the new zip and press
 reload (⟳) on its card in `chrome://extensions`; settings, sign-in and cache
 stay. Every release zip has the same extension ID. Removing and re-adding the
@@ -327,15 +360,19 @@ keep it outside Home Assistant. Nothing can recover a forgotten master
 password or a lost key file: print the emergency kit.
 
 **Removing**: export your vaults, revoke browsers in panel › Settings ›
-Connected browsers, delete the integration and remove it in HACS, restart.
+Connected browsers, then delete the integration in Settings › Devices &
+services. On 2026.11 or later, answer "Also uninstall HA Secure KeyPass?" with
+**Uninstall** (if you chose **Keep**, uninstall it on its Marketplace page); on
+2026.10, remove it in HACS. Restart Home Assistant.
 Vault files stay in `<config>/ha_secure_keypass/` until you delete the folder.
 Removing the extension in Chrome deletes everything it kept. For the
 command-line tool run `haskp logout` and delete its long-lived access token in
 your Home Assistant profile.
 
 **Troubleshooting**: "needs HTTPS" → open Home Assistant by its HTTPS address.
-Blank panel or the "panel files are missing" repair → reinstall the release
-zip and restart. Extension "not connected" → address added, access allowed,
+Blank panel or the "panel files are missing" repair → ⋮ › **Reinstall** on
+its Marketplace page (on 2026.10 download it again in HACS; if you installed
+by hand, the release zip), then restart. Extension "not connected" → address added, access allowed,
 signed in. "Too large" → remove big attachments or raise the size limit. "Older
 revision" warning → the server returned an older vault than this browser has
 seen; check the backups unless you restored one on purpose. A "Sync conflicts"
