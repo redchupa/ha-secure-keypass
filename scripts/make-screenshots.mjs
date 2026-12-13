@@ -19,14 +19,14 @@ mkdirSync(out, { recursive: true });
 const MASTER = 'violet tractor quietly sings 7 tunes';
 const LOGINS = [
   {
-    title: 'Example Mail',
+    title: 'Mail',
     url: 'https://mail.example.com',
     userName: 'user@example.com',
     password: 'Mail-Example-2026!',
     tags: 'personal',
   },
   {
-    title: 'Example Shop',
+    title: 'Shop',
     url: 'https://shop.example.com/login',
     userName: 'user@example.com',
     password: 'shop1234',
@@ -34,14 +34,14 @@ const LOGINS = [
     notes: 'Order history under "My account".',
   },
   {
-    title: 'Example Forum',
+    title: 'Forum',
     url: 'https://forum.example.org',
     userName: 'example-user',
     password: 'shop1234',
     tags: 'community',
   },
   {
-    title: 'Example Bank',
+    title: 'Bank',
     url: 'https://bank.example.net',
     userName: 'user-1024',
     password: 'Bank-Example-v4f9-Kq2m',
@@ -124,12 +124,12 @@ try {
     revision = now;
   }
 
-  await f.locator('tbody tr').filter({ hasText: 'Example Shop' }).click();
+  await f.locator('tbody tr').filter({ hasText: 'Shop' }).click();
   await shot('panel-vault');
 
   await f
     .locator('tbody tr')
-    .filter({ hasText: 'Example Bank' })
+    .filter({ hasText: 'Bank' })
     .getByRole('button', { name: 'Edit' })
     .click();
   const editor = f.locator('#entry-dialog');

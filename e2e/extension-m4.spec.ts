@@ -40,6 +40,7 @@ import { expectAccessible } from './a11y';
 import { EXTENSION_CHANNEL } from './browser-channel';
 import { FakeHomeAssistant, PANEL_TOKEN, TEST_USER } from './fake-ha.mjs';
 import { startSite } from './site-m4.mjs';
+import { submitSignIn } from './sign-in';
 
 const REPO = resolve(import.meta.dirname, '..');
 const EXTENSION_DIR = resolve(REPO, 'packages', 'extension');
@@ -304,7 +305,7 @@ test('setup: a seeded vault, signed in, unlocked, page integration on', async ()
   await login.waitForURL(/\/auth\/authorize\?/);
   await login.locator('input[name="username"]').fill(TEST_USER.username);
   await login.locator('input[name="password"]').fill(TEST_USER.password);
-  await login.locator('input[name="password"]').press('Enter');
+  await submitSignIn(login);
   await expect(options.locator('#signed-in')).toHaveText(`Signed in as ${TEST_USER.name}.`);
   // Tier 2 is on in this build: the options page says so.
   await expect(options.locator('#pages-state')).toHaveText('On');

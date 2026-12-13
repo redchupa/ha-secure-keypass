@@ -39,6 +39,7 @@ import { EXTENSION_CHANNEL } from './browser-channel';
 import { PageLog, saveDiagnostics } from './diagnostics';
 import { FakeHomeAssistant, OTHER_USER, TEST_USER } from './fake-ha.mjs';
 import { startSite } from './site.mjs';
+import { submitSignIn } from './sign-in';
 
 const REPO = resolve(import.meta.dirname, '..');
 const EXTENSION_DIR = resolve(REPO, 'packages', 'extension');
@@ -301,7 +302,7 @@ test('setup: three vaults seeded, this browser connected and named by Home Assis
   await login.waitForURL(/\/auth\/authorize\?/);
   await login.locator('input[name="username"]').fill(TEST_USER.username);
   await login.locator('input[name="password"]').fill(TEST_USER.password);
-  await login.locator('input[name="password"]').press('Enter');
+  await submitSignIn(login);
   await expect(options.locator('#signed-in')).toHaveText(`Signed in as ${TEST_USER.name}.`);
   await expect
     .poll(() => fake.devicesOf(TEST_USER.id).map((device) => device.device_id))

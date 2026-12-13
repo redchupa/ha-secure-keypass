@@ -34,6 +34,7 @@ import { PageLog, saveDiagnostics } from './diagnostics';
 import { FakeHomeAssistant, TEST_USER } from './fake-ha.mjs';
 import { startSite } from './site.mjs';
 import { fixedTheme } from '../packages/core/src/theme/index';
+import { submitSignIn } from './sign-in';
 
 const REPO = resolve(import.meta.dirname, '..');
 const EXTENSION_DIR = resolve(REPO, 'packages', 'extension');
@@ -247,7 +248,7 @@ test('setup: a vault with a card, an identity, a note and a Wi-Fi network; signe
   await login.waitForURL(/\/auth\/authorize\?/);
   await login.locator('input[name="username"]').fill(TEST_USER.username);
   await login.locator('input[name="password"]').fill(TEST_USER.password);
-  await login.locator('input[name="password"]').press('Enter');
+  await submitSignIn(login);
   await expect(options.locator('#signed-in')).toHaveText(`Signed in as ${TEST_USER.name}.`);
 
   await checkout.goto(local('/checkout'));

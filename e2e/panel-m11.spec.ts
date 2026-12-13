@@ -503,6 +503,93 @@ test('wide screens name the icon buttons; their names stay for screen readers', 
 
 // ---------------------------------------------------------------- step 4
 
+test('table rows stay one line at 1280×800 and 1024×768; narrower panels fold Saved, Edit and Delete (M11)', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const f = await createVault(page);
+  const logins = [
+    { title: 'Example Forum', url: 'https://forum.example.org', user: 'example-user' },
+    { title: 'Example Mail', url: 'https://mail.example.com', user: 'user@example.com' },
+    { title: 'Example Shop', url: 'https://shop.example.com/login', user: 'user@example.com' },
+    {
+      title: 'Example Bank with a rather long name',
+      url: 'https://online-banking.bank.example.net',
+      user: 'a.very.long.username@example.com',
+      totp: 'JBSWY3DPEHPK3PXP',
+    },
+  ];
+  for (const login of logins) {
+    await f.locator('#add').click();
+    const dialog = f.locator('#entry-dialog');
+    await dialog.locator('input[name="title"]').fill(login.title);
+    await dialog.locator('input[name="url"]').fill(login.url);
+    await dialog.locator('input[name="username"]').fill(login.user);
+    await dialog.locator('input[name="password"]').fill('correct-horse-battery-9');
+    if (login.totp) {
+      await dialog.locator('#tab-totp').click();
+      await dialog.locator('input[name="totp-secret"]').fill(login.totp);
+      await dialog.locator('#apply-totp').click();
+    }
+    await dialog.getByRole('button', { name: 'Save' }).click();
+    await expect(dialog).toHaveCount(0);
+  }
+  await expect(f.locator('tbody tr[data-entry]')).toHaveCount(4);
+  await expect(f.locator('tbody .copy-totp')).toHaveCount(1);
+
+  // Every text in a row's cells sits on one line: a text that wraps has
+  // client rectangles at more than one height.
+  const wrapped = () =>
+    f.locator('table').evaluate((table) => {
+      const out: string[] = [];
+      const walker = document.createTreeWalker(table.querySelector('tbody')!, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (!node.textContent?.trim()) continue;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const tops = new Set([...range.getClientRects()].map((rect) => Math.round(rect.top)));
+        if (tops.size > 1) out.push(node.textContent.trim());
+      }
+      return out;
+    });
+  const tableFits = () =>
+    f.locator('.table-wrap').evaluate((wrap) => wrap.scrollWidth <= wrap.clientWidth + 1);
+
+  expect(await wrapped()).toEqual([]);
+  expect(await tableFits()).toBe(true);
+  await expect(f.locator('thead th.col-created')).toBeVisible();
+  const bank = f.locator('tbody tr').filter({ hasText: 'Example Bank' });
+  await expect(bank.getByRole('button', { name: 'Edit' })).toBeVisible();
+  // A cut name still says itself in full (not secrets: no password tooltip).
+  await expect(bank.locator('.title-text')).toHaveAttribute('title', logins[3]!.title);
+  expect(await f.locator('[data-column="password"] [title*="correct-horse"]').count()).toBe(0);
+
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await expect(f.locator('thead th.col-created')).toBeHidden();
+  expect(await wrapped()).toEqual([]);
+  expect(await tableFits()).toBe(true);
+  await expect(bank.getByRole('button', { name: 'Edit' })).toHaveCount(0);
+  await bank.getByRole('button', { name: 'More actions' }).click();
+  await bank.getByRole('menuitem', { name: 'Edit' }).click();
+  const editor = f.locator('#entry-dialog');
+  await expect(editor.locator('input[name="title"]')).toHaveValue(logins[3]!.title);
+  await editor.getByRole('button', { name: 'Cancel' }).click();
+  await bank.getByRole('button', { name: 'More actions' }).click();
+  await expect(bank.getByRole('menuitem', { name: 'Delete' })).toBeVisible();
+  // The menu reaches past the table, not into its scroll box: what is at
+  // Delete's centre is Delete itself.
+  expect(
+    await bank.getByRole('menuitem', { name: 'Delete' }).evaluate((item) => {
+      const rect = item.getBoundingClientRect();
+      const root = item.getRootNode() as ShadowRoot;
+      const hit = root.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+      return item === hit || item.contains(hit);
+    }),
+  ).toBe(true);
+  await page.keyboard.press('Escape');
+  await expectAccessible(f, 'vault table at 1024px');
+});
+
 test('my themes: make one, share it as a code and a file, another user adds it (M11 step 4)', async ({
   page,
   context,

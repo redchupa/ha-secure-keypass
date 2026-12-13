@@ -38,6 +38,7 @@ import { PageLog, saveDiagnostics } from './diagnostics';
 import { FakeHomeAssistant, TEST_USER } from './fake-ha.mjs';
 import { unlockPanel } from './panel-frame';
 import { startSite } from './site.mjs';
+import { submitSignIn } from './sign-in';
 
 const REPO = resolve(import.meta.dirname, '..');
 const EXTENSION_DIR = resolve(REPO, 'packages', 'extension');
@@ -166,7 +167,7 @@ async function signInAgain(): Promise<void> {
   await login.waitForURL(/\/auth\/authorize\?/);
   await login.locator('input[name="username"]').fill(TEST_USER.username);
   await login.locator('input[name="password"]').fill(TEST_USER.password);
-  await login.locator('input[name="password"]').press('Enter');
+  await submitSignIn(login);
   await expect(options.locator('#signed-in')).toHaveText(`Signed in as ${TEST_USER.name}.`);
 }
 
@@ -281,7 +282,7 @@ test('signs in with Home Assistant (OAuth + PKCE) and registers the browser', as
   expect(authorize.searchParams.get('code_challenge_method')).toBe('S256');
   await login.locator('input[name="username"]').fill(TEST_USER.username);
   await login.locator('input[name="password"]').fill(TEST_USER.password);
-  await login.locator('input[name="password"]').press('Enter');
+  await submitSignIn(login);
   // Signing in registers the browser, looks up the user's name, then the page
   // shows it; checking each step in turn tells which one stalled.
   await expect

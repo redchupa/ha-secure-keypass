@@ -525,6 +525,26 @@ export class VaultView extends LitElement {
         border-radius: var(--radius);
         box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
       }
+      .menu button.danger {
+        color: var(--danger);
+      }
+      /*
+       * M11: once the table fits (rows are one line from here up), a row's ⋮
+       * menu may reach past the table instead of hiding in its scroll box.
+       */
+      @media (min-width: 1000px) {
+        .table-wrap:not(.cards) {
+          overflow: visible;
+          position: relative;
+          z-index: 1;
+        }
+        .table-wrap:not(.cards) tbody:last-child tr:last-child td:first-child {
+          border-end-start-radius: var(--radius);
+        }
+        .table-wrap:not(.cards) tbody:last-child tr:last-child td:last-child {
+          border-end-end-radius: var(--radius);
+        }
+      }
       table {
         width: 100%;
         border-collapse: collapse;
@@ -679,7 +699,44 @@ export class VaultView extends LitElement {
       }
       td.title {
         font-weight: 500;
-        overflow-wrap: anywhere;
+      }
+      /*
+       * M11: a row is one line. Long names, addresses and usernames end in
+       * "…" (the whole value is in the details pane and, except secrets, in
+       * the tooltip). max-width: 0 lets these columns share what the fixed
+       * ones (date, password, actions) leave instead of widening the table.
+       */
+      table:not(.cards) td.clip {
+        max-width: 0;
+        width: 22%;
+      }
+      table:not(.cards) td.title {
+        width: 24%;
+      }
+      table:not(.cards) td.clip[data-column='userName'] {
+        width: 26%;
+      }
+      table:not(.cards) td.fit {
+        width: 1%;
+        white-space: nowrap;
+      }
+      .title-text,
+      .link-text,
+      .plain-url,
+      .group,
+      .cell > span:not(.secret, .menu-wrap) {
+        min-width: 0;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .plain-url {
+        display: block;
+      }
+      td.notes {
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
       }
       /* M11: a site's letter avatar (colours set through the CSSOM). */
       .avatar {
@@ -719,6 +776,7 @@ export class VaultView extends LitElement {
         display: flex;
         gap: 6px;
         align-items: center;
+        min-width: 0;
       }
       .expired .title-text {
         text-decoration: line-through;
@@ -730,16 +788,21 @@ export class VaultView extends LitElement {
         color: var(--muted);
       }
       .link {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+        max-width: 100%;
         padding: 0;
         min-height: 0;
         text-align: start;
-        overflow-wrap: anywhere;
         text-decoration: underline;
         text-underline-offset: 2px;
       }
+      .link svg {
+        flex: none;
+      }
       .plain-url {
         color: var(--muted);
-        overflow-wrap: anywhere;
       }
       .cell {
         display: flex;
@@ -748,14 +811,20 @@ export class VaultView extends LitElement {
         min-width: 0;
       }
       .cell > span {
+        flex: 1 1 auto;
+      }
+      .cell > span.secret {
         overflow-wrap: anywhere;
-        flex: 1;
+      }
+      .cell > button {
+        flex: none;
       }
       .secret {
         font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
         letter-spacing: 0.04em;
       }
       .masked {
+        white-space: nowrap;
         letter-spacing: 0.15em;
         color: var(--muted);
       }
@@ -917,6 +986,12 @@ export class VaultView extends LitElement {
           display: none;
         }
       }
+      /* M11: narrower panels (HA's sidebar open) drop "Saved" first. */
+      @media (max-width: 1100px) {
+        table:not(.cards) .col-created {
+          display: none;
+        }
+      }
       /* M11 mobile: the band carries Lock, the cards make columns moot. */
       @media (max-width: 600px) {
         /* One row: menu, search, Add and ⋮ (the rest is in ⋮). */
@@ -978,15 +1053,22 @@ export class VaultView extends LitElement {
 
   /** M11 mobile layout: below 600px the list is always cards. */
   readonly #narrowQuery = window.matchMedia('(max-width: 600px)');
+  /** M11: below 1100px a table row keeps Edit and Delete in its ⋮ menu. */
+  readonly #foldQuery = window.matchMedia('(max-width: 1100px)');
   readonly #narrowChanged = () => this.requestUpdate();
 
   get #narrow(): boolean {
     return this.#narrowQuery.matches;
   }
 
+  get #foldRowActions(): boolean {
+    return this.#foldQuery.matches && !this.#narrow && this.state.prefs.list_style !== 'cards';
+  }
+
   override connectedCallback(): void {
     super.connectedCallback();
     this.#narrowQuery.addEventListener('change', this.#narrowChanged);
+    this.#foldQuery.addEventListener('change', this.#narrowChanged);
     window.addEventListener('pointerdown', this.#closeMenu, { capture: true });
     window.addEventListener('keydown', this.#keys);
     this.#totpTimer = setInterval(() => void this.#tickTotp(), 1000);
@@ -995,6 +1077,7 @@ export class VaultView extends LitElement {
   override disconnectedCallback(): void {
     super.disconnectedCallback();
     this.#narrowQuery.removeEventListener('change', this.#narrowChanged);
+    this.#foldQuery.removeEventListener('change', this.#narrowChanged);
     window.removeEventListener('pointerdown', this.#closeMenu, { capture: true });
     window.removeEventListener('keydown', this.#keys);
     clearInterval(this.#totpTimer);
@@ -2286,7 +2369,7 @@ export class VaultView extends LitElement {
       case 'group':
         return html`<td class="col-optional">${entry.groupPath}</td>`;
       case 'title': {
-        return html`<td class=${`title ${entry.expired ? 'expired' : ''}`}>
+        return html`<td class=${`title clip ${entry.expired ? 'expired' : ''}`}>
           <span
             class="title-line"
             ${cssProps({ color: entry.fgColor || undefined, 'background-color': entry.bgColor || undefined })}
@@ -2299,7 +2382,9 @@ export class VaultView extends LitElement {
                   >`
                 : nothing
             }
-            <span class="title-text">${entry.title || t('table.untitled')}</span>
+            <span class="title-text" title=${entry.title || t('table.untitled')}
+              >${entry.title || t('table.untitled')}</span
+            >
             ${
               !entry.inRecycleBin && !this.controller.readOnly
                 ? html`<button
@@ -2320,14 +2405,14 @@ export class VaultView extends LitElement {
           </span>
           ${
             entry.groupName && !prefs.table_columns.includes('group')
-              ? html`<span class="group">${entry.groupName}</span>`
+              ? html`<span class="group" title=${entry.groupName}>${entry.groupName}</span>`
               : nothing
           }
         </td>`;
       }
       case 'url': {
         const linked = entry.url ? this.#linkedVault(entry.url) : undefined;
-        return html`<td>
+        return html`<td class="clip">
           ${
             linked
               ? html`<button
@@ -2336,7 +2421,8 @@ export class VaultView extends LitElement {
                   title=${t('vaults.open_link', { label: linked.label })}
                   @click=${() => this.controller.openUrl(entry.id)}
                 >
-                  ${icon(mdiAccountMultipleOutline)} ${linked.label}
+                  ${icon(mdiAccountMultipleOutline)}
+                  <span class="link-text">${linked.label}</span>
                 </button>`
               : entry.url && isHttpUrl(entry.url)
                 ? html`<button
@@ -2345,9 +2431,9 @@ export class VaultView extends LitElement {
                     title=${t('table.open_url', { url: entry.url })}
                     @click=${() => this.controller.openUrl(entry.id)}
                   >
-                    ${hostOf(entry.url)} ${icon(mdiOpenInNew)}
+                    <span class="link-text">${hostOf(entry.url)}</span> ${icon(mdiOpenInNew)}
                   </button>`
-                : html`<span class="plain-url">${entry.url}</span>`
+                : html`<span class="plain-url" title=${entry.url}>${entry.url}</span>`
           }
         </td>`;
       }
@@ -2355,22 +2441,22 @@ export class VaultView extends LitElement {
         // A card, identity or note shows its summary line (M10); a Wi-Fi
         // network's username is its network name.
         if (entry.type !== 'login' && entry.type !== 'wifi') {
-          return html`<td data-column="userName">
+          return html`<td class="clip" data-column="userName">
             <span class="cell">
               ${
                 prefs.hide_usernames && entry.type === 'identity' && entry.subtitle
                   ? html`<span class="masked" aria-label=${t('table.username')}>••••••</span>`
-                  : html`<span class="subtitle">${entry.subtitle}</span>`
+                  : html`<span class="subtitle" title=${entry.subtitle}>${entry.subtitle}</span>`
               }
             </span>
           </td>`;
         }
-        return html`<td data-column="userName">
+        return html`<td class="clip" data-column="userName">
           <span class="cell">
             ${
               prefs.hide_usernames && entry.userName
                 ? html`<span class="masked" aria-label=${t('table.username')}>••••••</span>`
-                : html`<span>${entry.userName}</span>`
+                : html`<span title=${entry.userName}>${entry.userName}</span>`
             }
             ${
               entry.userName
@@ -2389,7 +2475,7 @@ export class VaultView extends LitElement {
         </td>`;
       case 'password': {
         const revealed = this.revealed.get(entry.id);
-        return html`<td data-column="password">
+        return html`<td class="fit" data-column="password">
           ${
             entry.hasPassword
               ? html`<span class="cell">
@@ -2436,7 +2522,7 @@ export class VaultView extends LitElement {
         </td>`;
       }
       case 'notes':
-        return html`<td class="col-optional">
+        return html`<td class="col-optional clip notes">
           ${prefs.hide_notes && entry.notes ? html`<span class="masked">••••••</span>` : entry.notes.split('\n', 1)[0]}
         </td>`;
       case 'tags':
@@ -2490,7 +2576,7 @@ export class VaultView extends LitElement {
     }
   }
 
-  #rowMenu(entry: EntrySummary) {
+  #rowMenu(entry: EntrySummary, withEdit = false) {
     const { t } = this;
     const id = `row:${entry.id}`;
     const open = this.menu === id;
@@ -2514,6 +2600,18 @@ export class VaultView extends LitElement {
               aria-label=${t('table.more')}
               @click=${this.#menuChosen}
             >
+              ${
+                withEdit
+                  ? html`<button
+                      type="button"
+                      role="menuitem"
+                      tabindex="-1"
+                      @click=${() => (this.editing = { id: entry.id, groupId: entry.groupId })}
+                    >
+                      ${icon(mdiPencil)} ${t('common.edit')}
+                    </button>`
+                  : nothing
+              }
               <button
                 type="button"
                 role="menuitem"
@@ -2562,6 +2660,19 @@ export class VaultView extends LitElement {
                     </button>`
                   : nothing
               }
+              ${
+                withEdit
+                  ? html`<button
+                      type="button"
+                      role="menuitem"
+                      tabindex="-1"
+                      class="danger"
+                      @click=${() => this.#requestDelete(entry)}
+                    >
+                      ${icon(mdiDelete)} ${t('common.delete')}
+                    </button>`
+                  : nothing
+              }
             </div>`
           : nothing
       }
@@ -2591,7 +2702,7 @@ export class VaultView extends LitElement {
       }}
     >
       ${columns.map((column) => this.#cell(entry, column, column === 'title' ? accountNumber : undefined))}
-      <td>
+      <td class="fit">
         <span class="cell">
           ${
             entry.inRecycleBin
@@ -2613,25 +2724,27 @@ export class VaultView extends LitElement {
                   >
                     ${icon(mdiDeleteForever)}
                   </button>`
-              : html`<button
-                    type="button"
-                    class="icon-button"
-                    aria-label=${t('common.edit')}
-                    title=${t('common.edit')}
-                    @click=${() => (this.editing = { id: entry.id, groupId: entry.groupId })}
-                  >
-                    ${icon(mdiPencil)}
-                  </button>
-                  <button
-                    type="button"
-                    class="icon-button danger"
-                    aria-label=${t('common.delete')}
-                    title=${t('common.delete')}
-                    @click=${() => this.#requestDelete(entry)}
-                  >
-                    ${icon(mdiDelete)}
-                  </button>
-                  ${this.#rowMenu(entry)}`
+              : this.#foldRowActions
+                ? this.#rowMenu(entry, true)
+                : html`<button
+                      type="button"
+                      class="icon-button"
+                      aria-label=${t('common.edit')}
+                      title=${t('common.edit')}
+                      @click=${() => (this.editing = { id: entry.id, groupId: entry.groupId })}
+                    >
+                      ${icon(mdiPencil)}
+                    </button>
+                    <button
+                      type="button"
+                      class="icon-button danger"
+                      aria-label=${t('common.delete')}
+                      title=${t('common.delete')}
+                      @click=${() => this.#requestDelete(entry)}
+                    >
+                      ${icon(mdiDelete)}
+                    </button>
+                    ${this.#rowMenu(entry)}`
           }
         </span>
       </td>
