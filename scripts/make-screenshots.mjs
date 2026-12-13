@@ -1,5 +1,5 @@
 /**
- * README screenshots (M7) of the panel and the dashboard card, made in the
+ * README screenshots (M7) of the panel and the dashboard cards, made in the
  * e2e harness (e2e/server.mjs) with synthetic data only: example.com sites,
  * test passwords. Run after `npm run build`:
  *
@@ -215,6 +215,49 @@ try {
   await inside.locator('#card-table tbody tr').first().waitFor();
   await page.setViewportSize({ width: 720, height: 400 });
   await shot('card', card);
+
+  // The status card (M11): sensors only, at 1.75x for the store slide.
+  const sensor = (entity_id, translation_key, device_id) => ({
+    entity_id,
+    translation_key,
+    device_id,
+    platform: 'ha_secure_keypass',
+  });
+  const entities = {
+    'button.ha_secure_keypass_lock_all_vaults': sensor(
+      'button.ha_secure_keypass_lock_all_vaults',
+      'lock_all',
+      'service',
+    ),
+    'sensor.personal_security_score': sensor('sensor.personal_security_score', 'score', 'p'),
+    'sensor.personal_weak_passwords': sensor('sensor.personal_weak_passwords', 'weak', 'p'),
+    'sensor.personal_reused_passwords': sensor('sensor.personal_reused_passwords', 'reused', 'p'),
+    'sensor.personal_expired_entries': sensor('sensor.personal_expired_entries', 'expired', 'p'),
+    'sensor.personal_next_expiry': sensor('sensor.personal_next_expiry', 'next_expiry', 'p'),
+  };
+  const states = {
+    'button.ha_secure_keypass_lock_all_vaults': 'unknown',
+    'sensor.personal_security_score': '86',
+    'sensor.personal_weak_passwords': '1',
+    'sensor.personal_reused_passwords': '0',
+    'sensor.personal_expired_entries': '0',
+    'sensor.personal_next_expiry': new Date(Date.now() + 12 * 86_400_000 + 3_600_000).toISOString(),
+  };
+  const sharp = await browser.newPage({
+    viewport: { width: 400, height: 420 },
+    deviceScaleFactor: 1.75,
+  });
+  await sharp.goto(`${base}/?manual`);
+  await sharp.evaluate(
+    ([config, values, registry]) => window.__fake.startStatusCard(config, values, registry),
+    [{ title: 'Passwords' }, states, entities],
+  );
+  const status = sharp.locator('ha-secure-keypass-status-card');
+  await status.locator('#status-score').waitFor();
+  await sharp.mouse.move(1, 1);
+  await status.screenshot({ path: resolve(out, 'status-card.png') });
+  console.info('status-card.png');
+  await sharp.close();
 } finally {
   await browser.close();
   server.close();

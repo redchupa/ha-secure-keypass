@@ -538,7 +538,7 @@ test('table rows stay one line at 1280×800 and 1024×768; narrower panels fold 
   // Every text in a row's cells sits on one line: a text that wraps has
   // client rectangles at more than one height.
   const wrapped = () =>
-    f.locator('table').evaluate((table) => {
+    f.locator('table[role="grid"]').evaluate((table) => {
       const out: string[] = [];
       const walker = document.createTreeWalker(table.querySelector('tbody')!, NodeFilter.SHOW_TEXT);
       for (let node = walker.nextNode(); node; node = walker.nextNode()) {
@@ -566,7 +566,7 @@ test('table rows stay one line at 1280×800 and 1024×768; narrower panels fold 
   expect(await tableFits()).toBe(true);
   expect(await toolbarRows()).toBe(1);
   await expect(f.locator('thead th.col-created')).toBeVisible();
-  const bank = f.locator('tbody tr').filter({ hasText: 'Example Bank' });
+  const bank = f.locator('table[role="grid"] tbody tr').filter({ hasText: 'Example Bank' });
   await expect(bank.getByRole('button', { name: 'Edit' })).toBeVisible();
   // A cut name still says itself in full (not secrets: no password tooltip).
   await expect(bank.locator('.title-text')).toHaveAttribute('title', logins[3]!.title);

@@ -3,13 +3,15 @@
  * made from the README screenshots (synthetic data only, example.com sites):
  *
  *   node scripts/make-screenshots.mjs <raw>
- *   HASKP_SCREENSHOTS=<raw> npm run e2e -- e2e/extension.spec.ts e2e/extension-m4.spec.ts
+ *   HASKP_STORE_SCREENSHOTS=<raw> npx playwright test -c e2e/playwright.config.ts e2e/store-shots.spec.ts
  *   node scripts/make-store-images.mjs <raw> [folder]       (default dist/store)
  *
- * The e2e files run in serial mode, so run them whole: the screenshot tests
- * need the sign-in the earlier tests do. Writes:
+ * The extension pictures come from e2e/store-shots.spec.ts, which shows an
+ * ordinary HTTPS site (no test port, no "not encrypted" notice); the README
+ * ones from the other extension e2e files are not used here. Writes:
  *
- * - screenshot-1-vault.png … screenshot-5-reports.png   1280x800 (all stores)
+ * - screenshot-1-extension.png … screenshot-5-reports.png   1280x800 (all stores);
+ *   the extension first, since the listing is for the extension
  * - promo-440x280.png    small promo tile (Chrome Web Store, Edge)
  * - logo-300.png         extension logo (Edge)
  * - icon-128.png         store icon (Chrome Web Store), the package's own
@@ -83,9 +85,9 @@ const panelShot = (file, caption) =>
 const extensionShot = (caption) =>
   page(
     `${band(caption, 'b')}<main>
-      <figure><img src="${image('extension-popup.png')}" width="380" height="420" alt="">
+      <figure><img src="${image('extension-popup-store.png')}" width="380" height="420" alt="">
         <figcaption>Toolbar popup: the logins for this site</figcaption></figure>
-      <figure><img src="${image('extension-menu.png')}" width="640" height="420" alt="">
+      <figure><img src="${image('extension-menu-store.png')}" width="640" height="420" alt="">
         <figcaption>Optional: field icons and an account menu in the page</figcaption></figure>
     </main>`,
     1280,
@@ -113,44 +115,60 @@ const framedShot = (file, width, height, caption, note) =>
       figcaption { margin-top: 18px; text-align: center; font-size: 17px; color: #2b3445; }`,
   );
 
-/** What Home Assistant adds (M11 step 3): the dashboard card and a list. */
-const homeAssistantShot = (caption) =>
-  page(
+/** What Home Assistant adds (M11 step 3): the status card, large, and a list. */
+const homeAssistantShot = (caption) => {
+  // status-card.png is taken at 1.75x: shown pixel for pixel, the card is large and sharp.
+  const status = readFileSync(resolve(raw, 'status-card.png'));
+  const width = status.readUInt32BE(16);
+  const height = status.readUInt32BE(20);
+  return page(
     `${band(caption, 'b')}<main>
-      <figure><img src="${image('card.png')}" width="540" height="300" alt="">
-        <figcaption>A dashboard card that opens the vault</figcaption></figure>
+      <h2>Your passwords, part of your smart home</h2>
+      <div class="row">
+      <figure><img src="${image('status-card.png')}" width="${width}" height="${height}" alt="">
+        <figcaption>The status card: score, weak, reused and expired, one button to lock</figcaption></figure>
       <ul>
         <li>Lock every vault when everyone leaves or the alarm arms</li>
         <li>“Lock my passwords” by voice, or with an NFC tag</li>
         <li>A new browser signed in? Confirm or disconnect it from your phone</li>
-        <li>Sensors for the security score and the next expiry, for your automations</li>
-        <li>Ready-made blueprints: import, pick, done</li>
+        <li>Sensors for the score and the next expiry, for your own automations</li>
+        <li>Seven ready-made blueprints: import, pick, done</li>
       </ul>
+      </div>
     </main>`,
     1280,
     800,
-    `main { height: 760px; display: flex; justify-content: center; align-items: center; gap: 56px;
-        background: #eef2f7; }
-      figure { margin: 0; }
-      img { display: block; border-radius: 10px; box-shadow: 0 10px 30px rgba(16, 40, 80, 0.2); }
-      figcaption { margin-top: 16px; text-align: center; font-size: 16px; color: #2b3445; }
-      ul { margin: 0; padding: 0; list-style: none; max-width: 520px; }
-      li { position: relative; padding: 0 0 22px 34px; font-size: 21px; line-height: 1.35;
+    `main { height: 760px; box-sizing: border-box; padding: 0 40px; display: flex;
+        flex-direction: column; justify-content: center; align-items: center; gap: 40px;
+        background: radial-gradient(circle at 30% 55%, #ffffff 0, #eef2f7 60%); }
+      h2 { margin: 0; font-size: 36px; font-weight: 700; color: #14315f; }
+      .row { display: flex; align-items: center; gap: 56px; }
+      figure { margin: 0; flex: none; }
+      img { display: block; border-radius: 14px; box-shadow: 0 14px 40px rgba(16, 40, 80, 0.22); }
+      figcaption { margin-top: 18px; text-align: center; font-size: 17px; color: #2b3445; }
+      ul { margin: 0; padding: 0; list-style: none; max-width: 420px; }
+      li { position: relative; padding: 0 0 26px 38px; font-size: 22px; line-height: 1.35;
         color: #1d2633; }
-      li::before { content: ''; position: absolute; left: 0; top: 7px; width: 14px; height: 14px;
-        border-radius: 4px; background: linear-gradient(180deg, ${BLUE_TOP}, ${BLUE_BOTTOM}); }`,
+      li:last-child { padding-bottom: 0; }
+      li::before { content: ''; position: absolute; left: 0; top: 8px; width: 16px; height: 16px;
+        border-radius: 5px; background: linear-gradient(180deg, ${BLUE_TOP}, ${BLUE_BOTTOM}); }`,
   );
+};
 
 const SHOTS = [
   [
-    'screenshot-1-vault.png',
+    'screenshot-1-extension.png',
+    extensionShot('Fill logins from the toolbar, or from a menu in the page if you turn it on'),
+  ],
+  [
+    'screenshot-2-vault.png',
     panelShot(
       'panel-vault.png',
       'Your KeePass vault in Home Assistant: security score, quick find, opened only in your browser',
     ),
   ],
   [
-    'screenshot-2-themes.png',
+    'screenshot-3-themes.png',
     framedShot(
       'themes.png',
       1200,
@@ -158,10 +176,6 @@ const SHOTS = [
       'Ten themes, or make your own: colours, corners, spacing, glass',
       'Every theme keeps text readable (WCAG AA); yours are checked before they are saved',
     ),
-  ],
-  [
-    'screenshot-3-extension.png',
-    extensionShot('Fill logins from the toolbar, or from a menu in the page if you turn it on'),
   ],
   [
     'screenshot-4-home-assistant.png',
