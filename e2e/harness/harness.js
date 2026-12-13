@@ -781,6 +781,7 @@ window.__fake = {
       last_used_at: null,
       current: false,
     });
+    emit({ event: 'device_added', device_id });
     return device_id;
   },
   devices: () => devices.map((device) => ({ ...device })),

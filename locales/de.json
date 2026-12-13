@@ -884,7 +884,8 @@
     "settings": "Einstellungen",
     "vault_settings": "Tresoreinstellungen",
     "help": "Diese Liste anzeigen",
-    "browser_note": "In einem Browser-Tab gehören Ctrl+N und Ctrl+T dem Browser: Verwende Alt+N und Alt+T. Tastenkürzel funktionieren, solange der Tresor den Tastaturfokus hat."
+    "browser_note": "In einem Browser-Tab gehören Ctrl+N und Ctrl+T dem Browser: Verwende Alt+N und Alt+T. Tastenkürzel funktionieren, solange der Tresor den Tastaturfokus hat.",
+    "quick_find": "Schnellsuche (Einträge und Aktionen)"
   },
   "move": {
     "title": "In Gruppe verschieben",
@@ -1138,8 +1139,8 @@
     "run": "Exportieren"
   },
   "quick": {
-    "title": "Schnellentsperrung (Passkey)",
-    "hint": "Öffne diesen Tresor im Panel mit Windows Hello, Touch ID oder einem Sicherheitsschlüssel, statt das Master-Passwort einzugeben. Passkeys gehören zu diesem Tresor; ein neuer Hauptschlüssel entfernt sie alle.",
+    "title": "Schnellsuche",
+    "hint": "↑ ↓ bewegen · Enter öffnen · Esc schließen",
     "panel_warning": "Im Panel gelangt das Geheimnis des Passkeys (seine PRF-Ausgabe) durch die Home-Assistant-Seite, bevor es den abgeschotteten Tresor-Rahmen erreicht. Eine kompromittierte benutzerdefinierte Karte oder Frontend-Erweiterung könnte es lesen und mit der Kopie auf dem Server diesen Tresor öffnen. Verwende das nur, wenn du jeder in Home Assistant installierten Frontend-Erweiterung vertraust. Die Schnellentsperrung in der Browsererweiterung hat dieses Risiko nicht.",
     "list_title": "Registrierte Passkeys",
     "empty": "Für diesen Tresor ist kein Passkey registriert.",
@@ -1160,7 +1161,12 @@
     "prf_unsupported": "Dieser Passkey oder Browser unterstützt die PRF-Erweiterung nicht, die die Schnellentsperrung braucht. Versuche Windows Hello, einen aktuellen Sicherheitsschlüssel oder einen anderen Browser.",
     "failed": "Schnellentsperrung fehlgeschlagen. Verwende das Master-Passwort.",
     "stale": "Dieser Passkey passt nicht mehr zum Tresor (der Hauptschlüssel hat sich geändert). Er wurde entfernt; entsperre mit dem Master-Passwort.",
-    "load_failed": "Die Passkeys konnten nicht geladen werden."
+    "load_failed": "Die Passkeys konnten nicht geladen werden.",
+    "placeholder": "Eintrag oder Aktion suchen…",
+    "nothing": "Nichts gefunden.",
+    "actions": "Aktionen",
+    "new": "Neuer Eintrag",
+    "theme": "Design ändern"
   },
   "passkeys": {
     "tab_hint": "Der Passkey in diesem Eintrag, im Format von KeePassXC. Änderungen hier gelten, sobald du den Eintrag speicherst.",
@@ -1545,6 +1551,27 @@
     "issues": {
       "one": "{count} Passwort verbessern",
       "other": "{count} Passwörter verbessern"
+    }
+  },
+  "onboarding": {
+    "title": "Ihr Tresor ist bereit",
+    "kit_title": "Notfallblatt aufbewahren",
+    "kit_body": "Drucken oder speichern Sie das Blatt, das erklärt, wie Sie wieder hineinkommen. Es enthält kein Passwort.",
+    "kit_button": "Notfallblatt",
+    "browser_title": "Browser verbinden",
+    "browser_body": "Installieren Sie die Erweiterung und melden Sie sich auf ihrer Optionsseite bei diesem Home Assistant an.",
+    "address": "Adresse:",
+    "store": "Erweiterung holen",
+    "copy_address": "Adresse kopieren",
+    "copied": "Kopiert",
+    "waiting": "Warte auf die Anmeldung eines Browsers…",
+    "import_title": "Passwörter übernehmen",
+    "import_body": "Datei hier ablegen: CSV-Export eines Browsers, KeePass, Bitwarden, 1Password oder Proton Pass.",
+    "import_button": "Importieren…",
+    "add": "Ersten Eintrag hinzufügen",
+    "connected": {
+      "one": "Verbunden: {count} Browser",
+      "other": "Verbunden: {count} Browser"
     }
   }
 }

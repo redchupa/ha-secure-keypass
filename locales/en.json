@@ -884,7 +884,8 @@
     "settings": "Settings",
     "vault_settings": "Vault settings",
     "help": "Show this list",
-    "browser_note": "In a browser tab, Ctrl+N and Ctrl+T belong to the browser: use Alt+N and Alt+T. Shortcuts work while the vault has the keyboard focus."
+    "browser_note": "In a browser tab, Ctrl+N and Ctrl+T belong to the browser: use Alt+N and Alt+T. Shortcuts work while the vault has the keyboard focus.",
+    "quick_find": "Quick find (items and actions)"
   },
   "move": {
     "title": "Move to group",
@@ -1138,8 +1139,8 @@
     "run": "Export"
   },
   "quick": {
-    "title": "Quick unlock (passkey)",
-    "hint": "Open this vault in the panel with Windows Hello, Touch ID or a security key instead of typing the master password. Passkeys belong to this vault; a new master key removes them all.",
+    "title": "Quick find",
+    "hint": "↑ ↓ to move · Enter to open · Esc to close",
     "panel_warning": "In the panel, the passkey's secret (its PRF output) passes through the Home Assistant page before it reaches the sandboxed vault frame. A compromised custom card or frontend add-on could read it and, with the server's copy, open this vault. Use this only if you trust every frontend extension installed in Home Assistant. Quick unlock in the browser extension does not have this risk.",
     "list_title": "Registered passkeys",
     "empty": "No passkey is registered for this vault.",
@@ -1160,7 +1161,12 @@
     "prf_unsupported": "This passkey or browser does not support the PRF extension that quick unlock needs. Try Windows Hello, a recent security key, or another browser.",
     "failed": "Quick unlock failed. Use the master password.",
     "stale": "This passkey no longer matches the vault (the master key changed). It was removed; unlock with the master password.",
-    "load_failed": "Could not load the passkeys."
+    "load_failed": "Could not load the passkeys.",
+    "placeholder": "Find an item or an action…",
+    "nothing": "Nothing found.",
+    "actions": "Actions",
+    "new": "New item",
+    "theme": "Change theme"
   },
   "passkeys": {
     "tab_hint": "The passkey kept in this entry, in KeePassXC's format. Changes here apply when you save the entry.",
@@ -1545,6 +1551,27 @@
     "issues": {
       "one": "{count} password to fix",
       "other": "{count} passwords to fix"
+    }
+  },
+  "onboarding": {
+    "title": "Your vault is ready",
+    "kit_title": "Keep the emergency kit",
+    "kit_body": "Print or save the sheet that tells you how to get back in. It holds no password.",
+    "kit_button": "Emergency kit",
+    "browser_title": "Connect your browser",
+    "browser_body": "Install the extension, then sign in to this Home Assistant from its options page.",
+    "address": "Address:",
+    "store": "Get the extension",
+    "copy_address": "Copy address",
+    "copied": "Copied",
+    "waiting": "Waiting for a browser to sign in…",
+    "import_title": "Bring your passwords",
+    "import_body": "Drop a file here: a browser’s CSV export, KeePass, Bitwarden, 1Password or Proton Pass.",
+    "import_button": "Import…",
+    "add": "Add your first item",
+    "connected": {
+      "one": "Connected: {count} browser",
+      "other": "Connected: {count} browsers"
     }
   }
 }

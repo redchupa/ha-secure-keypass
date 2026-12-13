@@ -884,7 +884,8 @@
     "settings": "Paramètres",
     "vault_settings": "Paramètres du coffre",
     "help": "Afficher cette liste",
-    "browser_note": "Dans un onglet du navigateur, Ctrl+N et Ctrl+T appartiennent au navigateur : utilisez Alt+N et Alt+T. Les raccourcis fonctionnent tant que le coffre a le focus du clavier."
+    "browser_note": "Dans un onglet du navigateur, Ctrl+N et Ctrl+T appartiennent au navigateur : utilisez Alt+N et Alt+T. Les raccourcis fonctionnent tant que le coffre a le focus du clavier.",
+    "quick_find": "Recherche rapide (éléments et actions)"
   },
   "move": {
     "title": "Déplacer vers un groupe",
@@ -1138,8 +1139,8 @@
     "run": "Exporter"
   },
   "quick": {
-    "title": "Déverrouillage rapide (clé d'accès)",
-    "hint": "Ouvrez ce coffre dans le panneau avec Windows Hello, Touch ID ou une clé de sécurité au lieu de saisir le mot de passe principal. Les clés d'accès appartiennent à ce coffre ; une nouvelle clé principale les supprime toutes.",
+    "title": "Recherche rapide",
+    "hint": "↑ ↓ naviguer · Entrée ouvrir · Échap fermer",
     "panel_warning": "Dans le panneau, le secret de la clé d'accès (sa sortie PRF) passe par la page Home Assistant avant d'atteindre le cadre isolé du coffre. Une carte personnalisée ou une extension d'interface compromise pourrait le lire et, avec la copie du serveur, ouvrir ce coffre. N'utilisez cette option que si vous faites confiance à chaque extension d'interface installée dans Home Assistant. Le déverrouillage rapide de l'extension de navigateur ne présente pas ce risque.",
     "list_title": "Clés d'accès enregistrées",
     "empty": "Aucune clé d'accès n'est enregistrée pour ce coffre.",
@@ -1160,7 +1161,12 @@
     "prf_unsupported": "Cette clé d'accès ou ce navigateur ne prend pas en charge l'extension PRF dont le déverrouillage rapide a besoin. Essayez Windows Hello, une clé de sécurité récente ou un autre navigateur.",
     "failed": "Le déverrouillage rapide a échoué. Utilisez le mot de passe principal.",
     "stale": "Cette clé d'accès ne correspond plus au coffre (la clé principale a changé). Elle a été retirée ; déverrouillez avec le mot de passe principal.",
-    "load_failed": "Impossible de charger les clés d'accès."
+    "load_failed": "Impossible de charger les clés d'accès.",
+    "placeholder": "Chercher un élément ou une action…",
+    "nothing": "Aucun résultat.",
+    "actions": "Actions",
+    "new": "Nouvel élément",
+    "theme": "Changer de thème"
   },
   "passkeys": {
     "tab_hint": "La clé d'accès conservée dans cette entrée, au format de KeePassXC. Les modifications faites ici s'appliquent quand vous enregistrez l'entrée.",
@@ -1545,6 +1551,27 @@
     "issues": {
       "one": "{count} mot de passe à corriger",
       "other": "{count} mots de passe à corriger"
+    }
+  },
+  "onboarding": {
+    "title": "Votre coffre est prêt",
+    "kit_title": "Gardez le kit de secours",
+    "kit_body": "Imprimez ou enregistrez la fiche qui explique comment revenir. Elle ne contient aucun mot de passe.",
+    "kit_button": "Kit de secours",
+    "browser_title": "Connectez votre navigateur",
+    "browser_body": "Installez l’extension, puis connectez-vous à ce Home Assistant depuis sa page d’options.",
+    "address": "Adresse :",
+    "store": "Obtenir l’extension",
+    "copy_address": "Copier l’adresse",
+    "copied": "Copié",
+    "waiting": "En attente de la connexion d’un navigateur…",
+    "import_title": "Importez vos mots de passe",
+    "import_body": "Déposez un fichier ici : export CSV d’un navigateur, KeePass, Bitwarden, 1Password ou Proton Pass.",
+    "import_button": "Importer…",
+    "add": "Ajouter un premier élément",
+    "connected": {
+      "one": "Connecté : {count} navigateur",
+      "other": "Connecté : {count} navigateurs"
     }
   }
 }

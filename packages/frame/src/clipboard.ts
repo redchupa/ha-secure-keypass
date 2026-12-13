@@ -75,13 +75,14 @@ export class ClipboardService {
   /** Overwrites the clipboard; retried on the next focus if the page was hidden. */
   async clear(): Promise<void> {
     clearTimeout(this.#timer);
-    this.#setClearAt(null);
     try {
       await this.#adapter.writeText('');
       this.#pendingClear = false;
     } catch {
       this.#pendingClear = true;
     }
+    // The countdown goes once the clipboard really is empty (or will be on focus).
+    this.#setClearAt(null);
   }
 
   /** Call on focus/visibility changes. */

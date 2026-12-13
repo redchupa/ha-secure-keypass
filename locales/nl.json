@@ -884,7 +884,8 @@
     "settings": "Instellingen",
     "vault_settings": "Kluisinstellingen",
     "help": "Deze lijst tonen",
-    "browser_note": "In een browsertabblad zijn Ctrl+N en Ctrl+T van de browser: gebruik Alt+N en Alt+T. Sneltoetsen werken zolang de kluis de toetsenbordfocus heeft."
+    "browser_note": "In een browsertabblad zijn Ctrl+N en Ctrl+T van de browser: gebruik Alt+N en Alt+T. Sneltoetsen werken zolang de kluis de toetsenbordfocus heeft.",
+    "quick_find": "Snel zoeken (items en acties)"
   },
   "move": {
     "title": "Verplaatsen naar groep",
@@ -1138,8 +1139,8 @@
     "run": "Exporteren"
   },
   "quick": {
-    "title": "Snel ontgrendelen (toegangssleutel)",
-    "hint": "Open deze kluis in het paneel met Windows Hello, Touch ID of een beveiligingssleutel in plaats van het hoofdwachtwoord te typen. Toegangssleutels horen bij deze kluis; een nieuwe hoofdsleutel verwijdert ze allemaal.",
+    "title": "Snel zoeken",
+    "hint": "↑ ↓ verplaatsen · Enter openen · Esc sluiten",
     "panel_warning": "In het paneel gaat het geheim van de toegangssleutel (de PRF-uitvoer) door de Home Assistant-pagina voordat het het afgeschermde kluisframe bereikt. Een gecompromitteerde aangepaste kaart of frontend-uitbreiding zou het kunnen lezen en met de kopie op de server deze kluis kunnen openen. Gebruik dit alleen als je elke frontend-uitbreiding vertrouwt die in Home Assistant is geïnstalleerd. Snel ontgrendelen in de browserextensie heeft dit risico niet.",
     "list_title": "Geregistreerde toegangssleutels",
     "empty": "Er is geen toegangssleutel voor deze kluis geregistreerd.",
@@ -1160,7 +1161,12 @@
     "prf_unsupported": "Deze toegangssleutel of browser ondersteunt de PRF-extensie niet die snel ontgrendelen nodig heeft. Probeer Windows Hello, een recente beveiligingssleutel of een andere browser.",
     "failed": "Snel ontgrendelen is mislukt. Gebruik het hoofdwachtwoord.",
     "stale": "Deze toegangssleutel past niet meer bij de kluis (de hoofdsleutel is gewijzigd). Hij is verwijderd; ontgrendel met het hoofdwachtwoord.",
-    "load_failed": "De toegangssleutels konden niet worden geladen."
+    "load_failed": "De toegangssleutels konden niet worden geladen.",
+    "placeholder": "Zoek een item of actie…",
+    "nothing": "Niets gevonden.",
+    "actions": "Acties",
+    "new": "Nieuw item",
+    "theme": "Thema wijzigen"
   },
   "passkeys": {
     "tab_hint": "De toegangssleutel in dit item, in de indeling van KeePassXC. Wijzigingen hier gelden zodra je het item opslaat.",
@@ -1545,6 +1551,27 @@
     "issues": {
       "one": "{count} wachtwoord te verbeteren",
       "other": "{count} wachtwoorden te verbeteren"
+    }
+  },
+  "onboarding": {
+    "title": "Je kluis is klaar",
+    "kit_title": "Bewaar de noodkit",
+    "kit_body": "Druk het blad af of bewaar het; het legt uit hoe je weer binnenkomt. Er staat geen wachtwoord op.",
+    "kit_button": "Noodkit",
+    "browser_title": "Koppel je browser",
+    "browser_body": "Installeer de extensie en meld je daarna op de optiepagina aan bij deze Home Assistant.",
+    "address": "Adres:",
+    "store": "Extensie downloaden",
+    "copy_address": "Adres kopiëren",
+    "copied": "Gekopieerd",
+    "waiting": "Wachten tot een browser zich aanmeldt…",
+    "import_title": "Neem je wachtwoorden mee",
+    "import_body": "Sleep hier een bestand: CSV-export van een browser, KeePass, Bitwarden, 1Password of Proton Pass.",
+    "import_button": "Importeren…",
+    "add": "Eerste item toevoegen",
+    "connected": {
+      "one": "Gekoppeld: {count} browser",
+      "other": "Gekoppeld: {count} browsers"
     }
   }
 }

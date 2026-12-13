@@ -144,6 +144,9 @@ WS_EVENT_LOCK_REQUESTED: Final = "lock_requested"
 WS_EVENT_LOCK_STATE: Final = "lock_state"
 WS_EVENT_PREFS_UPDATED: Final = "prefs_updated"
 WS_EVENT_DEVICE_REVOKED: Final = "device_revoked"
+# M11: a browser of this user was just connected (the first-run guide shows
+# "Connected"). Ids only.
+WS_EVENT_DEVICE_ADDED: Final = "device_added"
 # Shared vaults (M9): the user became a member. A removed member hears
 # ``vault_deleted``: for them the vault is gone.
 WS_EVENT_VAULT_ADDED: Final = "vault_added"

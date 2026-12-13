@@ -884,7 +884,8 @@
     "settings": "Impostazioni",
     "vault_settings": "Impostazioni della cassaforte",
     "help": "Mostra questo elenco",
-    "browser_note": "In una scheda del browser, Ctrl+N e Ctrl+T appartengono al browser: usa Alt+N e Alt+T. Le scorciatoie funzionano mentre la cassaforte ha il focus della tastiera."
+    "browser_note": "In una scheda del browser, Ctrl+N e Ctrl+T appartengono al browser: usa Alt+N e Alt+T. Le scorciatoie funzionano mentre la cassaforte ha il focus della tastiera.",
+    "quick_find": "Ricerca rapida (elementi e azioni)"
   },
   "move": {
     "title": "Sposta nel gruppo",
@@ -1138,8 +1139,8 @@
     "run": "Esporta"
   },
   "quick": {
-    "title": "Sblocco rapido (passkey)",
-    "hint": "Apri questa cassaforte nel pannello con Windows Hello, Touch ID o una chiave di sicurezza invece di digitare la password principale. Le passkey appartengono a questa cassaforte; una nuova chiave principale le rimuove tutte.",
+    "title": "Ricerca rapida",
+    "hint": "↑ ↓ sposta · Invio apri · Esc chiudi",
     "panel_warning": "Nel pannello, il segreto della passkey (il suo output PRF) passa per la pagina di Home Assistant prima di raggiungere il riquadro isolato della cassaforte. Una scheda personalizzata o un componente aggiuntivo del frontend compromessi potrebbero leggerlo e, con la copia sul server, aprire questa cassaforte. Usalo solo se ti fidi di ogni estensione del frontend installata in Home Assistant. Lo sblocco rapido nell'estensione del browser non ha questo rischio.",
     "list_title": "Passkey registrate",
     "empty": "Nessuna passkey registrata per questa cassaforte.",
@@ -1160,7 +1161,12 @@
     "prf_unsupported": "Questa passkey o questo browser non supporta l'estensione PRF necessaria allo sblocco rapido. Prova Windows Hello, una chiave di sicurezza recente o un altro browser.",
     "failed": "Sblocco rapido non riuscito. Usa la password principale.",
     "stale": "Questa passkey non corrisponde più alla cassaforte (la chiave principale è cambiata). È stata rimossa; sblocca con la password principale.",
-    "load_failed": "Impossibile caricare le passkey."
+    "load_failed": "Impossibile caricare le passkey.",
+    "placeholder": "Cerca un elemento o un'azione…",
+    "nothing": "Nessun risultato.",
+    "actions": "Azioni",
+    "new": "Nuovo elemento",
+    "theme": "Cambia tema"
   },
   "passkeys": {
     "tab_hint": "La passkey conservata in questa voce, nel formato di KeePassXC. Le modifiche fatte qui valgono quando salvi la voce.",
@@ -1545,6 +1551,27 @@
     "issues": {
       "one": "{count} password da sistemare",
       "other": "{count} password da sistemare"
+    }
+  },
+  "onboarding": {
+    "title": "La tua cassaforte è pronta",
+    "kit_title": "Conserva il kit di emergenza",
+    "kit_body": "Stampa o salva il foglio che spiega come rientrare. Non contiene password.",
+    "kit_button": "Kit di emergenza",
+    "browser_title": "Collega il browser",
+    "browser_body": "Installa l’estensione, poi accedi a questo Home Assistant dalla sua pagina delle opzioni.",
+    "address": "Indirizzo:",
+    "store": "Ottieni l’estensione",
+    "copy_address": "Copia indirizzo",
+    "copied": "Copiato",
+    "waiting": "In attesa che un browser acceda…",
+    "import_title": "Porta le tue password",
+    "import_body": "Trascina qui un file: esportazione CSV di un browser, KeePass, Bitwarden, 1Password o Proton Pass.",
+    "import_button": "Importa…",
+    "add": "Aggiungi il primo elemento",
+    "connected": {
+      "one": "Collegato: {count} browser",
+      "other": "Collegato: {count} browser"
     }
   }
 }

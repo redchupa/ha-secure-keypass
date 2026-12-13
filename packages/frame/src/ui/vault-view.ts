@@ -6,6 +6,7 @@
  * settings.
  */
 import { css, html, LitElement, nothing, type PropertyValues } from 'lit';
+import { ref } from 'lit/directives/ref.js';
 import {
   mdiAccountKeyOutline,
   mdiAccountMultipleOutline,
@@ -31,6 +32,7 @@ import {
   mdiFormatListGroup,
   mdiImport,
   mdiKeyboardOutline,
+  mdiLightningBoltOutline,
   mdiLock,
   mdiMagnify,
   mdiMenu,
@@ -79,8 +81,12 @@ import { formatSize } from './entry-editor';
 import './generator';
 import { iconGrid, itemIcon } from './icons';
 import './import-export';
+import type { ImportDialog } from './import-export';
+import './onboarding';
 import { entryIcon, fieldLabel, TYPE_PICTURES } from './item-types-ui';
 import './passkey-import';
+import './quick-find';
+import type { QuickAction } from './quick-find';
 import { cssProps } from './css-props';
 import './reports';
 import {
@@ -110,13 +116,15 @@ type Dialog =
   | 'export'
   | 'app-settings'
   | 'save-search'
-  | 'shortcuts';
+  | 'shortcuts'
+  | 'quick-find';
 
 /** Ctrl on Windows and Linux, ⌘ on a Mac (KeePassXC's shortcut note). */
 const MOD_KEY = /mac|iphone|ipad/i.test(globalThis.navigator?.platform ?? '') ? '⌘' : 'Ctrl';
 
 /** The shortcut help (KeePassXC `docs/topics/KeyboardShortcuts.adoc`): i18n key → keys. */
 const SHORTCUTS: [string, string[]][] = [
+  ['shortcuts.quick_find', [`${MOD_KEY}+K`]],
   ['shortcuts.search', [`${MOD_KEY}+F`, 'F3']],
   ['shortcuts.rows', ['↑ ↓ Home End']],
   ['shortcuts.edit_entry', ['Enter', `${MOD_KEY}+E`]],
@@ -865,13 +873,60 @@ export class VaultView extends LitElement {
           display: none;
         }
       }
+      /* M11 mobile: the band carries Lock, the cards make columns moot. */
+      @media (max-width: 600px) {
+        .toolbar #lock,
+        .toolbar [data-menu='view'],
+        .toolbar #group-by-site {
+          display: none;
+        }
+        /* Still read out: only the icon shows. */
+        .sync[data-status='saved'] .sync-label {
+          position: absolute;
+          width: 1px;
+          height: 1px;
+          overflow: hidden;
+          clip-path: inset(50%);
+          white-space: nowrap;
+        }
+        .toolbar .search {
+          flex: 1 1 100%;
+          order: -1;
+        }
+        .hero {
+          padding: 14px 16px;
+        }
+        table.cards tbody {
+          grid-template-columns: 1fr;
+        }
+      }
+      /* Big touch targets on touch screens. */
+      @media (pointer: coarse) {
+        button.icon-button {
+          width: 44px;
+          min-width: 44px;
+          min-height: 44px;
+        }
+        button {
+          min-height: 44px;
+        }
+      }
     `,
   ];
 
   // ------------------------------------------------------------ lifecycle
 
+  /** M11 mobile layout: below 600px the list is always cards. */
+  readonly #narrowQuery = window.matchMedia('(max-width: 600px)');
+  readonly #narrowChanged = () => this.requestUpdate();
+
+  get #narrow(): boolean {
+    return this.#narrowQuery.matches;
+  }
+
   override connectedCallback(): void {
     super.connectedCallback();
+    this.#narrowQuery.addEventListener('change', this.#narrowChanged);
     window.addEventListener('pointerdown', this.#closeMenu, { capture: true });
     window.addEventListener('keydown', this.#keys);
     this.#totpTimer = setInterval(() => void this.#tickTotp(), 1000);
@@ -879,6 +934,7 @@ export class VaultView extends LitElement {
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
+    this.#narrowQuery.removeEventListener('change', this.#narrowChanged);
     window.removeEventListener('pointerdown', this.#closeMenu, { capture: true });
     window.removeEventListener('keydown', this.#keys);
     clearInterval(this.#totpTimer);
@@ -1384,6 +1440,12 @@ export class VaultView extends LitElement {
     const shift = event.shiftKey;
     const alt = event.altKey && !mod && !shift;
     const key = event.key.toLowerCase();
+    // M11 quick find; also from a text box (but not over another dialog).
+    if (mod && !shift && key === 'k' && !anyDialog) {
+      event.preventDefault();
+      this.dialog = 'quick-find';
+      return;
+    }
     if ((mod && !shift && key === 'f') || (event.key === 'F3' && !mod && !event.altKey)) {
       event.preventDefault();
       this.renderRoot.querySelector<HTMLInputElement>('#search-input')?.focus();
@@ -1496,7 +1558,7 @@ export class VaultView extends LitElement {
           ? mdiCloudSyncOutline
           : mdiCloudOffOutline;
     return html`<span class="sync" data-status=${status} role="status">
-      ${icon(path)} ${t(`sync.${status}`)}
+      ${icon(path)} <span class="sync-label">${t(`sync.${status}`)}</span>
       ${
         status === 'offline' || status === 'stashed'
           ? html`<button type="button" @click=${() => void this.controller.retrySync()}>
@@ -1697,6 +1759,16 @@ export class VaultView extends LitElement {
         `,
         'panel',
       )}
+      <button
+        type="button"
+        class="icon-button"
+        id="open-quick-find"
+        aria-label=${t('quick.title')}
+        title=${`${t('quick.title')} (${MOD_KEY}+K)`}
+        @click=${() => (this.dialog = 'quick-find')}
+      >
+        ${icon(mdiLightningBoltOutline)}
+      </button>
       ${this.#syncBadge()}
       <button class="primary" type="button" id="add" @click=${() => this.#addEntry()}>
         ${icon(mdiPlus)} ${this.#addLabel(this.#addType())}
@@ -2343,7 +2415,7 @@ export class VaultView extends LitElement {
       aria-selected=${selected ? 'true' : 'false'}
       tabindex=${entry.id === tabStop ? '0' : '-1'}
       @keydown=${(event: KeyboardEvent) => void this.#rowKey(event, entry)}
-      @click=${() => (this.selectedId = entry.id)}
+      @click=${() => void this.#selectRow(entry.id)}
       @dblclick=${(event: Event) => {
         const cell = (event.target as HTMLElement).closest('td');
         const column = cell?.dataset.column;
@@ -2410,7 +2482,19 @@ export class VaultView extends LitElement {
     const columns = this.state.prefs.table_columns;
     const allLive = this.state.entries.filter((entry) => !entry.inRecycleBin).length;
     if (allLive === 0 && rows.length === 0 && !this.query) {
-      return html`<p class="empty">${t('vault.empty')}</p>`;
+      // M11 first-run guide; the card and a read-only frame keep the plain line.
+      return this.controller.readOnly
+        ? html`<p class="empty">${t('vault.empty')}</p>`
+        : html`<haskp-onboarding
+            .controller=${this.controller}
+            .state=${this.state}
+            .t=${t}
+            @add-entry=${() => this.#addEntry()}
+            @open-import=${(event: CustomEvent<File | null>) => {
+              this.#importFile = event.detail;
+              this.dialog = 'import';
+            }}
+          ></haskp-onboarding>`;
     }
     if (rows.length === 0) {
       return html`<p class="empty">
@@ -2424,7 +2508,7 @@ export class VaultView extends LitElement {
     const tabStop = rows.some((entry) => entry.id === this.selectedId)
       ? (this.selectedId as string)
       : (first?.id ?? '');
-    const cards = this.state.prefs.list_style === 'cards';
+    const cards = this.state.prefs.list_style === 'cards' || this.#narrow;
     return html`<table role="grid" class=${cards ? 'cards' : ''} aria-label=${t('table.label')}>
       <thead>
         <tr>
@@ -2777,6 +2861,70 @@ export class VaultView extends LitElement {
   }
 
   // ------------------------------------------------------------ render: dialogs
+
+  /** On a phone the details are under the list: bring them into view (M11). */
+  async #selectRow(id: string): Promise<void> {
+    const changed = this.selectedId !== id;
+    this.selectedId = id;
+    if (!changed || !this.#narrow) return;
+    await this.updateComplete;
+    this.renderRoot
+      .querySelector('#preview')
+      ?.scrollIntoView({ block: 'start', behavior: this.#smoothScroll() });
+  }
+
+  #smoothScroll(): ScrollBehavior {
+    return getComputedStyle(document.documentElement).getPropertyValue('--haskp-motion').trim() ===
+      '0'
+      ? 'auto'
+      : 'smooth';
+  }
+
+  /** A file dropped on the first-run guide, for the import dialog (M11). */
+  #importFile: File | null = null;
+
+  /** The settings tab the next "Settings" opens on (quick find's "Change theme"). */
+  #settingsTab: 'general' | 'appearance' = 'general';
+
+  /** Quick find picked an entry: show it in the full list, selected and focused. */
+  async #revealEntry(id: string): Promise<void> {
+    const entry = this.state.entries.find((item) => item.id === id);
+    if (!entry) return;
+    this.dialog = null;
+    if (this.state.groups) this.selection = { kind: 'group', id: this.state.groups.id };
+    if (this.query) this.#setQuery('', true);
+    this.selectedId = id;
+    this.controller.markUsed(id);
+    await this.updateComplete;
+    const row = this.renderRoot.querySelector<HTMLElement>(`tr[data-entry="${CSS.escape(id)}"]`);
+    row?.scrollIntoView({ block: 'nearest' });
+    row?.focus();
+  }
+
+  #quickAction(action: QuickAction): void {
+    this.dialog = null;
+    switch (action) {
+      case 'new':
+        this.#addEntry();
+        break;
+      case 'generator':
+        this.dialog = 'generator';
+        break;
+      case 'lock':
+        void this.controller.lock('manual');
+        break;
+      case 'theme':
+        this.#settingsTab = 'appearance';
+        this.dialog = 'app-settings';
+        break;
+      case 'settings':
+        this.dialog = 'app-settings';
+        break;
+      case 'reports':
+        this.dialog = 'reports';
+        break;
+    }
+  }
 
   #closeDialog(selector: string): void {
     this.renderRoot.querySelector<HTMLDialogElement>(selector)?.close();
@@ -3327,7 +3475,19 @@ export class VaultView extends LitElement {
           .controller=${controller}
           .state=${state}
           .t=${t}
-          @closed=${close}
+          @closed=${() => {
+            this.#importFile = null;
+            close();
+          }}
+          ${ref((element) => {
+            const file = this.#importFile;
+            if (element && file) {
+              this.#importFile = null;
+              void (element as ImportDialog).updateComplete.then(() =>
+                (element as ImportDialog).loadFile(file),
+              );
+            }
+          })}
         ></haskp-import>`;
       case 'passkey-import':
         return html`<haskp-passkey-import
@@ -3348,8 +3508,23 @@ export class VaultView extends LitElement {
           .state=${state}
           .t=${t}
           .language=${this.language}
-          @closed=${close}
+          .tab=${this.#settingsTab}
+          @closed=${() => {
+            this.#settingsTab = 'general';
+            close();
+          }}
         ></haskp-app-settings>`;
+      case 'quick-find':
+        return html`<haskp-quick-find
+          .t=${t}
+          .entries=${state.entries}
+          .readOnly=${controller.readOnly}
+          @pick-entry=${(e: CustomEvent<string>) => void this.#revealEntry(e.detail)}
+          @pick-action=${(e: CustomEvent<QuickAction>) => this.#quickAction(e.detail)}
+          @closed=${() => {
+            if (this.dialog === 'quick-find') close();
+          }}
+        ></haskp-quick-find>`;
       default:
         return nothing;
     }
@@ -3417,7 +3592,9 @@ export class VaultView extends LitElement {
                 </div>`
               : nothing
           }
-          <div class="table-wrap ${this.state.prefs.list_style === 'cards' ? 'cards' : ''}">
+          <div
+            class="table-wrap ${this.state.prefs.list_style === 'cards' || this.#narrow ? 'cards' : ''}"
+          >
             ${this.#table(rows)}
           </div>
           <p class="count">

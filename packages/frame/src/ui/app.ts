@@ -162,10 +162,10 @@ export class FrameApp extends LitElement {
         box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
         animation: toast-in calc(220ms * var(--haskp-motion, 1)) ease-out;
       }
+      /* Movement only: a fading toast would be unreadable while it fades. */
       @keyframes toast-in {
         from {
           transform: translateY(12px);
-          opacity: 0;
         }
       }
       /* M11: how long a copied secret stays on the clipboard. */

@@ -526,6 +526,8 @@ export class FrameController {
   readonly #parked = new Map<string, Session>();
   /** This user's Home Assistant id ('' when the shell did not say: no sharing). */
   readonly #userId: string;
+  /** The Home Assistant address the panel is open at (M11 first-run guide), or ''. */
+  readonly haUrl: string;
   /** The private sharing key, while the vault keeping it is open (M9). */
   #identity: sharing.Identity | null = null;
   /** Shared vaults getting a new key right now, and how that ends. */
@@ -567,6 +569,7 @@ export class FrameController {
     this.#statsDelayMs = deps.statsDelayMs ?? STATS_DEBOUNCE_MS;
     this.#lastActivity = this.#now();
     this.#userId = deps.init.user_id ?? '';
+    this.haUrl = deps.init.ha_url ?? '';
     const vaults = deps.init.vaults.map(toVaultMeta).filter((v): v is VaultMeta => v !== null);
     const mode: FrameMode = deps.init.mode === 'card' ? 'card' : 'panel';
     const pinned = mode === 'card' ? deps.init.vault_id : undefined;
@@ -1378,6 +1381,11 @@ export class FrameController {
     else if (seconds > 0) this.#toast('clipboard.copied', { seconds });
     else this.#toast('clipboard.copied_no_clear');
     return ok;
+  }
+
+  /** A fixed address of this project (the store page, M11); only after a user click. */
+  openExternal(url: string): void {
+    if (isHttpUrl(url)) this.#link.openUrl(url);
   }
 
   /** Opens the entry's address in a new tab; only after a user click. */
@@ -2321,6 +2329,10 @@ export class FrameController {
         if (prefs) this.#set({ prefs });
         return;
       }
+      case 'device_added':
+        // A browser was just connected (M11): the first-run guide says so.
+        if (!this.readOnly) await this.loadDevices();
+        return;
       case 'vault_added': {
         // Someone shared a vault with this user (M9).
         await this.#reloadVaults();
@@ -2663,6 +2675,11 @@ export class FrameController {
 
   dismissKitOffer(): void {
     this.#set({ kitOffer: false });
+  }
+
+  /** The first-run guide's "Emergency kit" (M11): the same dialog again. */
+  offerKit(): void {
+    if (!this.readOnly && this.#session) this.#set({ kitOffer: true });
   }
 
   // ------------------------------------------------------------ AutoOpen (M9)

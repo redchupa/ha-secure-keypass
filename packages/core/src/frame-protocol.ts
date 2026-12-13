@@ -333,6 +333,11 @@ export interface InitMessage {
   vault_id?: string;
   /** The Home Assistant user (M9: envelopes name the user they are sealed to). */
   user_id?: string;
+  /**
+   * The address this Home Assistant is open at (`location.origin` of the
+   * panel, M11): the first-run guide offers to copy it for the extension.
+   */
+  ha_url?: string;
 }
 
 // ------------------------------------------------------- frame → shell
@@ -436,7 +441,9 @@ export type ServerEvent =
   /** Someone shared a vault with this user (M9). */
   | { event: 'vault_added'; vault_id: string }
   | { event: 'lock_requested' }
-  | { event: 'prefs_updated'; prefs: Prefs };
+  | { event: 'prefs_updated'; prefs: Prefs }
+  /** A browser of this user was just connected (M11 first-run guide). */
+  | { event: 'device_added'; device_id: string };
 
 export type ShellToFrame =
   | {
@@ -512,7 +519,8 @@ const isString = (max: number) => (value: unknown) =>
   typeof value === 'string' && value.length <= max;
 const isLabel = (value: unknown): boolean =>
   typeof value === 'string' && value.trim().length > 0 && value.length <= MAX_LABEL;
-const isDeviceId = (value: unknown): boolean => typeof value === 'string' && DEVICE_ID.test(value);
+export const isDeviceId = (value: unknown): value is string =>
+  typeof value === 'string' && DEVICE_ID.test(value);
 const isDeviceName = (value: unknown): boolean =>
   typeof value === 'string' && value.trim().length > 0 && value.length <= MAX_DEVICE_NAME;
 const isOptionalColor = (value: unknown): boolean =>
@@ -539,6 +547,12 @@ export const isUserId = (value: unknown): boolean =>
 /** `Date.prototype.toISOString()` output (UTC). */
 const isIsoTime = (value: unknown): boolean =>
   typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?Z$/.test(value);
+
+/** An http(s) origin with nothing after it, e.g. `https://ha.example.com:8123`. */
+export function isOriginString(value: unknown): value is string {
+  if (!isHttpUrlString(value)) return false;
+  return new URL(value).origin === value;
+}
 
 export function isHttpUrlString(value: unknown): value is string {
   if (typeof value !== 'string' || value.length > MAX_URL) return false;
@@ -1063,6 +1077,8 @@ function isServerEvent(value: unknown): value is ServerEvent {
       return true;
     case 'prefs_updated':
       return isPrefs(value.prefs);
+    case 'device_added':
+      return isDeviceId(value.device_id);
     default:
       return false;
   }
@@ -1150,6 +1166,11 @@ export function isInitMessage(data: unknown): data is InitMessage {
       vaults: (list) => Array.isArray(list) && list.every(isVaultMeta),
       pending: (list) => Array.isArray(list) && list.every(isPending),
     },
-    { mode: (m) => m === 'panel' || m === 'card', vault_id: isVaultId, user_id: isUserId },
+    {
+      mode: (m) => m === 'panel' || m === 'card',
+      vault_id: isVaultId,
+      user_id: isUserId,
+      ha_url: isOriginString,
+    },
   );
 }

@@ -303,7 +303,115 @@ test('header band, security score, site avatars, favourites, recent and the clip
   await expect(f.locator('tbody tr')).toContainText('Mail');
   await countdown.getByRole('button', { name: 'Clear now' }).click();
   await expect(countdown).toHaveCount(0);
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('');
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('');
 
   await expectAccessible(f, 'vault with the header band');
+});
+
+test('quick find (Ctrl+K): entries and actions from one box, keyboard only (M11 step 2)', async ({
+  page,
+}) => {
+  const f = await createVault(page);
+  await addLogin(f, 'Shop', 'https://shop.example.com');
+  await addLogin(f, 'Mail', 'https://mail.example.org');
+  await f.locator('#search-input').click();
+
+  await page.keyboard.press('Control+K');
+  const finder = f.locator('#quick-find');
+  await expect(finder).toBeVisible();
+  const input = finder.getByRole('combobox', { name: 'Quick find' });
+  await expect(input).toBeFocused();
+  await expectAccessible(f, 'quick find');
+
+  // Typing narrows entries; Enter shows the first one selected in the list.
+  await input.fill('mail');
+  await expect(finder.locator('[role="option"][data-entry]')).toHaveCount(1);
+  await page.keyboard.press('Enter');
+  await expect(finder).toHaveCount(0);
+  const selected = f.locator('tbody tr[aria-selected="true"]');
+  await expect(selected).toContainText('Mail');
+  await expect(selected).toBeFocused();
+
+  // Actions: "Change theme" opens settings on the Appearance tab.
+  await page.keyboard.press('Control+K');
+  await f.locator('#quick-input').fill('theme');
+  await expect(f.locator('[role="option"][data-action="theme"]')).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await page.keyboard.press('Enter');
+  await expect(f.locator('#settings-dialog #as-panel-appearance')).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  // "Lock" locks.
+  await f.locator('#open-quick-find').click();
+  await f.locator('#quick-input').fill('lock');
+  await page.keyboard.press('Enter');
+  await expect(f.getByRole('heading', { name: 'Unlock vault' })).toBeVisible();
+});
+
+test('first-run guide: emergency kit, address to copy, "Connected" when a browser signs in, drop to import (M11 step 2)', async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: base() });
+  const f = await createVault(page);
+  const guide = f.locator('#onboarding');
+  await expect(guide.getByRole('heading', { name: 'Your vault is ready' })).toBeVisible();
+  await expectAccessible(f, 'first-run guide');
+
+  // The kit dialog comes back on demand.
+  await guide.locator('#onboarding-kit').click();
+  await expect(f.locator('#kit-dialog')).toBeVisible();
+  await f.locator('#kit-dialog').getByRole('button', { name: 'Later' }).click();
+
+  // This Home Assistant's address, to paste into the extension.
+  await expect(guide.locator('#onboarding-address')).toHaveText(base());
+  await guide.locator('#onboarding-copy-address').click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(base());
+
+  // A browser signs in: the server's device_added event turns the line green.
+  const status = guide.locator('#onboarding-browser-status');
+  await expect(status).toContainText('Waiting for a browser');
+  await fake(page, 'addDevice', 'Work laptop');
+  await expect(status).toContainText('Connected: 1 browser');
+
+  // Dropping a browser's CSV export opens the import dialog with the file.
+  await guide.locator('#onboarding-drop').evaluate((zone) => {
+    const data = new DataTransfer();
+    data.items.add(
+      new File(
+        ['name,url,username,password\nShop,https://shop.example.com,user@example.com,pw-1\n'],
+        'Chrome Passwords.csv',
+        {
+          type: 'text/csv',
+        },
+      ),
+    );
+    zone.dispatchEvent(
+      new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true }),
+    );
+  });
+  const importDialog = f.locator('haskp-import dialog');
+  await expect(importDialog).toBeVisible();
+  await expect(importDialog).toContainText('Chrome Passwords.csv');
+});
+
+test('quick add: an address names the new login, a password is already generated (M11 step 2)', async ({
+  page,
+}) => {
+  const f = await createVault(page);
+  await f.locator('#add').click();
+  const dialog = f.locator('#entry-dialog');
+  await expect(dialog.locator('input[name="password"]')).not.toHaveValue('');
+  await dialog.locator('input[name="url"]').fill('https://shop.example.com/login');
+  await dialog.locator('input[name="url"]').blur();
+  await expect(dialog.locator('input[name="title"]')).toHaveValue('Example');
+  // A name the user typed stays.
+  await dialog.locator('input[name="title"]').fill('My shop');
+  await dialog.locator('input[name="url"]').fill('https://other.example.net');
+  await dialog.locator('input[name="url"]').blur();
+  await expect(dialog.locator('input[name="title"]')).toHaveValue('My shop');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(f.locator('tbody .avatar')).toHaveText('M');
 });

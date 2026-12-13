@@ -875,7 +875,8 @@
     "settings": "설정",
     "vault_settings": "금고 설정",
     "help": "이 목록 보기",
-    "browser_note": "브라우저 탭에서는 Ctrl+N·Ctrl+T를 브라우저가 쓰므로 Alt+N·Alt+T를 쓰세요. 단축키는 금고 화면에 키보드 포커스가 있을 때 동작합니다."
+    "browser_note": "브라우저 탭에서는 Ctrl+N·Ctrl+T를 브라우저가 쓰므로 Alt+N·Alt+T를 쓰세요. 단축키는 금고 화면에 키보드 포커스가 있을 때 동작합니다.",
+    "quick_find": "빠른 찾기(항목과 동작)"
   },
   "move": {
     "title": "그룹으로 이동",
@@ -1128,8 +1129,8 @@
     "run": "내보내기"
   },
   "quick": {
-    "title": "간편 잠금 해제(패스키)",
-    "hint": "마스터 비밀번호를 입력하는 대신 Windows Hello, Touch ID, 보안 키로 패널에서 이 금고를 엽니다. 패스키는 이 금고에만 쓰이고, 마스터 키를 바꾸면 모두 지워집니다.",
+    "title": "빠른 찾기",
+    "hint": "↑ ↓ 이동 · Enter 열기 · Esc 닫기",
     "panel_warning": "패널에서는 패스키의 비밀 값(PRF 출력)이 샌드박스 금고 프레임에 닿기 전에 Home Assistant 페이지를 거칩니다. 사용자 지정 카드나 프런트엔드 확장이 악성으로 바뀌면 이 값을 읽어 서버의 사본과 함께 금고를 열 수 있습니다. Home Assistant에 설치한 프런트엔드 확장을 모두 믿을 때만 쓰세요. 브라우저 확장의 간편 잠금 해제에는 이런 위험이 없습니다.",
     "list_title": "등록한 패스키",
     "empty": "이 금고에 등록한 패스키가 없습니다.",
@@ -1150,7 +1151,12 @@
     "prf_unsupported": "이 패스키나 브라우저가 간편 잠금 해제에 필요한 PRF 확장을 지원하지 않습니다. Windows Hello, 최신 보안 키, 또는 다른 브라우저를 써 보세요.",
     "failed": "간편 잠금 해제에 실패했습니다. 마스터 비밀번호를 쓰세요.",
     "stale": "이 패스키가 더 이상 금고와 맞지 않습니다(마스터 키가 바뀜). 패스키를 지웠으니 마스터 비밀번호로 여세요.",
-    "load_failed": "패스키 목록을 불러오지 못했습니다."
+    "load_failed": "패스키 목록을 불러오지 못했습니다.",
+    "placeholder": "항목이나 동작 찾기…",
+    "nothing": "찾은 것이 없습니다.",
+    "actions": "동작",
+    "new": "새 항목",
+    "theme": "테마 바꾸기"
   },
   "passkeys": {
     "tab_hint": "이 항목에 담긴 패스키입니다(KeePassXC 형식). 여기서 바꾼 것은 항목을 저장할 때 적용됩니다.",
@@ -1528,6 +1534,26 @@
     "band_low": "점검이 필요합니다",
     "issues": {
       "other": "고칠 비밀번호 {count}개"
+    }
+  },
+  "onboarding": {
+    "title": "금고가 준비됐어요",
+    "kit_title": "비상 키트 보관",
+    "kit_body": "다시 들어오는 방법을 적은 종이를 인쇄하거나 저장하세요. 비밀번호는 들어 있지 않습니다.",
+    "kit_button": "비상 키트",
+    "browser_title": "브라우저 연결",
+    "browser_body": "확장 프로그램을 설치한 뒤 옵션 페이지에서 이 Home Assistant에 로그인하세요.",
+    "address": "주소:",
+    "store": "확장 프로그램 받기",
+    "copy_address": "주소 복사",
+    "copied": "복사됨",
+    "waiting": "브라우저가 로그인하기를 기다리는 중…",
+    "import_title": "비밀번호 가져오기",
+    "import_body": "여기에 파일을 끌어 놓으세요: 브라우저의 CSV 내보내기, KeePass, Bitwarden, 1Password, Proton Pass.",
+    "import_button": "가져오기…",
+    "add": "첫 항목 추가",
+    "connected": {
+      "other": "연결됨: 브라우저 {count}개"
     }
   }
 }

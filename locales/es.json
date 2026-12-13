@@ -884,7 +884,8 @@
     "settings": "Configuración",
     "vault_settings": "Configuración de la bóveda",
     "help": "Mostrar esta lista",
-    "browser_note": "En una pestaña del navegador, Ctrl+N y Ctrl+T son del navegador: usa Alt+N y Alt+T. Los atajos funcionan mientras la bóveda tiene el foco del teclado."
+    "browser_note": "En una pestaña del navegador, Ctrl+N y Ctrl+T son del navegador: usa Alt+N y Alt+T. Los atajos funcionan mientras la bóveda tiene el foco del teclado.",
+    "quick_find": "Búsqueda rápida (elementos y acciones)"
   },
   "move": {
     "title": "Mover a un grupo",
@@ -1138,8 +1139,8 @@
     "run": "Exportar"
   },
   "quick": {
-    "title": "Desbloqueo rápido (llave de acceso)",
-    "hint": "Abre esta bóveda en el panel con Windows Hello, Touch ID o una llave de seguridad en lugar de escribir la contraseña maestra. Las llaves de acceso pertenecen a esta bóveda; una nueva clave maestra las quita todas.",
+    "title": "Búsqueda rápida",
+    "hint": "↑ ↓ mover · Intro abrir · Esc cerrar",
     "panel_warning": "En el panel, el secreto de la llave de acceso (su salida PRF) pasa por la página de Home Assistant antes de llegar al marco aislado de la bóveda. Una tarjeta personalizada o un complemento del frontend comprometidos podrían leerlo y, con la copia del servidor, abrir esta bóveda. Úsalo solo si confías en todas las extensiones del frontend instaladas en Home Assistant. El desbloqueo rápido de la extensión del navegador no tiene este riesgo.",
     "list_title": "Llaves de acceso registradas",
     "empty": "No hay ninguna llave de acceso registrada para esta bóveda.",
@@ -1160,7 +1161,12 @@
     "prf_unsupported": "Esta llave de acceso o este navegador no admite la extensión PRF que necesita el desbloqueo rápido. Prueba Windows Hello, una llave de seguridad reciente u otro navegador.",
     "failed": "Falló el desbloqueo rápido. Usa la contraseña maestra.",
     "stale": "Esta llave de acceso ya no corresponde a la bóveda (la clave maestra cambió). Se quitó; desbloquea con la contraseña maestra.",
-    "load_failed": "No se pudieron cargar las llaves de acceso."
+    "load_failed": "No se pudieron cargar las llaves de acceso.",
+    "placeholder": "Buscar un elemento o una acción…",
+    "nothing": "No se encontró nada.",
+    "actions": "Acciones",
+    "new": "Nuevo elemento",
+    "theme": "Cambiar tema"
   },
   "passkeys": {
     "tab_hint": "La llave de acceso guardada en esta entrada, en el formato de KeePassXC. Los cambios de aquí se aplican al guardar la entrada.",
@@ -1545,6 +1551,27 @@
     "issues": {
       "one": "{count} contraseña por corregir",
       "other": "{count} contraseñas por corregir"
+    }
+  },
+  "onboarding": {
+    "title": "Tu bóveda está lista",
+    "kit_title": "Guarda el kit de emergencia",
+    "kit_body": "Imprime o guarda la hoja que explica cómo volver a entrar. No contiene ninguna contraseña.",
+    "kit_button": "Kit de emergencia",
+    "browser_title": "Conecta tu navegador",
+    "browser_body": "Instala la extensión y luego inicia sesión en este Home Assistant desde su página de opciones.",
+    "address": "Dirección:",
+    "store": "Obtener la extensión",
+    "copy_address": "Copiar dirección",
+    "copied": "Copiado",
+    "waiting": "Esperando a que un navegador inicie sesión…",
+    "import_title": "Trae tus contraseñas",
+    "import_body": "Suelta un archivo aquí: exportación CSV de un navegador, KeePass, Bitwarden, 1Password o Proton Pass.",
+    "import_button": "Importar…",
+    "add": "Añadir el primer elemento",
+    "connected": {
+      "one": "Conectado: {count} navegador",
+      "other": "Conectado: {count} navegadores"
     }
   }
 }

@@ -884,7 +884,8 @@
     "settings": "Configurações",
     "vault_settings": "Configurações do cofre",
     "help": "Mostrar esta lista",
-    "browser_note": "Em uma aba do navegador, Ctrl+N e Ctrl+T pertencem ao navegador: use Alt+N e Alt+T. Os atalhos funcionam enquanto o cofre tem o foco do teclado."
+    "browser_note": "Em uma aba do navegador, Ctrl+N e Ctrl+T pertencem ao navegador: use Alt+N e Alt+T. Os atalhos funcionam enquanto o cofre tem o foco do teclado.",
+    "quick_find": "Busca rápida (itens e ações)"
   },
   "move": {
     "title": "Mover para o grupo",
@@ -1138,8 +1139,8 @@
     "run": "Exportar"
   },
   "quick": {
-    "title": "Desbloqueio rápido (chave de acesso)",
-    "hint": "Abra este cofre no painel com o Windows Hello, o Touch ID ou uma chave de segurança em vez de digitar a senha mestra. As chaves de acesso pertencem a este cofre; uma nova chave mestra remove todas.",
+    "title": "Busca rápida",
+    "hint": "↑ ↓ mover · Enter abrir · Esc fechar",
     "panel_warning": "No painel, o segredo da chave de acesso (a saída PRF) passa pela página do Home Assistant antes de chegar ao quadro isolado do cofre. Um cartão personalizado ou complemento de frontend comprometido poderia lê-lo e, com a cópia do servidor, abrir este cofre. Use isto somente se você confia em todas as extensões de frontend instaladas no Home Assistant. O desbloqueio rápido na extensão do navegador não tem esse risco.",
     "list_title": "Chaves de acesso registradas",
     "empty": "Nenhuma chave de acesso registrada para este cofre.",
@@ -1160,7 +1161,12 @@
     "prf_unsupported": "Esta chave de acesso ou este navegador não suporta a extensão PRF de que o desbloqueio rápido precisa. Tente o Windows Hello, uma chave de segurança recente ou outro navegador.",
     "failed": "O desbloqueio rápido falhou. Use a senha mestra.",
     "stale": "Esta chave de acesso não corresponde mais ao cofre (a chave mestra mudou). Ela foi removida; desbloqueie com a senha mestra.",
-    "load_failed": "Não foi possível carregar as chaves de acesso."
+    "load_failed": "Não foi possível carregar as chaves de acesso.",
+    "placeholder": "Buscar um item ou uma ação…",
+    "nothing": "Nada encontrado.",
+    "actions": "Ações",
+    "new": "Novo item",
+    "theme": "Mudar tema"
   },
   "passkeys": {
     "tab_hint": "A chave de acesso guardada nesta entrada, no formato do KeePassXC. As alterações feitas aqui valem quando você salva a entrada.",
@@ -1545,6 +1551,27 @@
     "issues": {
       "one": "{count} senha para corrigir",
       "other": "{count} senhas para corrigir"
+    }
+  },
+  "onboarding": {
+    "title": "Seu cofre está pronto",
+    "kit_title": "Guarde o kit de emergência",
+    "kit_body": "Imprima ou salve a folha que explica como voltar a entrar. Ela não contém senha.",
+    "kit_button": "Kit de emergência",
+    "browser_title": "Conecte seu navegador",
+    "browser_body": "Instale a extensão e entre neste Home Assistant pela página de opções dela.",
+    "address": "Endereço:",
+    "store": "Obter a extensão",
+    "copy_address": "Copiar endereço",
+    "copied": "Copiado",
+    "waiting": "Aguardando um navegador entrar…",
+    "import_title": "Traga suas senhas",
+    "import_body": "Solte um arquivo aqui: exportação CSV de um navegador, KeePass, Bitwarden, 1Password ou Proton Pass.",
+    "import_button": "Importar…",
+    "add": "Adicionar o primeiro item",
+    "connected": {
+      "one": "Conectado: {count} navegador",
+      "other": "Conectado: {count} navegadores"
     }
   }
 }

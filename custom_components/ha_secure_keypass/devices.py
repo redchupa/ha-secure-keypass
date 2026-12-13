@@ -35,6 +35,7 @@ from .const import (
     EVENT_DEVICE_REVOKED,
     MAX_DEVICES_PER_USER,
     REVOKE_EVENT_GRACE_SECONDS,
+    WS_EVENT_DEVICE_ADDED,
     WS_EVENT_DEVICE_REVOKED,
 )
 from .index_store import DeviceRecord, IndexStore
@@ -206,6 +207,8 @@ class DeviceRegistry:
                 "client": record.client,
             },
         )
+        # The user's open panels hear it too (M11 first-run guide).
+        self._publish({user_id}, WS_EVENT_DEVICE_ADDED, {"device_id": record.device_id})
         # Administrators see a notice until they confirm it (M6).
         issues.async_create_device_issue(self.hass, record.device_id)
         return record, True

@@ -33,6 +33,9 @@ export const PALETTES: Record<ColorScheme, Readonly<Record<string, string>>> = {
     '--warning-bg': '#fff4e0',
     '--info-bg': '#e8f1fd',
     '--success': '#2e7d32',
+    '--hero-from': '#1860c0',
+    '--hero-to': '#0f4a99',
+    '--on-hero': '#ffffff',
   },
   dark: {
     '--bg': '#1d2024',
@@ -48,6 +51,9 @@ export const PALETTES: Record<ColorScheme, Readonly<Record<string, string>>> = {
     '--warning-bg': '#3a2c12',
     '--info-bg': '#1b2a40',
     '--success': '#81c784',
+    '--hero-from': '#21406e',
+    '--hero-to': '#2b2050',
+    '--on-hero': '#e8eaed',
   },
 };
 

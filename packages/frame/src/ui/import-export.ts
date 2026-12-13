@@ -159,7 +159,11 @@ export class ImportDialog extends LitElement {
   async #pick(event: Event): Promise<void> {
     const input = event.target as HTMLInputElement;
     const file = input.files?.[0];
-    if (!file) return;
+    if (file) await this.loadFile(file);
+  }
+
+  /** A file chosen in the dialog, or dropped on the first-run guide (M11). */
+  async loadFile(file: File): Promise<void> {
     const bytes = new Uint8Array(await readFile(file));
     this.file = { name: file.name, bytes };
     this.format = detectFormat(file.name, bytes);

@@ -81,6 +81,7 @@ import {
   type TypedField,
 } from '@haskp/core/vault';
 import type { FrameController, FrameState } from '../controller';
+import { siteTitle } from '@haskp/core/theme/avatar';
 import { generateFromPrefs } from './generator';
 import './generator';
 import { iconGrid, itemIcon } from './icons';
@@ -1112,8 +1113,20 @@ export class EntryEditor extends LitElement {
         placeholder="https://"
         .value=${edit.url}
         @input=${(e: Event) => this.#patch({ url: (e.target as HTMLInputElement).value })}
+        @change=${() => this.#nameFromUrl()}
+        @paste=${() => setTimeout(() => this.#nameFromUrl())}
       />
     </label>`;
+  }
+
+  /**
+   * M11 quick add: a login without a name takes the site's name from its
+   * address (`https://shop.example.com/login` → "Example").
+   */
+  #nameFromUrl(): void {
+    if (this.#type() !== 'login' || this.edit.title.trim()) return;
+    const title = siteTitle(this.edit.url);
+    if (title) this.#patch({ title });
   }
 
   #tagsField() {

@@ -297,6 +297,10 @@ export function extensionPalette(tokens: ThemeTokens): Record<string, string> {
     '--warning-bg': toHex(mix(rgb('bg'), rgb('warning'), 0.1)),
     '--info-bg': toHex(mix(rgb('bg'), rgb('accent'), 0.1)),
     '--success': tokens.success,
+    // M11 header band, as in the panel.
+    '--hero-from': tokens.heroFrom,
+    '--hero-to': tokens.heroTo,
+    '--on-hero': tokens.onHero,
   };
 }
 

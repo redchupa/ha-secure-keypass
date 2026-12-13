@@ -875,7 +875,8 @@
     "settings": "设置",
     "vault_settings": "密码库设置",
     "help": "显示此列表",
-    "browser_note": "在浏览器标签页中，Ctrl+N 和 Ctrl+T 由浏览器使用：请改用 Alt+N 和 Alt+T。快捷键仅在密码库获得键盘焦点时有效。"
+    "browser_note": "在浏览器标签页中，Ctrl+N 和 Ctrl+T 由浏览器使用：请改用 Alt+N 和 Alt+T。快捷键仅在密码库获得键盘焦点时有效。",
+    "quick_find": "快速查找(项目和操作)"
   },
   "move": {
     "title": "移动到分组",
@@ -1128,8 +1129,8 @@
     "run": "导出"
   },
   "quick": {
-    "title": "快速解锁（通行密钥）",
-    "hint": "在面板中使用 Windows Hello、Touch ID 或安全密钥打开此密码库，无需输入主密码。通行密钥属于此密码库；设置新的主密钥会将它们全部移除。",
+    "title": "快速查找",
+    "hint": "↑ ↓ 移动 · Enter 打开 · Esc 关闭",
     "panel_warning": "在面板中，通行密钥的秘密（其 PRF 输出）在到达沙盒化的密码库框架之前会经过 Home Assistant 页面。被攻破的自定义卡片或前端插件可能读取它，并结合服务器上的副本打开此密码库。只有在你信任 Home Assistant 中安装的每个前端扩展时才使用此功能。浏览器扩展中的快速解锁没有这种风险。",
     "list_title": "已注册的通行密钥",
     "empty": "此密码库没有已注册的通行密钥。",
@@ -1150,7 +1151,12 @@
     "prf_unsupported": "此通行密钥或浏览器不支持快速解锁所需的 PRF 扩展。请尝试 Windows Hello、较新的安全密钥或其他浏览器。",
     "failed": "快速解锁失败。请使用主密码。",
     "stale": "此通行密钥已与密码库不匹配（主密钥已更改）。它已被移除；请使用主密码解锁。",
-    "load_failed": "无法加载通行密钥。"
+    "load_failed": "无法加载通行密钥。",
+    "placeholder": "查找项目或操作…",
+    "nothing": "未找到。",
+    "actions": "操作",
+    "new": "新建项目",
+    "theme": "更换主题"
   },
   "passkeys": {
     "tab_hint": "此条目中保存的通行密钥（KeePassXC 格式）。这里的更改会在保存条目时生效。",
@@ -1528,6 +1534,26 @@
     "band_low": "需要注意",
     "issues": {
       "other": "{count} 个密码需要处理"
+    }
+  },
+  "onboarding": {
+    "title": "保险库已就绪",
+    "kit_title": "保存应急包",
+    "kit_body": "打印或保存说明如何重新进入的页面。其中不含密码。",
+    "kit_button": "应急包",
+    "browser_title": "连接浏览器",
+    "browser_body": "安装扩展程序,然后在其选项页面登录此 Home Assistant。",
+    "address": "地址:",
+    "store": "获取扩展程序",
+    "copy_address": "复制地址",
+    "copied": "已复制",
+    "waiting": "正在等待浏览器登录…",
+    "import_title": "导入密码",
+    "import_body": "将文件拖到这里:浏览器导出的 CSV、KeePass、Bitwarden、1Password 或 Proton Pass。",
+    "import_button": "导入…",
+    "add": "添加第一个项目",
+    "connected": {
+      "other": "已连接:{count} 个浏览器"
     }
   }
 }

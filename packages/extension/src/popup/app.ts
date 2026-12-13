@@ -9,6 +9,8 @@
  * for what is on screen (a revealed password, the add/edit form).
  */
 import { css, html, LitElement, nothing, type TemplateResult } from 'lit';
+import { styleMap } from 'lit/directives/style-map.js';
+import { siteAvatar } from '@haskp/core/theme/avatar';
 import {
   mdiAccountOutline,
   mdiAlertOutline,
@@ -239,16 +241,40 @@ export class PopupApp extends LitElement {
         max-height: 590px;
         overflow-y: auto;
       }
+      /* M11: the panel's header band (theme colours, checked for contrast). */
       header {
         display: flex;
         align-items: center;
         gap: 6px;
-        padding: 10px 10px 10px 14px;
-        border-bottom: 1px solid var(--divider);
+        padding: 12px 10px 12px 14px;
         position: sticky;
         top: 0;
-        background: var(--bg);
+        background: linear-gradient(120deg, var(--hero-from), var(--hero-to));
+        color: var(--on-hero);
         z-index: 1;
+      }
+      header .muted {
+        color: inherit;
+      }
+      header .icon-button {
+        color: inherit;
+      }
+      header .icon-button:hover {
+        background: transparent;
+        box-shadow: inset 0 0 0 1px var(--on-hero);
+      }
+      header :focus-visible {
+        outline-color: var(--on-hero);
+      }
+      .avatar {
+        flex: none;
+        display: inline-grid;
+        place-items: center;
+        width: 28px;
+        height: 28px;
+        border-radius: 8px;
+        font-size: 13px;
+        font-weight: 600;
       }
       header .site {
         flex: 1;
@@ -1394,7 +1420,14 @@ export class PopupApp extends LitElement {
   #loginRow(login: LoginSummary, canFill: boolean): TemplateResult {
     const title = login.title || hostOf(login.url) || t('table.untitled');
     const vault = this.#otherVault(login.id);
+    const avatar = siteAvatar(login.url, login.title);
     return html`<li data-entry=${login.id}>
+      <span
+        class="avatar"
+        aria-hidden="true"
+        style=${styleMap({ background: avatar.background, color: avatar.foreground })}
+        >${avatar.letter || '?'}</span
+      >
       <button
         class="login-main"
         title=${canFill ? t('ext.popup.fill_named', { title }) : t('ext.popup.details')}

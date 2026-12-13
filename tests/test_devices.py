@@ -331,6 +331,30 @@ async def test_rename(make_browser: Callable[..., Awaitable[Browser]], ws: Ws) -
     assert not malformed["success"]
 
 
+async def test_register_tells_the_users_panels(
+    hass_ws_client: WsFactory,
+    make_browser: Callable[..., Awaitable[Browser]],
+    ws: Ws,
+) -> None:
+    """M11: a new browser sends ``device_added`` (id only) to the user's
+    subscriptions, for the first-run guide's "Connected"; re-registering the
+    same browser does not."""
+    watcher = Ws(await hass_ws_client())
+    assert (await watcher.call("subscribe"))["success"]
+    assert (await watcher.socket.receive_json())["event"]["event"] == "lock_state"
+    browser = await make_browser()
+    device = await (await browser.register("Work laptop")).json()
+    event = await watcher.socket.receive_json()
+    assert event["event"] == {"event": "device_added", "device_id": device["device_id"]}
+    assert "Work laptop" not in str(event)
+
+    await browser.register("Work laptop")
+    await ws.call("devices/list")  # a round trip: any event would come first
+    assert (await ws.call("devices/list"))["success"]
+    with pytest.raises(TimeoutError):
+        await watcher.socket.receive_json(timeout=0.2)
+
+
 async def test_revoke_deletes_the_refresh_token(
     hass: HomeAssistant,
     hass_ws_client: WsFactory,

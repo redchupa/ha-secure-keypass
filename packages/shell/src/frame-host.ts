@@ -26,6 +26,8 @@ import {
   isReadyMessage,
   isSafeColor,
   isUserId,
+  isDeviceId,
+  isOriginString,
   isVaultId,
   parseFrameMessage,
   PROTOCOL_VERSION,
@@ -112,6 +114,10 @@ export function cleanEvent(raw: unknown): ServerEvent | null {
       return { event: 'lock_requested' };
     case 'prefs_updated':
       return isPrefs(event.prefs) ? { event: 'prefs_updated', prefs: event.prefs } : null;
+    case 'device_added':
+      return isDeviceId(event.device_id)
+        ? { event: 'device_added', device_id: event.device_id }
+        : null;
     default:
       return null;
   }
@@ -269,6 +275,7 @@ export class FrameHost {
       mode: this.#options.mode,
       ...(card && isVaultId(vaultId) ? { vault_id: vaultId as string } : {}),
       ...(isUserId(hass.user?.id) ? { user_id: hass.user!.id as string } : {}),
+      ...(!card && isOriginString(location.origin) ? { ha_url: location.origin } : {}),
     };
     frame.contentWindow?.postMessage(init, '*', [
       channel.port2,

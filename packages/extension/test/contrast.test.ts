@@ -57,6 +57,13 @@ describe.each(['light', 'dark'] as ColorScheme[])('%s palette', (scheme) => {
     expect(contrastRatio(onPrimary, mix(fill, BLACK, 0.15))).toBeGreaterThanOrEqual(AA_TEXT);
   });
 
+  it('the header band is readable from end to end (M11)', () => {
+    const on = raw('--on-hero');
+    for (const end of ['--hero-from', '--hero-to']) {
+      expect(contrastRatio(on, raw(end)), end).toBeGreaterThanOrEqual(AA_TEXT);
+    }
+  });
+
   it('input borders stand out from the page', () => {
     for (const under of plain) {
       expect(contrastRatio(solid('--border', under), under)).toBeGreaterThanOrEqual(AA_LARGE);
