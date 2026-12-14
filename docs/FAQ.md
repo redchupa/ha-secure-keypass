@@ -1,6 +1,6 @@
 # 자주 묻는 질문
 
-[README](../README.md) · [설치](INSTALL.md) · [보안](../SECURITY.md) · [개인정보](../PRIVACY.md)
+[README](../README.md) · [사용 안내](GUIDE.md) · [설치](INSTALL.md) · [보안](../SECURITY.md) · [개인정보](../PRIVACY.md)
 
 English: see [the English section](#english) at the end.
 
@@ -28,8 +28,9 @@ Home Assistant에는 암호문(KDBX 4)만 있습니다. 마스터 비밀번호, 
 
 네. [크롬 웹 스토어](https://chromewebstore.google.com/detail/ha-secure-keypass/njnjddlbflinibkpmebiifnohkonlhgp)에서
 설치합니다. 스토어를 쓰지 않으려면 [릴리스](https://github.com/redchupa/ha-secure-keypass/releases)의
-zip을 풀어 개발자 모드로 로드합니다([설치](INSTALL.md)). 엣지 애드온 스토어와 파이어폭스 부가 기능
-사이트는 검토 중입니다. 릴리스 파일은 GitHub Actions가 태그된 코드에서
+zip을 풀어 개발자 모드로 로드합니다([설치](INSTALL.md)). 엣지는
+[엣지 애드온](https://microsoftedge.microsoft.com/addons/detail/ha-secure-keypass/nfccjhjnankdimaooajhkgbbkdehddoj)에서
+설치하고, 파이어폭스 부가 기능 사이트는 검토 중입니다. 릴리스 파일은 GitHub Actions가 태그된 코드에서
 만들고 `SHA256SUMS.txt`를 함께 올립니다.
 
 ### 엣지, 파이어폭스, 사파리, 휴대폰에서는요?
@@ -105,7 +106,7 @@ Home Assistant에는 열 수 없는 묶음만 저장됩니다. 마스터 키를 
 없습니다. 함께 쓰려면 공유 금고를 만듭니다. 금고 키는 사람마다 그 사람의 공유 키로 봉해 두므로
 Home Assistant는 열 수 없고, 사람을 더하기 전에 서로의 지문(다섯 단어)을 비교합니다. 누군가를
 빼면 새 키로 다시 암호화합니다. 소유자 말고 10명까지 넣을 수 있습니다. 순서는
-[README › 가족과 함께 쓰기](../README.md#가족과-함께-쓰기)에 있습니다.
+[사용 안내 › 가족과 함께 쓰기](GUIDE.md#가족과-함께-쓰기)에 있습니다.
 
 ### 왜 HTTPS가 필요한가요?
 
@@ -154,8 +155,9 @@ two-way sync of one file between several apps is not supported.
 [Chrome Web Store](https://chromewebstore.google.com/detail/ha-secure-keypass/njnjddlbflinibkpmebiifnohkonlhgp). Without the
 store, unzip it from the
 [releases](https://github.com/redchupa/ha-secure-keypass/releases) and load it
-in developer mode ([INSTALL](INSTALL.md)). The Edge Add-ons and Firefox
-Add-ons listings are still in review. Release files are built by GitHub
+in developer mode ([INSTALL](INSTALL.md)). In Edge, install it from
+[Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/ha-secure-keypass/nfccjhjnankdimaooajhkgbbkdehddoj);
+the Firefox Add-ons listing is still in review. Release files are built by GitHub
 Actions from the tagged code, with `SHA256SUMS.txt`.
 
 **Edge, Firefox, Safari, phones?** The extension works in Chrome and
@@ -225,7 +227,7 @@ create a shared vault: its key is sealed to each person's sharing key, so Home
 Assistant can't open it, and you compare five-word fingerprints before adding
 someone. Removing a person re-encrypts the vault with a new key. Up to 10
 people besides the owner. The steps are in
-[README › Sharing with your family](../README.en.md#sharing-with-your-family).
+[User guide › Sharing with your family](GUIDE.en.md#sharing-with-your-family).
 
 **Why HTTPS?** Over plain HTTP another device on the network can change the
 page and capture your master password. The panel opens vaults only over HTTPS

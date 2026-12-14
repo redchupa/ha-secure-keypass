@@ -1,6 +1,6 @@
 # 설치와 업데이트
 
-[README](../README.md) · [FAQ](FAQ.md) · [보안](../SECURITY.md) · [개인정보](../PRIVACY.md)
+[README](../README.md) · [사용 안내](GUIDE.md) · [FAQ](FAQ.md) · [보안](../SECURITY.md) · [개인정보](../PRIVACY.md)
 
 English: see [the English section](#english) at the end.
 
@@ -23,7 +23,7 @@ English: see [the English section](#english) at the end.
 
 Home Assistant 2026.11부터 HACS는 설정 › **Marketplace**로 들어왔습니다.
 
-1. [README의 Marketplace 버튼](../README.md#1단계-통합-구성-요소-설치)을 누르거나, 설정 ›
+1. [README의 Marketplace 버튼](../README.md#설치하기)을 누르거나, 설정 ›
    **Marketplace** › 오른쪽 위 ⋮ › **사용자 지정 저장소** › **링크로 추가**를 엽니다. "GitHub 링크로
    추가" 창의 **GitHub 링크**에 `https://github.com/redchupa/ha-secure-keypass`를 넣고 **추가**를
    누릅니다. Marketplace를 처음 쓰면 안내 창에서 **위험을 이해하고 동의합니다** › **계속**을 먼저
@@ -96,10 +96,10 @@ Assistant 로그인 화면이라, 그 창에서 패스키 로그인이 되지 �
 **연결된 브라우저**에서 옛 브라우저를 해지하고 zip판을 삭제합니다. 세션 PIN과 이 브라우저의 패스키
 간편 잠금 해제도 스토어판에서 다시 설정합니다. 금고는 서버에 있으므로 그대로입니다.
 
-마이크로소프트 엣지: 엣지 애드온 스토어는 검토 중입니다. 그동안은 엣지에서 크롬 웹 스토어를 열고
-**다른 스토어의 확장 허용**을 누른 뒤 설치하거나, 같은 zip을 `edge://extensions`에서
-**개발자 모드**를 켜고 압축을 푼 확장을 로드(영어 화면 **Load unpacked**)로 고릅니다. 연결과 쓰는
-법은 아래와 같고, "크롬"을 "엣지"로 읽으면 됩니다.
+마이크로소프트 엣지: [엣지 애드온](https://microsoftedge.microsoft.com/addons/detail/ha-secure-keypass/nfccjhjnankdimaooajhkgbbkdehddoj)에서
+**다운로드**를 누릅니다. 스토어를 쓰지 않으려면 같은 zip을 `edge://extensions`에서 **개발자 모드**를
+켜고 압축을 푼 확장을 로드(영어 화면 **Load unpacked**)로 고릅니다. 연결과 쓰는 법은 아래와 같고,
+"크롬"을 "엣지"로 읽으면 됩니다.
 
 ### 파이어폭스
 
@@ -242,7 +242,7 @@ tool, Python 3.10 or later and KeePassXC 2.7 or later.
 **Integration (Marketplace, Home Assistant 2026.11 or later)**: since
 2026.11, HACS is part of Home Assistant as Settings › **Marketplace**. Use the
 Marketplace button in the
-[README](../README.en.md#step-1-install-the-integration), or open Settings ›
+[README](../README.en.md#install), or open Settings ›
 **Marketplace** › ⋮ › **Custom repositories** › **Add from link**, enter
 `https://github.com/redchupa/ha-secure-keypass` as the **GitHub link** and add
 it. The first time, accept the Marketplace's warning
@@ -292,8 +292,8 @@ the folder. The store copy and the zip copy are different extensions to Chrome
 in again in the store copy, choosing the vault again, revoking the old browser
 in panel › Settings › Connected browsers and removing the zip copy; set up the
 session PIN and passkey quick unlock again there (vaults stay on the server).
-The Edge Add-ons listing is still in review; until then, Edge users open the
-Chrome Web Store, choose **Allow extensions from other stores** and install,
+Edge users install it from
+[Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/ha-secure-keypass/nfccjhjnankdimaooajhkgbbkdehddoj),
 or load the same zip from `edge://extensions` (**Developer mode**, **Load
 unpacked**). In the options: add your address
 (`https://your_ha_url`; add both a home and an outside address if you have
