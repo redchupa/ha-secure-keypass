@@ -233,7 +233,8 @@ Themes: ten built-in themes or your own colours, and the add-on can follow the l
 
 ## 검토자 안내
 
-크롬 "Test instructions", 엣지 "Notes for certification", AMO "Notes to Reviewer"에 넣는다.
+엣지 "Notes for certification", AMO "Notes to Reviewer"에 넣는다. 크롬 "Test instructions"는
+500자까지만 들어가서 아래 짧은 판을 쓴다(긴 판은 1.1.1 때 3번 줄 링크 중간에서 잘렸다).
 `<버전>`은 올리는 버전으로 바꾼다.
 
 ```
@@ -252,6 +253,16 @@ This extension is the browser client of a self-hosted Home Assistant integration
 6. Open a login page and press the toolbar button to fill.
 
 Security model and source: https://github.com/redchupa/ha-secure-keypass (SECURITY.md, docs/PROTOCOL.md).
+```
+
+크롬용 짧은 판(500자 이하. 1.2.0으로 넣으면 LF 479자, CRLF 483자):
+
+```
+No developer account; it uses your Home Assistant.
+1. docker run -d --name ha -p 8123:8123 homeassistant/home-assistant, then create the owner at http://localhost:8123.
+2. Unzip ha_secure_keypass.zip from github.com/redchupa/ha-secure-keypass/releases/tag/v<version> into ha:/config/custom_components/ha_secure_keypass, restart, add integration HA Secure KeyPass.
+3. Sidebar KeyPass: create a vault and a login.
+4. Extension options: add http://localhost:8123, sign in, unlock, fill.
 ```
 
 ## AMO 소스 코드
