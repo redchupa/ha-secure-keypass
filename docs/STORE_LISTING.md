@@ -231,6 +231,12 @@ AMO는 버전마다 "Release notes"를 받는다(크롬·엣지는 칸이 없다
 Themes: ten built-in themes or your own colours, and the add-on can follow the look you chose in Home Assistant (Options > "Follow my Home Assistant account's look"). Popup header and site avatars. Needs the HA Secure KeyPass integration 1.2.0 for the shared look; older integrations keep working.
 ```
 
+1.2.1(파이어폭스판에는 페이지 안 계정 메뉴가 없어 자동 잠금만 해당한다):
+
+```
+"Lock after inactivity" can now be up to 8 hours (Options > Security). Times of an hour or more are shown in hours.
+```
+
 ## 검토자 안내
 
 엣지 "Notes for certification", AMO "Notes to Reviewer"에 넣는다. 크롬 "Test instructions"는
