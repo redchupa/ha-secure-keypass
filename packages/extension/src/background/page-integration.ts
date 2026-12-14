@@ -505,6 +505,27 @@ export async function handleMenu(
     case 'menu.close':
       await dropMenu(session);
       return { ok: true };
+    case 'menu.unlock': {
+      // The popup unlocks (master password, PIN or passkey) and then lists
+      // this page's logins, so the menu closes once it is open.
+      const opened = await openToolbarPopup(sender.tab?.windowId);
+      if (opened) await dropMenu(session);
+      return { opened };
+    }
+  }
+}
+
+/**
+ * The toolbar popup on the menu's window. Chrome before 127 opens it only for
+ * extensions installed by policy, so this can be refused: the menu then says
+ * where the toolbar button is.
+ */
+async function openToolbarPopup(windowId: number | undefined): Promise<boolean> {
+  try {
+    await chrome.action.openPopup(windowId === undefined ? {} : { windowId });
+    return true;
+  } catch {
+    return false;
   }
 }
 

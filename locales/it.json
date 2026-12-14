@@ -20,6 +20,10 @@
       "one": "{count} minuto",
       "other": "{count} minuti"
     },
+    "hours": {
+      "one": "{count} ora",
+      "other": "{count} ore"
+    },
     "seconds": {
       "one": "{count} secondo",
       "other": "{count} secondi"

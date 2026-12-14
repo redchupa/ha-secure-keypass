@@ -2,7 +2,9 @@
 import { describe, expect, it } from 'vitest';
 import { versionAtLeast } from '../src/background/auth';
 import { badgeLook } from '../src/background/badge';
+import { applyLanguage, minutesLabel } from '../src/shared/i18n';
 import {
+  AUTO_LOCK_CHOICES,
   DEFAULT_SETTINGS,
   isServerOrigin,
   sanitizeSettings,
@@ -36,6 +38,36 @@ describe('settings', () => {
       clipboardClearSeconds: 30,
       matchScheme: false,
     });
+  });
+
+  it('keeps every offered lock time, up to 8 hours, and nothing else', () => {
+    expect(AUTO_LOCK_CHOICES).toContain(480);
+    for (const minutes of AUTO_LOCK_CHOICES) {
+      expect(sanitizeSettings({ autoLockMinutes: minutes }).autoLockMinutes).toBe(minutes);
+    }
+    for (const minutes of [0, 7, 120, 481, 1440, '480']) {
+      expect(sanitizeSettings({ autoLockMinutes: minutes }).autoLockMinutes).toBe(15);
+    }
+  });
+
+  it('names whole hours in hours', () => {
+    try {
+      applyLanguage('en');
+      expect(AUTO_LOCK_CHOICES.map(minutesLabel)).toEqual([
+        '1 minute',
+        '5 minutes',
+        '15 minutes',
+        '30 minutes',
+        '1 hour',
+        '4 hours',
+        '8 hours',
+      ]);
+      applyLanguage('ko');
+      expect(minutesLabel(480)).toBe('8시간');
+      expect(minutesLabel(90)).toBe('90분');
+    } finally {
+      applyLanguage('en');
+    }
   });
 
   it('accepts only bare http(s) origins as servers', () => {

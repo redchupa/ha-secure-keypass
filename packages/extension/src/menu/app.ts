@@ -57,7 +57,7 @@ function frameHeight(height: number): Promise<void> {
   });
 }
 
-const { border, header, padding, row } = MENU_LAYOUT;
+const { border, header, padding, row, unlock } = MENU_LAYOUT;
 
 export class MenuApp extends LitElement {
   static override properties = {
@@ -68,6 +68,7 @@ export class MenuApp extends LitElement {
     pending: { state: true },
     generated: { state: true },
     busy: { state: true },
+    unlockRefused: { state: true },
   };
 
   declare data: MenuData | null;
@@ -77,6 +78,8 @@ export class MenuApp extends LitElement {
   declare pending: Pending | null;
   declare generated: string;
   declare busy: boolean;
+  /** Chrome did not open the toolbar popup: the menu says where its button is. */
+  declare unlockRefused: boolean;
   readonly #token: string;
   readonly #keyboard: boolean;
   #guard: VisibilityGuard | null = null;
@@ -97,6 +100,7 @@ export class MenuApp extends LitElement {
     this.pending = null;
     this.generated = '';
     this.busy = false;
+    this.unlockRefused = false;
   }
 
   static override styles = [
@@ -191,6 +195,13 @@ export class MenuApp extends LitElement {
       }
       .empty .icon {
         margin-top: 1px;
+      }
+      .actions.unlock {
+        padding: 0 12px 12px;
+      }
+      .actions.unlock button {
+        /* Not the density's size: the frame opens at MENU_LAYOUT.unlock. */
+        min-height: ${unlock - 12}px;
       }
     `,
   ];
@@ -396,6 +407,17 @@ export class MenuApp extends LitElement {
     });
   }
 
+  /** Opens the toolbar popup, where the vault is unlocked; it closes this menu. */
+  #unlock(): void {
+    void this.#act(async () => {
+      const reply = await askWorker<{ opened: boolean }>({
+        kind: 'menu.unlock',
+        token: this.#token,
+      });
+      if (!reply.opened) this.unlockRefused = true;
+    });
+  }
+
   async #close(): Promise<void> {
     await askWorker({ kind: 'menu.close', token: this.#token }).catch(() => undefined);
   }
@@ -442,7 +464,15 @@ export class MenuApp extends LitElement {
       return html`<p class="empty">${t('ext.page.menu_signed_out')}</p>`;
     }
     if (data.state === 'locked') {
-      return html`<p class="empty">${icon(mdiLockOutline)} ${t('ext.page.menu_locked')}</p>`;
+      if (this.unlockRefused) {
+        return html`<p class="empty">${icon(mdiLockOutline)} ${t('ext.page.menu_locked')}</p>`;
+      }
+      return html`<p class="empty">${icon(mdiLockOutline)} ${t('ext.errors.locked')}</p>
+        <div class="actions unlock">
+          <button class="primary" id="unlock" ?disabled=${this.busy} @click=${() => this.#unlock()}>
+            ${t('unlock.submit')}
+          </button>
+        </div>`;
     }
     const frame = data.crossOrigin
       ? html`<p class="notice warning small">

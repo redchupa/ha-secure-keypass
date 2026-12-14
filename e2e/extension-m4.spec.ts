@@ -36,6 +36,7 @@ import {
 import { argon2d, argon2id } from 'hash-wasm';
 import * as kdbxweb from 'kdbxweb';
 import { generateTotp, parseTotpSettings } from '../packages/core/src/totp/index';
+import { menuHeightEstimate } from '../packages/extension/src/shared/menu-frame';
 import { expectAccessible } from './a11y';
 import { EXTENSION_CHANNEL } from './browser-channel';
 import { FakeHomeAssistant, PANEL_TOKEN, TEST_USER } from './fake-ha.mjs';
@@ -609,4 +610,94 @@ test('automatic one-time code: off by default (I10), fills once turned on', asyn
   await page.goto(`${site.origin}/otp`);
   await expect(page.locator('#otp')).toHaveValue(/^\d{6}$/);
   await setSettings({ autoFillSingleTotp: false });
+});
+
+test('locked: "Unlock" in the menu opens the toolbar popup, or says where its button is', async () => {
+  const ask = <T>(message: Record<string, unknown>): Promise<T> =>
+    options.evaluate((body) => chrome.runtime.sendMessage({ to: 'background', ...body }), message);
+  const unlocked = async () =>
+    (await ask<{ engine: { unlocked: boolean } | null }>({ kind: 'state' })).engine?.unlocked ??
+    false;
+  const popups = () =>
+    options.evaluate(
+      async () => (await chrome.runtime.getContexts({ contextTypes: ['POPUP'] })).length,
+    );
+  const lockedMenu = async (): Promise<Frame> => {
+    await page.goto(`${site.origin}/login`);
+    await page.locator('#username').click();
+    const menu = await extensionFrame(page, '/menu.html');
+    await expect(menu.locator('.empty')).toHaveText('The vault is locked.');
+    await expect(menu.locator('#unlock')).toHaveText('Unlock');
+    await armed(menu);
+    return menu;
+  };
+  await ask({ kind: 'vault.lock' });
+  await expect.poll(unlocked).toBe(false);
+
+  const menu = await lockedMenu();
+  // The frame opened at the locked menu's height: no resize, so no wait
+  // before the button takes a click.
+  expect(await fittedMenuHeight(menu)).toBe(menuHeightEstimate('login', 'locked', 0));
+  await expectAccessible(menu, 'account menu (locked)');
+  await menu.locator('#unlock').click();
+  // Chrome opens the toolbar popup at its unlock screen, and the menu closes.
+  await expect.poll(popups).toBe(1);
+  await noFrame(page, '/menu.html');
+  await expect
+    .poll(() =>
+      options.evaluate(() =>
+        chrome.extension
+          .getViews({ type: 'popup' })
+          .some((view) =>
+            Boolean(
+              view.document.querySelector('haskp-popup')?.shadowRoot?.querySelector('#master'),
+            ),
+          ),
+      ),
+    )
+    .toBe(true);
+  await options.evaluate(() => {
+    for (const view of chrome.extension.getViews({ type: 'popup' })) view.close();
+  });
+  await expect.poll(popups).toBe(0);
+
+  // Chrome before 127 opens it only for extensions installed by policy: then
+  // the menu says where the toolbar button is.
+  const [worker] = context.serviceWorkers();
+  await worker!.evaluate(() => {
+    const action = chrome.action as unknown as Record<string, unknown>;
+    action.haskpOpenPopup = action.openPopup;
+    Object.defineProperty(action, 'openPopup', {
+      configurable: true,
+      writable: true,
+      value: () => Promise.reject(new Error('refused')),
+    });
+  });
+  try {
+    const refused = await lockedMenu();
+    await refused.locator('#unlock').click();
+    await expect(refused.locator('.empty')).toHaveText(
+      'The vault is locked. Click the KeyPass button in the toolbar to unlock.',
+    );
+    await expect(refused.locator('#unlock')).toHaveCount(0);
+    expect(await popups()).toBe(0);
+  } finally {
+    await worker!.evaluate(() => {
+      const action = chrome.action as unknown as Record<string, unknown>;
+      Object.defineProperty(action, 'openPopup', {
+        configurable: true,
+        writable: true,
+        value: action.haskpOpenPopup,
+      });
+    });
+  }
+
+  // Unlocked again for any test after this one.
+  const popup = await context.newPage();
+  await popup.goto(extensionUrl('popup.html'));
+  await popup.locator('#master').fill(MASTER);
+  await popup.locator('#unlock').click();
+  await expect(popup.locator('#search')).toBeVisible();
+  await popup.close();
+  expect(await unlocked()).toBe(true);
 });

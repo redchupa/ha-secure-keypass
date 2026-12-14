@@ -12,6 +12,13 @@ export const translator = new Translator(CATALOGS, globalThis.navigator?.languag
 export type T = (key: string, params?: Params) => string;
 export const t: T = (key, params) => translator.t(key, params);
 
+/** A length of time as people say it: "8 hours" rather than "480 minutes". */
+export function minutesLabel(minutes: number): string {
+  return minutes >= 60 && minutes % 60 === 0
+    ? t('common.hours', { count: minutes / 60 })
+    : t('common.minutes', { count: minutes });
+}
+
 /** "auto" follows the browser language. Returns the language in use. */
 export function applyLanguage(setting: LanguageSetting): string {
   const language = setting === 'auto' ? (globalThis.navigator?.language ?? 'en') : setting;

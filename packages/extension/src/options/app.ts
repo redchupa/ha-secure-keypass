@@ -15,7 +15,7 @@ import {
   mdiSync,
 } from '@mdi/js';
 import { applyAppearance } from '../shared/appearance';
-import { applyLanguage, t, translator } from '../shared/i18n';
+import { applyLanguage, minutesLabel, t, translator } from '../shared/i18n';
 import {
   askBackground,
   bytesToBase64,
@@ -689,7 +689,7 @@ export class OptionsApp extends LitElement {
             ${AUTO_LOCK_CHOICES.map(
               (minutes) =>
                 html`<option value=${minutes} ?selected=${minutes === settings.autoLockMinutes}>
-                  ${t('common.minutes', { count: minutes })}
+                  ${minutesLabel(minutes)}
                 </option>`,
             )}
           </select>

@@ -216,6 +216,8 @@ export type PageRequest =
   | { kind: 'menu.generated'; token: string; password: string; confirmed: boolean }
   | { kind: 'menu.deny'; token: string; entryId: string }
   | { kind: 'menu.close'; token: string }
+  /** Locked: open the toolbar popup to unlock (reply: whether Chrome opened it). */
+  | { kind: 'menu.unlock'; token: string }
   /** The menu's content height (reply: the frame height applied, or null). */
   | { kind: 'menu.resize'; token: string; height: number }
   | { kind: 'banner.data' }
@@ -249,6 +251,7 @@ const PAGE_SHAPES: Record<PageRequest['kind'], [PageKind, Record<string, Check>]
   ],
   'menu.deny': ['menu', { token: isToken, entryId: isEntryId }],
   'menu.close': ['menu', { token: isToken }],
+  'menu.unlock': ['menu', { token: isToken }],
   'menu.resize': ['menu', { token: isToken, height: isMenuHeight }],
   'banner.data': ['banner', {}],
   'banner.action': [

@@ -19,6 +19,9 @@
     "minutes": {
       "other": "{count} 分钟"
     },
+    "hours": {
+      "other": "{count} 小时"
+    },
     "seconds": {
       "other": "{count} 秒"
     },

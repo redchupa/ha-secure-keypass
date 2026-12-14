@@ -19,6 +19,9 @@
     "minutes": {
       "other": "{count}분"
     },
+    "hours": {
+      "other": "{count}시간"
+    },
     "seconds": {
       "other": "{count}초"
     },

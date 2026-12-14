@@ -343,6 +343,29 @@ test('fills the shop login from the toolbar popup (R4)', async () => {
   await expect(ad.locator('#ad-user')).toHaveValue('');
 });
 
+test('auto-lock: up to 8 hours without using the extension', async () => {
+  const select = options.locator('#auto-lock');
+  await expect(select.locator('option')).toHaveText([
+    '1 minute',
+    '5 minutes',
+    '15 minutes',
+    '30 minutes',
+    '1 hour',
+    '4 hours',
+    '8 hours',
+  ]);
+  // Minutes until the open vault locks by itself.
+  const left = () =>
+    inExtension(async () => {
+      const alarm = await chrome.alarms.get('haskp-autolock');
+      return alarm ? Math.round((alarm.scheduledTime - Date.now()) / 60_000) : null;
+    });
+  await select.selectOption('480');
+  await expect.poll(left).toBe(480);
+  await select.selectOption('15');
+  await expect.poll(left).toBe(15);
+});
+
 test('the popup and the options page pass the accessibility audit (M7)', async () => {
   // Signed in with a vault open: every getting-started step is done and the
   // guide folds itself away.

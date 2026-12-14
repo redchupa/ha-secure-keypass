@@ -109,6 +109,7 @@ const CONTENT_SAMPLES: Record<string, unknown>[] = [
 const PAGE_SAMPLES: [Record<string, unknown>, 'menu' | 'banner' | 'auth'][] = [
   [{ to: 'background', kind: 'menu.data', token: TOKEN }, 'menu'],
   [{ to: 'background', kind: 'menu.close', token: TOKEN }, 'menu'],
+  [{ to: 'background', kind: 'menu.unlock', token: TOKEN }, 'menu'],
   [{ to: 'background', kind: 'menu.resize', token: TOKEN, height: 147 }, 'menu'],
   [{ to: 'background', kind: 'banner.data' }, 'banner'],
   [{ to: 'background', kind: 'auth.data', id: 'a1' }, 'auth'],

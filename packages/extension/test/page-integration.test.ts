@@ -256,7 +256,9 @@ describe('menu frame size (M7 follow-up)', () => {
     expect(menuHeightEstimate('totp', 'ready', 5)).toBe(285);
     expect(menuHeightEstimate('login', 'ready', 6)).toBe(300);
     expect(menuHeightEstimate('login', 'ready', 0)).toBe(99);
-    expect(menuHeightEstimate('login', 'locked', 3)).toBe(99);
+    // Locked: the message and the "Unlock" button under it.
+    expect(menuHeightEstimate('login', 'locked', 3)).toBe(143);
+    expect(menuHeightEstimate('totp', 'locked', 0)).toBe(143);
     expect(menuHeightEstimate('generator', 'signed_out', 0)).toBe(99);
     expect(menuHeightEstimate('generator', 'ready', 0)).toBe(185);
   });

@@ -20,7 +20,8 @@ import {
 export const LANGUAGES = ['auto', ...UI_LANGUAGES] as const;
 export type LanguageSetting = (typeof LANGUAGES)[number];
 
-export const AUTO_LOCK_CHOICES = [1, 5, 15, 30, 60, 240] as const;
+/** Minutes without using the extension before it locks; 8 hours covers a working day. */
+export const AUTO_LOCK_CHOICES = [1, 5, 15, 30, 60, 240, 480] as const;
 export const CLIPBOARD_CHOICES = [0, 10, 30, 60] as const;
 export const MAX_SERVERS = 5;
 export const DEVICE_NAME_MAX = 64;

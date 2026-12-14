@@ -13,7 +13,8 @@
  * frame never hides part of it (clickjacking guard, page-ui.ts).
  *
  * The frame opens at menuHeightEstimate(), the menu's exact height for a
- * list of logins or a one-line message (MENU_LAYOUT is the menu's own CSS),
+ * list of logins, a one-line message or the locked menu with its "Unlock"
+ * button (MENU_LAYOUT is the menu's own CSS),
  * so that most menus are never resized: a menu that is resized takes no
  * click until its new size has settled (VisibilityGuard, page-ui.ts).
  *
@@ -38,6 +39,8 @@ export const MENU_LAYOUT = {
   row: 46,
   /** A one-line message: 20 px with 12 px padding. */
   message: 44,
+  /** Below the locked message: the "Unlock" button (32 px whatever the density) and 12 px. */
+  unlock: 44,
   /** The generator (rough: its hint wraps differently per language). */
   generator: 130,
 } as const;
@@ -48,15 +51,17 @@ export function menuHeightEstimate(
   state: IntegrationState,
   logins: number,
 ): number {
-  const { border, header, padding, row, message, generator } = MENU_LAYOUT;
+  const { border, header, padding, row, message, unlock, generator } = MENU_LAYOUT;
   const body =
-    state !== 'ready'
-      ? message
-      : mode === 'generator'
-        ? generator
-        : logins > 0
-          ? logins * row
-          : message;
+    state === 'locked'
+      ? message + unlock
+      : state !== 'ready'
+        ? message
+        : mode === 'generator'
+          ? generator
+          : logins > 0
+            ? logins * row
+            : message;
   const height = 2 * border + header + 2 * padding + body;
   return Math.max(MENU_MIN_HEIGHT, Math.min(MENU_MAX_HEIGHT, height));
 }

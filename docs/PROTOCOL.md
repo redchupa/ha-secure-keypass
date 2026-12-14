@@ -193,7 +193,7 @@ offscreen 문서에는 `chrome.runtime`의 메시지 기능만 있다(`getURL`·
 
 **툴바 상태**: 연결 안 됨(서버 없음, 회색 + 회색 `!`) · 로그인 필요(회색 + 주황 `!`) · 잠김(회색) · 준비됨(파랑). 설명은 툴팁(번역).
 
-**자동 잠금**: 확장을 쓰지 않은 지 N분(기본 15, `alarms`), 컴퓨터 잠금(`idle`의 `locked`, 기본 켬), 브라우저 종료(offscreen 문서가 사라짐), `lock_all`. 복사한 비밀번호는 offscreen 문서가 N초(기본 10) 뒤 지운다. `clipboardRead` 권한이 없어 그사이 다른 것을 복사했어도 덮어쓴다.
+**자동 잠금**: 확장을 쓰지 않은 지 N분(1·5·15·30·60·240·480 중 기본 15, `alarms`), 컴퓨터 잠금(`idle`의 `locked`, 기본 켬), 브라우저 종료(offscreen 문서가 사라짐), `lock_all`. 복사한 비밀번호는 offscreen 문서가 N초(기본 10) 뒤 지운다. `clipboardRead` 권한이 없어 그사이 다른 것을 복사했어도 덮어쓴다.
 
 ## 6. 페이지 연동 (M4)
 
@@ -224,7 +224,7 @@ offscreen 문서에는 `chrome.runtime`의 메시지 기능만 있다(`getURL`·
 | 서비스워커 → 한 문서 | `fill{origin, userName, password, stringFields, mode, submit}` · `fill_totp` · `fill_password` | 값. `chrome.tabs.sendMessage(…, {documentId})` |
 | | `menu_close` · `banner_show{position}` · `banner_close` · `refresh` · `redetect` · `choose_fields` · `open_menu{mode}` | 화면 제어 |
 | | `menu_resize{token, height}` | 계정 메뉴 프레임 높이(정수 64–300). 지금 열린 메뉴의 `token`일 때만 따른다. 답: 실제로 준 높이(페이지 창이 작으면 더 작다) 또는 `null` |
-| 메뉴 페이지 → 서비스워커 | `menu.data{token}` · `menu.fill{token, entryId, mode, confirmed, remember}` · `menu.totp` · `menu.generated{password}` · `menu.deny` · `menu.close` · `menu.resize{token, height}` | 세션의 탭에서 온 메뉴 페이지(`/menu.html`)만. `menu.resize`는 세션의 문서에 `menu_resize`로 넘기고 그 답 `{height}`를 돌려준다(엔진에 묻지 않고, 자동 잠금 시간을 늘리지 않는다) |
+| 메뉴 페이지 → 서비스워커 | `menu.data{token}` · `menu.fill{token, entryId, mode, confirmed, remember}` · `menu.totp` · `menu.generated{password}` · `menu.deny` · `menu.close` · `menu.unlock{token}` · `menu.resize{token, height}` | 세션의 탭에서 온 메뉴 페이지(`/menu.html`)만. `menu.unlock`은 잠긴 금고에서 그 탭의 창에 툴바 팝업을 열고(`action.openPopup`) 메뉴를 닫으며 `{opened}`를 돌려준다(크롬 127 전에는 정책으로 설치한 확장만 열 수 있어 거부되면 메뉴가 툴바 버튼 안내를 보인다). `menu.resize`는 세션의 문서에 `menu_resize`로 넘기고 그 답 `{height}`를 돌려준다(엔진에 묻지 않고, 자동 잠금 시간을 늘리지 않는다) |
 | 막대 페이지 → 서비스워커 | `banner.data` · `banner.action{action, groupId}` | 자기 탭의 저장 대기 값만 |
 | HTTP 인증 창 → 서비스워커 | `auth.data{id}` · `auth.choose{id, entryId}` · `auth.cancel{id}` | |
 
@@ -232,7 +232,7 @@ offscreen 문서에는 `chrome.runtime`의 메시지 기능만 있다(`getURL`·
 
 **계정 메뉴**: 콘텐츠 스크립트가 닫힌 섀도 루트 안에 `menu.html#<token>` iframe을 띄운다(`web_accessible_resources`, `use_dynamic_url`). 계정은 그 프레임 주소로 찾는다(다른 출처 iframe의 양식이면 그 iframe 사이트의 계정). 페이지와 출처가 다른 프레임이면 먼저 "이 양식은 ○○ 안의 △△입니다"를 보이고 한 번 더 누르게 한다(사이트 규칙 "들어 있는 양식에 묻지 않고 입력"이면 생략). 접근 확인을 켜면 그 사이트에서 처음 쓰는 계정은 "항상 허용 / 이번만 / 이 사이트에서는 안 씀"을 묻고, 항상·안 씀은 항목의 `KeePassXC-Browser Settings`(`{"Allow":[호스트],"Deny":[호스트],"Realm":""}`)에 남긴다. 접근 확인이 꺼져 있어도 Deny 목록의 항목은 보이지 않는다(KeePassXC와 같은 금고).
 
-**계정 메뉴 높이**: 프레임은 메뉴 내용만큼 높다(최대 300px, 페이지 창보다 8px 작게). 콘텐츠 스크립트는 `cs.hello`로 받은 계정 수로 높이를 미리 계산해 그 높이로 연다(`menuHeightEstimate`. 수치 `MENU_LAYOUT`은 메뉴 CSS가 쓰는 것이라 계정 목록과 한 줄 안내는 정확하다). 메뉴 페이지는 그릴 때마다 자기 높이를 재고(`ResizeObserver`, 창 `resize`) 다르면 `menu.resize`를 보낸다. 서비스워커는 그 메뉴 세션의 탭에서 온 메뉴 페이지인지 보고(`sender`), 세션이 기억한 문서(`documentId`)에만 `menu_resize`를 보낸다. 콘텐츠 스크립트는 다시 모양·범위를 검사하고 열린 메뉴의 `token`일 때만 높이를 바꾸며, 위로 열린 메뉴는 칸에 붙은 쪽을 지키도록 다시 놓는다. 콘텐츠 스크립트가 받는 것은 그대로 계정 수뿐이다. 프레임 높이로 페이지가 알 수 있는 것은 목록의 계정 수(5개까지)와 어떤 화면인지뿐이다: 제목·아이디는 한 줄로 자르고, 접근 확인 질문은 제목 길이와 상관없이 늘 300px이다.
+**계정 메뉴 높이**: 프레임은 메뉴 내용만큼 높다(최대 300px, 페이지 창보다 8px 작게). 콘텐츠 스크립트는 `cs.hello`로 받은 계정 수로 높이를 미리 계산해 그 높이로 연다(`menuHeightEstimate`. 수치 `MENU_LAYOUT`은 메뉴 CSS가 쓰는 것이라 계정 목록, 한 줄 안내, 잠긴 메뉴(안내와 **잠금 해제** 버튼, 버튼은 밀도와 상관없이 32px)는 정확하다). 메뉴 페이지는 그릴 때마다 자기 높이를 재고(`ResizeObserver`, 창 `resize`) 다르면 `menu.resize`를 보낸다. 서비스워커는 그 메뉴 세션의 탭에서 온 메뉴 페이지인지 보고(`sender`), 세션이 기억한 문서(`documentId`)에만 `menu_resize`를 보낸다. 콘텐츠 스크립트는 다시 모양·범위를 검사하고 열린 메뉴의 `token`일 때만 높이를 바꾸며, 위로 열린 메뉴는 칸에 붙은 쪽을 지키도록 다시 놓는다. 콘텐츠 스크립트가 받는 것은 그대로 계정 수뿐이다. 프레임 높이로 페이지가 알 수 있는 것은 목록의 계정 수(5개까지)와 어떤 화면인지뿐이다: 제목·아이디는 한 줄로 자르고, 접근 확인 질문은 제목 길이와 상관없이 늘 300px이다.
 
 **클릭재킹 방지**: 메뉴와 저장 제안 막대는 IntersectionObserver v2(`trackVisibility`)로 자기 프레임이 가려지지 않고, 투명하지 않고, 변형되지 않은 채 **0.4초 이상** 완전히 보일 때만 누름을 받는다. 아니면 "페이지가 이 메뉴를 가리거나 투명하게 만들어 입력하지 않습니다"를 보이고 툴바 버튼을 쓰게 한다. 브라우저가 판단하지 못하면 늘 거부한다. 문서는 자기 iframe보다 커지지 않는다(크면 "완전히 보임"이 오지 않는다. 막대는 `box-sizing: border-box`, 메뉴는 `max-height: 100vh`이고 넘치면 목록이 스크롤). 크기가 막 바뀐 프레임은 포인터 아래에 있는 것이 방금 바뀌었다. 그래서 메뉴는 새 높이를 묻는 순간부터 프레임이 그 높이가 될 때까지, 프레임 크기가 마지막 `resize` 이벤트 때와 다른 동안(새 크기는 그 이벤트보다 몇 프레임 먼저 `innerHeight`에 보인다), 그리고 그 이벤트 뒤 0.6초 동안 누름을 받지 않는다(`VisibilityGuard`의 `hold()`·`resizes`). 이때의 누름은 경고 없이 거부한다(경고는 페이지가 메뉴를 가리거나 투명하게 만들 때만).
 
