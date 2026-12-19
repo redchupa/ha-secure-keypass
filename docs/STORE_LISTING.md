@@ -237,6 +237,12 @@ Themes: ten built-in themes or your own colours, and the add-on can follow the l
 "Lock after inactivity" can now be up to 8 hours (Options > Security). Times of an hour or more are shown in hours.
 ```
 
+1.2.2(확장 코드는 1.2.1과 같다. AMO에는 1.2.1을 올리지 않았으므로 1.2.1의 노트를 그대로 쓴다):
+
+```
+"Lock after inactivity" can now be up to 8 hours (Options > Security). Times of an hour or more are shown in hours.
+```
+
 ## 검토자 안내
 
 엣지 "Notes for certification", AMO "Notes to Reviewer"에 넣는다. 크롬 "Test instructions"는
