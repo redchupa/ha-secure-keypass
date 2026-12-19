@@ -243,6 +243,12 @@ Themes: ten built-in themes or your own colours, and the add-on can follow the l
 "Lock after inactivity" can now be up to 8 hours (Options > Security). Times of an hour or more are shown in hours.
 ```
 
+1.2.3(파이어폭스판에는 페이지 안 메뉴가 없어 자동 잠금만 해당한다):
+
+```
+"Lock after inactivity" now counts time without keyboard or mouse input on the computer, time asleep included, instead of the time since the add-on was last used: the vault stays open while you work in other tabs and programs. Options > Security explains it.
+```
+
 ## 검토자 안내
 
 엣지 "Notes for certification", AMO "Notes to Reviewer"에 넣는다. 크롬 "Test instructions"는

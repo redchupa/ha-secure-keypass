@@ -1,6 +1,6 @@
 {
   "name": "@haskp/shell",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "private": true,
   "description": "Home Assistant panel shell and Lovelace card: talk to HA, host the sandboxed frame, hold no plaintext.",
   "license": "GPL-3.0-or-later",
@@ -10,7 +10,7 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "@haskp/core": "1.2.2",
+    "@haskp/core": "1.2.3",
     "@mdi/js": "7.4.47"
   }
 }

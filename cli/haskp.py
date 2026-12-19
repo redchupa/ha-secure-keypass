@@ -58,7 +58,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-VERSION = "1.2.2"
+VERSION = "1.2.3"
 API_BASE = "/api/ha_secure_keypass"
 CLIENT_NAME = "cli"
 LOCALES = Path(__file__).resolve().parent / "locales"
