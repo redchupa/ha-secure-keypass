@@ -40,8 +40,8 @@ from .const import (
     CONF_STATS_SENSORS,
     DEFAULT_STATS_SENSORS,
     DEVICE_MANUFACTURER,
-    DEVICE_MODEL,
-    DEVICE_SW_VERSION,
+    DEVICE_MODEL_SERVICE,
+    DEVICE_MODEL_VAULT,
     DOMAIN,
     NAME,
     SIGNAL_VAULTS_CHANGED,
@@ -63,8 +63,8 @@ def service_device(entry: HaSecureKeyPassConfigEntry) -> DeviceInfo:
         identifiers={(DOMAIN, entry.entry_id)},
         name=NAME,
         manufacturer=DEVICE_MANUFACTURER,
-        model=DEVICE_MODEL,
-        sw_version=DEVICE_SW_VERSION,
+        model=DEVICE_MODEL_SERVICE,
+        sw_version=entry.runtime_data.integration_version,
         entry_type=DeviceEntryType.SERVICE,
     )
 
@@ -84,20 +84,22 @@ def async_register_service_device(
         identifiers={(DOMAIN, entry.entry_id)},
         name=NAME,
         manufacturer=DEVICE_MANUFACTURER,
-        model=DEVICE_MODEL,
-        sw_version=DEVICE_SW_VERSION,
+        model=DEVICE_MODEL_SERVICE,
+        sw_version=entry.runtime_data.integration_version,
         entry_type=DeviceEntryType.SERVICE,
     )
 
 
-def vault_device(vault_id: str, label: str, service_device_id: str) -> DeviceInfo:
+def vault_device(
+    vault_id: str, label: str, service_device_id: str, sw_version: str
+) -> DeviceInfo:
     """The device of one published vault, named after it."""
     return DeviceInfo(
         identifiers={(DOMAIN, f"{VAULT_DEVICE_PREFIX}{vault_id}")},
         name=label,
         manufacturer=DEVICE_MANUFACTURER,
-        model=DEVICE_MODEL,
-        sw_version=DEVICE_SW_VERSION,
+        model=DEVICE_MODEL_VAULT,
+        sw_version=sw_version,
         entry_type=DeviceEntryType.SERVICE,
         via_device_id=service_device_id,
     )
@@ -230,7 +232,12 @@ async def async_setup_entry(
         for vault_id, record in published.items():
             if vault_id not in added:
                 added.add(vault_id)
-                device = vault_device(vault_id, record.label, service_device_id)
+                device = vault_device(
+                    vault_id,
+                    record.label,
+                    service_device_id,
+                    entry.runtime_data.integration_version,
+                )
                 new.extend(
                     VaultSensor(manager, vault_id, device, description)
                     for description in VAULT_SENSORS

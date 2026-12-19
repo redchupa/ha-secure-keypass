@@ -104,11 +104,12 @@ MAX_STAT_COUNT: Final = 10_000_000
 # Dispatcher signal: the vault index changed (sensors read it again).
 SIGNAL_VAULTS_CHANGED: Final = f"{DOMAIN}_vaults_changed"
 
-# Device entries carry the author's sponsor details on purpose
-# (MASTER_PLAN.md, "후원 메타"). They are public, not secrets.
-DEVICE_MANUFACTURER: Final = "우*만"
-DEVICE_MODEL: Final = "토스 1000-1261-7813"
-DEVICE_SW_VERSION: Final = "커피 한잔은 사랑입니다"
+# Device registry entries describe the integration: the project's name, what
+# the device stands for, and the integration's version as sw_version. Sponsor
+# links belong in the README only (HACS review of the default-repository PR).
+DEVICE_MANUFACTURER: Final = NAME
+DEVICE_MODEL_SERVICE: Final = "Service"
+DEVICE_MODEL_VAULT: Final = "Vault"
 
 # HTTP paths.
 API_BASE: Final = "/api/ha_secure_keypass"

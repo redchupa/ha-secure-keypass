@@ -70,7 +70,7 @@ Home Assistant에 비밀번호 금고(KDBX 4)를 암호문으로 보관하고, �
 - 확장프로그램 서명 개인키(`.pem`), `.env`
 - 참고 사본 `ha-webauthn-mfa/`, `keepassxc/`, `keepassxc-browser/` (`.gitignore`에 등록됨)
 
-예외로 공개하는 것: 후원 메타(기기 엔트리, README 후원 섹션) — `../MASTER_PLAN.md` 참고.
+예외로 공개하는 것: 후원 메타(README 후원 섹션) — `../MASTER_PLAN.md` 참고. 기기 정보(제조사·모델·소프트웨어 버전)에는 넣지 않는다: 제조사 = 프로젝트 이름, 모델 = `Service`·`Vault`, 버전 = 통합 버전(HACS 검토, 2026-12-19 사용자 결정).
 
 ## 폴더 안내
 

@@ -83,6 +83,15 @@ async function errorCode(response: Response): Promise<{ code: string; current_re
   }
 }
 
+/** A response body as JSON, or null when it is not JSON. Never throws. */
+export async function readJson(response: Response): Promise<unknown> {
+  try {
+    return await response.json();
+  } catch {
+    return null;
+  }
+}
+
 /** `X-HASKP-Envelopes`: the frame checked the envelopes, the server checks them again. */
 function envelopeHeader(envelopes: Record<string, Envelope>): string {
   return encodeEnvelopes(envelopes);
@@ -444,7 +453,9 @@ export class FrameHost {
       return;
     }
     if (response.ok) {
-      const meta = toVaultMeta(await response.json());
+      // The server stored the file, so the stash goes even when the answer is
+      // unreadable; the frame hears "bad_response" instead of waiting.
+      const meta = toVaultMeta(await readJson(response));
       await deleteStash(vault_id);
       if (meta) noteSeen(vault_id, meta.revision);
       if (meta) this.#post({ type: 'upload_result', req, ok: true, vault: meta });
@@ -496,7 +507,7 @@ export class FrameHost {
         });
         return;
       }
-      const meta = toVaultMeta(await response.json());
+      const meta = toVaultMeta(await readJson(response));
       if (meta) noteSeen(meta.vault_id, meta.revision);
       if (meta) this.#post({ type: 'upload_result', req, ok: true, vault: meta });
       else this.#post({ type: 'upload_result', req, ok: false, status: 500, code: 'bad_response' });

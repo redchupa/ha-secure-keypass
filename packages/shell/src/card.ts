@@ -201,8 +201,9 @@ const EDITOR_STYLE = `
     font: inherit; min-height: 40px; padding: 0 12px; border-radius: 8px;
     border: 1px solid var(--divider-color); box-sizing: border-box; width: 100%;
     background: var(--card-background-color); color: var(--primary-text-color);
+  }
   p { margin: 0 0 12px; color: var(--secondary-text-color); font-size: 0.9em; }
-  p { margin: 0; color: var(--secondary-text-color); font-size: 0.9em; }
+  p:last-child { margin-bottom: 0; }
 `;
 
 /** Card editor: a title and the vault to show (public metadata only). */

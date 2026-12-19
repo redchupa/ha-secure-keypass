@@ -297,7 +297,17 @@ try {
 
   // ---- M3: preferences, master key change, backups (real server, real disk).
   const vaultId = disk?.vault.vault_id;
-  await frame.locator('#menu-view').click();
+  // Below 1100px the toolbar folds "Columns and view" into ⋮ (v1.2.0); next to
+  // Home Assistant's sidebar a 1280px window is that narrow.
+  if (await frame.locator('#menu-view').isVisible()) {
+    await frame.locator('#menu-view').click();
+  } else {
+    await frame.locator('#menu-tools').click();
+    await frame
+      .locator('#menu-tools-list')
+      .getByRole('menuitem', { name: 'Columns and view' })
+      .click();
+  }
   const tagsColumn = frame.getByRole('checkbox', { name: 'Tags' });
   const tagsOn = !(await tagsColumn.isChecked());
   await tagsColumn.setChecked(tagsOn);

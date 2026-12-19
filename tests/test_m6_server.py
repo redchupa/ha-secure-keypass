@@ -49,8 +49,8 @@ from custom_components.ha_secure_keypass.const import (
     CONF_BACKUP_KEEP_RECENT,
     CONF_STATS_SENSORS,
     DEVICE_MANUFACTURER,
-    DEVICE_MODEL,
-    DEVICE_SW_VERSION,
+    DEVICE_MODEL_SERVICE,
+    DEVICE_MODEL_VAULT,
     DOMAIN,
     NAME,
     STATIC_BASE,
@@ -58,6 +58,9 @@ from custom_components.ha_secure_keypass.const import (
 from custom_components.ha_secure_keypass.sensor import vault_of_device
 
 from .conftest import fixture_bytes, sha256_hex
+
+MANIFEST = Path(__file__).parents[1] / "custom_components" / DOMAIN / "manifest.json"
+MANIFEST_VERSION = json.loads(MANIFEST.read_text(encoding="utf-8"))["version"]
 
 type ClientFactory = Callable[..., Awaitable[TestClient]]
 type WsFactory = Callable[..., Awaitable[MockHAClientWebSocket]]
@@ -356,18 +359,49 @@ async def test_vault_count_sensor(
     assert entity.entity_category is EntityCategory.DIAGNOSTIC
     device = service_device(hass, setup_entry)
     assert entity.device_id == device.id
+    # The project's name, the kind of device and the integration's version;
+    # nothing else (HACS review: no sponsor details in the device registry).
     assert (device.name, device.manufacturer, device.model, device.sw_version) == (
         NAME,
-        DEVICE_MANUFACTURER,
-        DEVICE_MODEL,
-        DEVICE_SW_VERSION,
+        "HA Secure KeyPass",
+        "Service",
+        MANIFEST_VERSION,
     )
+    assert (DEVICE_MANUFACTURER, DEVICE_MODEL_SERVICE) == (NAME, "Service")
     assert device.entry_type is DeviceEntryType.SERVICE
 
     await create_vault(http)
     await hass.async_block_till_done()
     assert hass.states.get(entity_id).state == "1"
     assert vault_devices(hass, setup_entry) == {}
+
+
+async def test_devices_lose_old_details_after_an_update(
+    hass: HomeAssistant, setup_entry: MockConfigEntry, ws: Ws, http: TestClient
+) -> None:
+    """Devices made by an older release get the new details at the next start."""
+    vault_id = await create_vault(http)
+    await publish(ws, vault_id)
+    await set_options(hass, setup_entry, **{CONF_STATS_SENSORS: True})
+    registry = dr.async_get(hass)
+    old = {"manufacturer": "old", "model": "old", "sw_version": "old"}
+    registry.async_update_device(service_device(hass, setup_entry).id, **old)
+    registry.async_update_device(vault_devices(hass, setup_entry)[vault_id].id, **old)
+
+    assert await hass.config_entries.async_reload(setup_entry.entry_id)
+    await hass.async_block_till_done()
+    device = service_device(hass, setup_entry)
+    assert (device.manufacturer, device.model, device.sw_version) == (
+        NAME,
+        "Service",
+        MANIFEST_VERSION,
+    )
+    device = vault_devices(hass, setup_entry)[vault_id]
+    assert (device.manufacturer, device.model, device.sw_version) == (
+        NAME,
+        "Vault",
+        MANIFEST_VERSION,
+    )
 
 
 async def test_vault_sensors_need_both_switches(
@@ -387,10 +421,11 @@ async def test_vault_sensors_need_both_switches(
     assert device.name == "Personal"
     assert device.via_device_id == service_device(hass, setup_entry).id
     assert (device.manufacturer, device.model, device.sw_version) == (
-        DEVICE_MANUFACTURER,
-        DEVICE_MODEL,
-        DEVICE_SW_VERSION,
+        NAME,
+        DEVICE_MODEL_VAULT,
+        MANIFEST_VERSION,
     )
+    assert DEVICE_MODEL_VAULT == "Vault"
     assert device.entry_type is DeviceEntryType.SERVICE
     for key in VAULT_SENSOR_KEYS:
         assert sensor_id(hass, f"{vault_id}_{key}") is not None, key

@@ -137,4 +137,27 @@ describe('source scan', () => {
       expect(text, relative(REPO_ROOT, file)).not.toMatch(/@submit=|type="submit"/);
     }
   });
+
+  // An unclosed block makes the browser read the rules after it as nested
+  // rules, which match nothing (the card editor's paragraphs, HACS review).
+  it('closes every block of CSS kept in a template string', () => {
+    const blocks = (text: string): string[] =>
+      [...text.matchAll(/(?:\bcss|\b[A-Z][A-Z0-9_]*STYLES?\s*=\s*)`([^`]*)`/g)].map(
+        (match) => match[1] ?? '',
+      );
+    const balanced = (css: string): boolean => {
+      let depth = 0;
+      for (const char of css.replace(/\$\{[^}]*\}/g, '')) {
+        if (char === '{') depth += 1;
+        else if (char === '}' && --depth < 0) return false;
+      }
+      return depth === 0;
+    };
+    const found = files.flatMap((file) =>
+      blocks(code(readFileSync(file, 'utf8'))).map((css) => ({ file, css })),
+    );
+    expect(found.length).toBeGreaterThan(5);
+    const open = found.filter(({ css }) => !balanced(css));
+    expect(open.map(({ file }) => relative(REPO_ROOT, file))).toEqual([]);
+  });
 });
