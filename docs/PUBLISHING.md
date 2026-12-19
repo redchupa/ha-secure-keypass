@@ -123,7 +123,17 @@ SHA256SUMS.txt`)을 적는다.
 스토어마다 다른 점(1.2.0 때 확인):
 
 - 크롬 "Test instructions"는 500자까지다. STORE_LISTING의 크롬용 짧은 판을 쓴다. 크롬 웹 스토어
-  개발자 대시보드는 확장(Claude in Chrome)이 다룰 수 없어 사용자가 직접 올린다.
+  개발자 대시보드는 확장(Claude in Chrome)이 다룰 수 없다(크롬이 스토어 페이지에서 확장을 막는다).
+  그래서 1.2.3부터 새 버전은 크롬 웹 스토어 API(v2)로 올린다:
+  `node scripts/cws-publish.mjs upload dist/release/ha-secure-keypass-extension-<버전>-chrome-web-store.zip`
+  (올리고 바로 검토 제출, `status`는 공개 버전과 검토 중 버전). 자격 증명은 저장소 밖
+  `~/.haskp-cws/`(`client.json`·`config.json`·`token.json`)에만 둔다. 처음 한 번 한 준비(2026-12-19):
+  Google Cloud 프로젝트 `haskp-cws-publish`에 Chrome Web Store API를 켜고, Google 인증 플랫폼(외부,
+  앱 홈페이지·개인정보처리방침은 이 저장소 주소, 승인된 도메인 `github.com`)과 OAuth 클라이언트(데스크톱
+  앱)를 만들어 프로덕션으로 게시했다(테스트 상태면 리프레시 토큰이 7일 만에 끊긴다). 그다음 `auth`로
+  동의했다. 검증받지 않은 앱이라는 경고가 뜨지만 구글 문서대로 API는 쓸 수 있다. 게시자 ID는 대시보드의
+  계정 설정이나 크롬 웹 스토어 메일의 `devconsole/<게시자 ID>/…` 링크에 있다. API는 등록정보와 Test
+  instructions를 바꾸지 못하므로 그것은 사용자가 대시보드에서 바꾼다.
 - 엣지는 검토 중에도 Update로 새 패키지를 올릴 수 있다(초안이 따로 생긴다). Microsoft 문서의
   순서대로 이전 제출은 Extension overview에서 Cancel submission했다(5–10분 걸림. 검토는 처음부터
   다시 시작한다). 새 패키지를 올릴 때마다 패키지가 알리는 언어(11개)가 등록정보에 다시 붙으므로, 설명이 없는 언어는 빼고 영어·한국어만 둔다(1.2.1도 같았다).
