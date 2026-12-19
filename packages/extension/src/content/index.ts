@@ -73,7 +73,7 @@ class PageIntegration {
 
   constructor(config: ContentConfig) {
     this.#config = config;
-    this.#icons = new IconLayer((field, mode) => void this.#openMenu(field, mode), {
+    this.#icons = new IconLayer((field, mode) => void this.#activate(field, mode), {
       login: config.labels.login,
       totp: config.labels.totp,
       generator: config.labels.generator,
@@ -87,6 +87,7 @@ class PageIntegration {
     addEventListener('input', this.#onInput, true);
     addEventListener('click', this.#onClick, true);
     addEventListener('keydown', this.#onKeyDown, true);
+    addEventListener('focusin', this.#onFocusIn, true);
     addEventListener('submit', this.#onSubmit, true);
     this.#observer = new MutationObserver(() => {
       // Icons follow their fields at once; the forms are found again shortly.
@@ -212,6 +213,25 @@ class PageIntegration {
 
   // -------------------------------------------------------------- menu
 
+  /**
+   * The field icon. While the vault is locked it opens the toolbar popup,
+   * which unlocks and then lists this page's logins: no menu over the form.
+   * Chrome before 127 opens the popup only for extensions installed by
+   * policy; then the locked menu says where the toolbar button is.
+   */
+  async #activate(field: HTMLInputElement, mode: MenuMode): Promise<void> {
+    if (this.#config.state === 'locked') {
+      const reply = await send<{ opened: boolean }>({ kind: 'cs.unlock' });
+      if (reply?.opened) return;
+    }
+    await this.#openMenu(field, mode);
+  }
+
+  /** Clicking the username field (or ↓ in it) lists logins; a locked vault has none to list. */
+  #offersMenu(): boolean {
+    return this.#config.menuOnClick && this.#config.state === 'ready' && this.#config.logins > 0;
+  }
+
   async #openMenu(field: HTMLInputElement, mode: MenuMode): Promise<void> {
     if (this.#menu.isOpen && this.#menu.field === field) return;
     if (!this.#formOf(field)) this.#scan();
@@ -229,7 +249,18 @@ class PageIntegration {
   }
 
   readonly #onInput = (event: Event): void => {
-    if (event.isTrusted) this.#lastUserInput = Date.now();
+    if (!event.isTrusted) return;
+    this.#lastUserInput = Date.now();
+    // Typing by hand: the menu would only cover the next field.
+    if (this.#menu.isOpen && origin(event) === this.#menu.field) this.#menu.close();
+  };
+
+  /** Focus moved on (Tab to the password field, say): the menu goes. */
+  readonly #onFocusIn = (event: FocusEvent): void => {
+    if (!event.isTrusted || !this.#menu.isOpen) return;
+    if (origin(event) === this.#menu.field) return;
+    if (this.#menu.host && event.composedPath().includes(this.#menu.host)) return;
+    this.#menu.close();
   };
 
   readonly #onPointerDown = (event: PointerEvent): void => {
@@ -245,13 +276,7 @@ class PageIntegration {
     if (!event.isTrusted || !this.#config.active) return;
     const target = origin(event);
     const form = this.#formOfNow(target);
-    if (
-      form?.username &&
-      target === form.username &&
-      this.#config.menuOnClick &&
-      this.#config.state !== 'signed_out' &&
-      (this.#config.state === 'locked' || this.#config.logins > 0)
-    ) {
+    if (form?.username && target === form.username && this.#offersMenu()) {
       void this.#openMenu(form.username, 'login');
       return;
     }
@@ -277,7 +302,7 @@ class PageIntegration {
       event.key === 'ArrowDown' &&
       form.username &&
       form.username === origin(event) &&
-      this.#config.menuOnClick
+      this.#offersMenu()
     ) {
       void this.#openMenu(form.username, 'login');
     } else if (event.key === 'Enter') {

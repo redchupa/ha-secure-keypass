@@ -193,7 +193,7 @@ offscreen 문서에는 `chrome.runtime`의 메시지 기능만 있다(`getURL`·
 
 **툴바 상태**: 연결 안 됨(서버 없음, 회색 + 회색 `!`) · 로그인 필요(회색 + 주황 `!`) · 잠김(회색) · 준비됨(파랑). 설명은 툴팁(번역).
 
-**자동 잠금**: 확장을 쓰지 않은 지 N분(1·5·15·30·60·240·480 중 기본 15, `alarms`), 컴퓨터 잠금(`idle`의 `locked`, 기본 켬), 브라우저 종료(offscreen 문서가 사라짐), `lock_all`. 복사한 비밀번호는 offscreen 문서가 N초(기본 10) 뒤 지운다. `clipboardRead` 권한이 없어 그사이 다른 것을 복사했어도 덮어쓴다.
+**자동 잠금**: 이 컴퓨터에 키보드·마우스 입력이 없은 지 N분(1·5·15·30·60·240·480 중 기본 15. 확장을 쓴 시각은 세지 않는다 — 1.2.3부터, 그 전에는 확장을 쓰지 않은 시간), 컴퓨터 잠금(`idle`의 `locked`, 기본 켬), 브라우저 종료(offscreen 문서가 사라짐), `lock_all`. `idle`은 입력이 60초 없으면 `idle`을 알리고(`setDetectionInterval(60)`), 서비스워커는 남은 시간을 알람 `haskp-autolock`(자리를 비운 동안만 있다)으로 잡고 `active`가 오면 지운다. `idle` 자체의 기준은 4시간까지라 8시간을 다 맡길 수 없다. 잠자기 시간도 자리를 비운 시간이다: 금고가 열린 동안 5분마다 도는 알람 `haskp-awake`가 1분 넘게 늦게 울리면 그 예정 시각부터 잠들어 있던 것으로 센다(놓친 알람은 깨어날 때 울린다). 그래서 입력 직후 덮개를 닫아 `idle`이 오기 전에 잠들었거나 깨어날 때 화면이 잠겨 있어도 잠자기 시간이 들어간다. `active`가 마감 뒤에 오면(마감 알람이 잠든 동안 지나감) 지우지 않고 잠근다. 복사한 비밀번호는 offscreen 문서가 N초(기본 10) 뒤 지운다. `clipboardRead` 권한이 없어 그사이 다른 것을 복사했어도 덮어쓴다.
 
 ## 6. 페이지 연동 (M4)
 
@@ -221,16 +221,19 @@ offscreen 문서에는 `chrome.runtime`의 메시지 기능만 있다(`getURL`·
 | | `cs.submitted{userName, password}` | 보낸 양식의 값(저장 제안용). 사용자가 30초 안에 직접 입력하거나 누른 뒤 보낸 양식만 |
 | | `cs.custom_fields{fields}` | 직접 고른 칸(선택자). 키는 `sender` 주소의 출처+경로 |
 | | `cs.autofill{totp?}` | 페이지를 열 때 자동 입력(설정이 켜져 있고 계정이 하나일 때만, 기본 꺼짐 I10) |
+| | `cs.unlock` | 잠긴 금고에서 칸 아이콘을 눌렀다: 그 탭의 창에 툴바 팝업을 열고(`action.openPopup`) `{opened}`를 돌려준다. 열지 못하면(크롬 127 전) 콘텐츠 스크립트가 잠긴 메뉴를 연다. 금고가 잠긴 동안 아이디 칸을 누르거나 ↓를 눌러도 메뉴는 열리지 않는다(1.2.3부터 — 메뉴가 직접 입력할 비밀번호 칸을 가렸다) |
 | 서비스워커 → 한 문서 | `fill{origin, userName, password, stringFields, mode, submit}` · `fill_totp` · `fill_password` | 값. `chrome.tabs.sendMessage(…, {documentId})` |
 | | `menu_close` · `banner_show{position}` · `banner_close` · `refresh` · `redetect` · `choose_fields` · `open_menu{mode}` | 화면 제어 |
 | | `menu_resize{token, height}` | 계정 메뉴 프레임 높이(정수 64–300). 지금 열린 메뉴의 `token`일 때만 따른다. 답: 실제로 준 높이(페이지 창이 작으면 더 작다) 또는 `null` |
-| 메뉴 페이지 → 서비스워커 | `menu.data{token}` · `menu.fill{token, entryId, mode, confirmed, remember}` · `menu.totp` · `menu.generated{password}` · `menu.deny` · `menu.close` · `menu.unlock{token}` · `menu.resize{token, height}` | 세션의 탭에서 온 메뉴 페이지(`/menu.html`)만. `menu.unlock`은 잠긴 금고에서 그 탭의 창에 툴바 팝업을 열고(`action.openPopup`) 메뉴를 닫으며 `{opened}`를 돌려준다(크롬 127 전에는 정책으로 설치한 확장만 열 수 있어 거부되면 메뉴가 툴바 버튼 안내를 보인다). `menu.resize`는 세션의 문서에 `menu_resize`로 넘기고 그 답 `{height}`를 돌려준다(엔진에 묻지 않고, 자동 잠금 시간을 늘리지 않는다) |
+| 메뉴 페이지 → 서비스워커 | `menu.data{token}` · `menu.fill{token, entryId, mode, confirmed, remember}` · `menu.totp` · `menu.generated{password}` · `menu.deny` · `menu.close` · `menu.unlock{token}` · `menu.resize{token, height}` | 세션의 탭에서 온 메뉴 페이지(`/menu.html`)만. `menu.unlock`은 잠긴 금고에서 그 탭의 창에 툴바 팝업을 열고(`action.openPopup`) 메뉴를 닫으며 `{opened}`를 돌려준다(크롬 127 전에는 정책으로 설치한 확장만 열 수 있어 거부되면 메뉴가 툴바 버튼 안내를 보인다). `menu.resize`는 세션의 문서에 `menu_resize`로 넘기고 그 답 `{height}`를 돌려준다(엔진에 묻지 않는다) |
 | 막대 페이지 → 서비스워커 | `banner.data` · `banner.action{action, groupId}` | 자기 탭의 저장 대기 값만 |
 | HTTP 인증 창 → 서비스워커 | `auth.data{id}` · `auth.choose{id, entryId}` · `auth.cancel{id}` | |
 
 서비스워커는 보낸 곳을 이렇게 가른다: 팝업·옵션(URL), offscreen(URL), `menu.html`·`banner.html`(확장 출처의 그 경로 + 탭이 있음, 세션마다 바뀌는 동적 URL도 같은 확장 ID), `httpauth.html`, 그 밖에 탭·프레임·문서 ID가 있는 http(s) 프레임은 콘텐츠 스크립트. 각 종류는 자기 메시지만 보낼 수 있다(모양 검사, 남는 필드는 버림).
 
 **계정 메뉴**: 콘텐츠 스크립트가 닫힌 섀도 루트 안에 `menu.html#<token>` iframe을 띄운다(`web_accessible_resources`, `use_dynamic_url`). 계정은 그 프레임 주소로 찾는다(다른 출처 iframe의 양식이면 그 iframe 사이트의 계정). 페이지와 출처가 다른 프레임이면 먼저 "이 양식은 ○○ 안의 △△입니다"를 보이고 한 번 더 누르게 한다(사이트 규칙 "들어 있는 양식에 묻지 않고 입력"이면 생략). 접근 확인을 켜면 그 사이트에서 처음 쓰는 계정은 "항상 허용 / 이번만 / 이 사이트에서는 안 씀"을 묻고, 항상·안 씀은 항목의 `KeePassXC-Browser Settings`(`{"Allow":[호스트],"Deny":[호스트],"Realm":""}`)에 남긴다. 접근 확인이 꺼져 있어도 Deny 목록의 항목은 보이지 않는다(KeePassXC와 같은 금고).
+
+**메뉴가 비켜 줄 때**(1.2.3부터): 아이디 칸을 누르거나 ↓를 누를 때 메뉴는 금고가 열려 있고 그 페이지의 계정이 있을 때만 열린다(`menuOnClick`). 열린 메뉴는 그 칸에 직접 입력하거나(신뢰된 `input`) 초점이 메뉴 밖의 다른 칸으로 옮겨 가면(`focusin`, Tab) 닫힌다. 확장이 넣는 값은 신뢰되지 않은 이벤트라 메뉴를 닫지 않는다. 잠긴 금고의 칸 아이콘은 메뉴 대신 `cs.unlock`으로 툴바 팝업을 연다.
 
 **계정 메뉴 높이**: 프레임은 메뉴 내용만큼 높다(최대 300px, 페이지 창보다 8px 작게). 콘텐츠 스크립트는 `cs.hello`로 받은 계정 수로 높이를 미리 계산해 그 높이로 연다(`menuHeightEstimate`. 수치 `MENU_LAYOUT`은 메뉴 CSS가 쓰는 것이라 계정 목록, 한 줄 안내, 잠긴 메뉴(안내와 **잠금 해제** 버튼, 버튼은 밀도와 상관없이 32px)는 정확하다). 메뉴 페이지는 그릴 때마다 자기 높이를 재고(`ResizeObserver`, 창 `resize`) 다르면 `menu.resize`를 보낸다. 서비스워커는 그 메뉴 세션의 탭에서 온 메뉴 페이지인지 보고(`sender`), 세션이 기억한 문서(`documentId`)에만 `menu_resize`를 보낸다. 콘텐츠 스크립트는 다시 모양·범위를 검사하고 열린 메뉴의 `token`일 때만 높이를 바꾸며, 위로 열린 메뉴는 칸에 붙은 쪽을 지키도록 다시 놓는다. 콘텐츠 스크립트가 받는 것은 그대로 계정 수뿐이다. 프레임 높이로 페이지가 알 수 있는 것은 목록의 계정 수(5개까지)와 어떤 화면인지뿐이다: 제목·아이디는 한 줄로 자르고, 접근 확인 질문은 제목 길이와 상관없이 늘 300px이다.
 

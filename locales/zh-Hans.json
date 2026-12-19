@@ -504,6 +504,7 @@
       "refresh": "刷新",
       "security": "安全",
       "lock_on_screen_lock": "电脑锁定时锁定",
+      "auto_lock_hint": "这台电脑在这段时间内没有键盘或鼠标操作时，密码库会锁定。睡眠时间也计算在内。使用其他标签页或程序时，密码库保持打开。",
       "clipboard_never": "从不",
       "matching": "匹配",
       "match_scheme": "只提供为相同协议（https 或 http）保存的登录信息",

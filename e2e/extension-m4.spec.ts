@@ -204,30 +204,35 @@ async function fittedMenuHeight(menu: Frame): Promise<number> {
   return height;
 }
 
+const menuIsOpen = async (): Promise<boolean> =>
+  page.frames().some((frame) => frame.url().includes('/menu.html'));
+
 /**
  * Clicks the icon drawn at the right edge of a field (closed shadow root)
- * until its menu opens: the page script draws icons a moment after the page
- * changes, like a user who clicks once the icon is there.
+ * until what it opens is there (by default its menu): the page script draws
+ * icons a moment after the page changes, like a user who clicks once the
+ * icon is there.
  */
-async function clickIcon(field: Locator): Promise<void> {
+async function clickIcon(
+  field: Locator,
+  opened: () => Promise<boolean> = menuIsOpen,
+): Promise<void> {
   await expect(field).toBeVisible();
   await noFrame(page, '/menu.html');
   for (let attempt = 0; attempt < 20; attempt++) {
     const box = (await field.boundingBox())!;
     const size = Math.max(14, Math.min(22, box.height - 8));
     await page.mouse.click(box.x + box.width - size / 2 - 8, box.y + box.height / 2);
-    const opened = await expect
-      .poll(() => page.frames().some((frame) => frame.url().includes('/menu.html')), {
-        timeout: 500,
-      })
+    const done = await expect
+      .poll(opened, { timeout: 500 })
       .toBe(true)
       .then(
         () => true,
         () => false,
       );
-    if (opened) return;
+    if (done) return;
   }
-  throw new Error('the field icon did not open a menu');
+  throw new Error('the field icon did not open what it should');
 }
 
 async function setSettings(patch: Record<string, unknown>): Promise<void> {
@@ -612,7 +617,7 @@ test('automatic one-time code: off by default (I10), fills once turned on', asyn
   await setSettings({ autoFillSingleTotp: false });
 });
 
-test('locked: "Unlock" in the menu opens the toolbar popup, or says where its button is', async () => {
+test('locked: no menu over the form; the field icon opens the toolbar popup to unlock', async () => {
   const ask = <T>(message: Record<string, unknown>): Promise<T> =>
     options.evaluate((body) => chrome.runtime.sendMessage({ to: 'background', ...body }), message);
   const unlocked = async () =>
@@ -622,27 +627,27 @@ test('locked: "Unlock" in the menu opens the toolbar popup, or says where its bu
     options.evaluate(
       async () => (await chrome.runtime.getContexts({ contextTypes: ['POPUP'] })).length,
     );
-  const lockedMenu = async (): Promise<Frame> => {
-    await page.goto(`${site.origin}/login`);
-    await page.locator('#username').click();
-    const menu = await extensionFrame(page, '/menu.html');
-    await expect(menu.locator('.empty')).toHaveText('The vault is locked.');
-    await expect(menu.locator('#unlock')).toHaveText('Unlock');
-    await armed(menu);
-    return menu;
-  };
+  const popupOpen = async () => (await popups()) === 1;
   await ask({ kind: 'vault.lock' });
   await expect.poll(unlocked).toBe(false);
 
-  const menu = await lockedMenu();
-  // The frame opened at the locked menu's height: no resize, so no wait
-  // before the button takes a click.
-  expect(await fittedMenuHeight(menu)).toBe(menuHeightEstimate('login', 'locked', 0));
-  await expectAccessible(menu, 'account menu (locked)');
-  await menu.locator('#unlock').click();
-  // Chrome opens the toolbar popup at its unlock screen, and the menu closes.
-  await expect.poll(popups).toBe(1);
-  await noFrame(page, '/menu.html');
+  // Clicking the username field or pressing ↓ in it shows nothing over the
+  // form: the user can sign in by hand.
+  await page.goto(`${site.origin}/login`);
+  await page.locator('#username').click();
+  await page.keyboard.press('ArrowDown');
+  await page.waitForTimeout(1000);
+  expect(await menuIsOpen()).toBe(false);
+  await page.locator('#username').pressSequentially('someone');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('by hand');
+  await expect(page.locator('#password')).toHaveValue('by hand');
+  expect(await menuIsOpen()).toBe(false);
+
+  // The field's icon opens the toolbar popup at its unlock screen, no menu.
+  await page.goto(`${site.origin}/login`);
+  await clickIcon(page.locator('#username'), popupOpen);
+  expect(await menuIsOpen()).toBe(false);
   await expect
     .poll(() =>
       options.evaluate(() =>
@@ -661,8 +666,9 @@ test('locked: "Unlock" in the menu opens the toolbar popup, or says where its bu
   });
   await expect.poll(popups).toBe(0);
 
-  // Chrome before 127 opens it only for extensions installed by policy: then
-  // the menu says where the toolbar button is.
+  // Chrome before 127 opens the popup only for extensions installed by
+  // policy: then the icon opens the locked menu, which says where the
+  // toolbar button is.
   const [worker] = context.serviceWorkers();
   await worker!.evaluate(() => {
     const action = chrome.action as unknown as Record<string, unknown>;
@@ -674,12 +680,21 @@ test('locked: "Unlock" in the menu opens the toolbar popup, or says where its bu
     });
   });
   try {
-    const refused = await lockedMenu();
-    await refused.locator('#unlock').click();
-    await expect(refused.locator('.empty')).toHaveText(
+    await page.goto(`${site.origin}/login`);
+    await clickIcon(page.locator('#username'));
+    const menu = await extensionFrame(page, '/menu.html');
+    await expect(menu.locator('.empty')).toHaveText('The vault is locked.');
+    await expect(menu.locator('#unlock')).toHaveText('Unlock');
+    // The frame opened at the locked menu's height: no resize, so no wait
+    // before the button takes a click.
+    expect(await fittedMenuHeight(menu)).toBe(menuHeightEstimate('login', 'locked', 0));
+    await expectAccessible(menu, 'account menu (locked)');
+    await armed(menu);
+    await menu.locator('#unlock').click();
+    await expect(menu.locator('.empty')).toHaveText(
       'The vault is locked. Click the KeyPass button in the toolbar to unlock.',
     );
-    await expect(refused.locator('#unlock')).toHaveCount(0);
+    await expect(menu.locator('#unlock')).toHaveCount(0);
     expect(await popups()).toBe(0);
   } finally {
     await worker!.evaluate(() => {
@@ -700,4 +715,22 @@ test('locked: "Unlock" in the menu opens the toolbar popup, or says where its bu
   await expect(popup.locator('#search')).toBeVisible();
   await popup.close();
   expect(await unlocked()).toBe(true);
+});
+
+test('the menu gets out of the way: typing in its field or moving on closes it', async () => {
+  await page.goto(`${site.origin}/login`);
+  await page.locator('#username').click();
+  await extensionFrame(page, '/menu.html');
+  // Typing a different user name by hand.
+  await page.keyboard.type('x');
+  await noFrame(page, '/menu.html');
+  await expect(page.locator('#username')).toHaveValue('x');
+
+  await page.goto(`${site.origin}/login`);
+  await page.locator('#username').click();
+  await extensionFrame(page, '/menu.html');
+  // Tab to the password field: the menu would cover it.
+  await page.keyboard.press('Tab');
+  await noFrame(page, '/menu.html');
+  await expect(page.locator('#password')).toBeFocused();
 });

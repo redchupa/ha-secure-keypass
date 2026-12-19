@@ -681,6 +681,7 @@ export class OptionsApp extends LitElement {
           >${t('settings.auto_lock')}
           <select
             id="auto-lock"
+            aria-describedby="auto-lock-hint"
             @change=${(event: Event) =>
               void this.#save({
                 autoLockMinutes: Number((event.target as HTMLSelectElement).value),
@@ -715,6 +716,7 @@ export class OptionsApp extends LitElement {
           </select>
         </label>
       </div>
+      <p class="small muted" id="auto-lock-hint">${t('ext.options.auto_lock_hint')}</p>
       ${
         // Firefox reports no "locked" idle state (M10).
         __HASKP_FIREFOX__

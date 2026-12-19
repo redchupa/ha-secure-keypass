@@ -513,6 +513,7 @@
       "refresh": "Actualiser",
       "security": "Sécurité",
       "lock_on_screen_lock": "Verrouiller quand l'ordinateur est verrouillé",
+      "auto_lock_hint": "Le coffre se verrouille après cette durée sans saisie au clavier ni à la souris sur cet ordinateur. Le temps en veille compte. Il reste ouvert tant que vous utilisez d'autres onglets ou programmes.",
       "clipboard_never": "Jamais",
       "matching": "Correspondance",
       "match_scheme": "Ne proposer que les identifiants enregistrés pour le même schéma (https ou http)",

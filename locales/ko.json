@@ -504,6 +504,7 @@
       "refresh": "새로 고침",
       "security": "보안",
       "lock_on_screen_lock": "컴퓨터가 잠기면 잠금",
+      "auto_lock_hint": "이 컴퓨터에서 키보드나 마우스를 이만큼 쓰지 않으면 금고가 잠깁니다. 잠자기 시간도 셉니다. 다른 탭이나 프로그램을 쓰는 동안에는 열려 있습니다.",
       "clipboard_never": "지우지 않음",
       "matching": "사이트 맞추기",
       "match_scheme": "같은 방식(https 또는 http)으로 저장한 계정만 보여 주기",

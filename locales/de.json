@@ -513,6 +513,7 @@
       "refresh": "Aktualisieren",
       "security": "Sicherheit",
       "lock_on_screen_lock": "Sperren, wenn der Computer gesperrt wird",
+      "auto_lock_hint": "Der Tresor wird gesperrt, wenn an diesem Computer so lange keine Tastatur- oder Mauseingabe erfolgt. Die Zeit im Ruhezustand zählt mit. Solange du andere Tabs oder Programme nutzt, bleibt er offen.",
       "clipboard_never": "Nie",
       "matching": "Zuordnung",
       "match_scheme": "Nur Logins anbieten, die für dasselbe Schema gespeichert sind (https oder http)",

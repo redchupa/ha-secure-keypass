@@ -513,6 +513,7 @@
       "refresh": "Actualizar",
       "security": "Seguridad",
       "lock_on_screen_lock": "Bloquear cuando se bloquea el ordenador",
+      "auto_lock_hint": "La bóveda se bloquea tras este tiempo sin usar el teclado ni el ratón en este ordenador. El tiempo en suspensión cuenta. Sigue abierta mientras usas otras pestañas o programas.",
       "clipboard_never": "Nunca",
       "matching": "Coincidencia",
       "match_scheme": "Ofrecer solo credenciales guardadas para el mismo esquema (https o http)",

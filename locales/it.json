@@ -513,6 +513,7 @@
       "refresh": "Aggiorna",
       "security": "Sicurezza",
       "lock_on_screen_lock": "Blocca quando il computer si blocca",
+      "auto_lock_hint": "La cassaforte si blocca dopo questo tempo senza input da tastiera o mouse su questo computer. Conta anche il tempo in sospensione. Resta aperta mentre usi altre schede o programmi.",
       "clipboard_never": "Mai",
       "matching": "Corrispondenza",
       "match_scheme": "Proponi solo le credenziali salvate per lo stesso schema (https o http)",

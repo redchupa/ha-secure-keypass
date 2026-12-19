@@ -49,7 +49,9 @@ export type ContentRequest =
   | { kind: 'cs.menu'; mode: MenuMode; keyboard?: boolean }
   | { kind: 'cs.submitted'; userName: string; password: string }
   | { kind: 'cs.custom_fields'; fields: CustomFields | null }
-  | { kind: 'cs.autofill'; totp?: boolean };
+  | { kind: 'cs.autofill'; totp?: boolean }
+  /** The field icon of a locked vault: open the toolbar popup to unlock. */
+  | { kind: 'cs.unlock' };
 
 /** Reply to `cs.hello`: what the page script may show. Counts only, never logins. */
 export interface ContentConfig {
@@ -123,6 +125,7 @@ const CONTENT_SHAPES: Record<
   ],
   'cs.custom_fields': [{ fields: isCustomFields }],
   'cs.autofill': [{}, { totp: isBoolean }],
+  'cs.unlock': [{}],
 };
 
 export function parseContentRequest(message: unknown): ContentRequest | null {

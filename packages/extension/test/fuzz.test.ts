@@ -104,6 +104,7 @@ const CONTENT_SAMPLES: Record<string, unknown>[] = [
   { to: 'background', kind: 'cs.hello' },
   { to: 'background', kind: 'cs.menu', mode: 'login' },
   { to: 'background', kind: 'cs.submitted', userName: 'u', password: 'p' },
+  { to: 'background', kind: 'cs.unlock' },
 ];
 
 const PAGE_SAMPLES: [Record<string, unknown>, 'menu' | 'banner' | 'auth'][] = [

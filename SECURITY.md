@@ -429,7 +429,7 @@ Home Assistant also counts every "lock all" and keeps the count, which only
 ever grows. A panel or extension that was not connected when it ran (offline,
 reconnecting, or unlocked a moment earlier and still connecting) sees the
 count has moved as soon as it connects again, and locks. Until then such a
-vault stays open under its own auto-lock (idle time, screen lock). The count
+vault stays open under its own auto-lock (time away, screen lock). The count
 is a plain number, not a secret.
 
 ### Connected browsers and backups

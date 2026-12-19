@@ -513,6 +513,7 @@
       "refresh": "Atualizar",
       "security": "Segurança",
       "lock_on_screen_lock": "Bloquear quando o computador for bloqueado",
+      "auto_lock_hint": "O cofre é bloqueado após esse tempo sem uso do teclado ou do mouse neste computador. O tempo em suspensão também conta. Ele continua aberto enquanto você usa outras abas ou programas.",
       "clipboard_never": "Nunca",
       "matching": "Correspondência",
       "match_scheme": "Oferecer apenas logins salvos para o mesmo esquema (https ou http)",

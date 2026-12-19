@@ -513,6 +513,7 @@
       "refresh": "Vernieuwen",
       "security": "Beveiliging",
       "lock_on_screen_lock": "Vergrendelen als de computer wordt vergrendeld",
+      "auto_lock_hint": "De kluis wordt vergrendeld na deze tijd zonder toetsenbord- of muisinvoer op deze computer. Tijd in slaapstand telt mee. Zolang je andere tabbladen of programma's gebruikt, blijft hij open.",
       "clipboard_never": "Nooit",
       "matching": "Overeenkomst",
       "match_scheme": "Alleen logins aanbieden die voor hetzelfde schema zijn opgeslagen (https of http)",

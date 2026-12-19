@@ -191,6 +191,11 @@ describe('page messages (I3, I4)', () => {
       parseContentRequest({ to: 'background', kind: 'cs.menu', mode: 'login' }),
     ).not.toBeNull();
     expect(parseContentRequest({ to: 'background', kind: 'cs.menu', mode: 'steal' })).toBeNull();
+    // A locked vault's field icon asks for the toolbar popup: nothing else.
+    expect(parseContentRequest({ to: 'background', kind: 'cs.unlock' })).toEqual({
+      kind: 'cs.unlock',
+    });
+    expect(parseContentRequest({ to: 'background', kind: 'cs.unlock', windowId: 1 })).toBeNull();
     expect(
       parseContentRequest({ to: 'background', kind: 'cs.submitted', userName: 'u', password: 'p' }),
     ).not.toBeNull();

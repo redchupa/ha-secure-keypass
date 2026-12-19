@@ -829,6 +829,12 @@ export async function handleContent(request: ContentRequest, frame: FrameSender)
       return contentCustomFields(frame, request.fields);
     case 'cs.autofill':
       return contentAutofill(frame, request.totp === true);
+    case 'cs.unlock': {
+      // The popup asks for the master password (or PIN or passkey) itself;
+      // nothing about the vault goes to the page.
+      const tab = await chrome.tabs.get(frame.tabId).catch(() => undefined);
+      return { opened: await openToolbarPopup(tab?.windowId) };
+    }
   }
 }
 

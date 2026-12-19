@@ -513,6 +513,7 @@
       "refresh": "Refresh",
       "security": "Security",
       "lock_on_screen_lock": "Lock when the computer is locked",
+      "auto_lock_hint": "The vault locks after this long without keyboard or mouse input on this computer. Time asleep counts. Using other tabs or programs keeps it open.",
       "clipboard_never": "Never",
       "matching": "Matching",
       "match_scheme": "Only offer logins saved for the same scheme (https or http)",

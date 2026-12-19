@@ -343,7 +343,7 @@ test('fills the shop login from the toolbar popup (R4)', async () => {
   await expect(ad.locator('#ad-user')).toHaveValue('');
 });
 
-test('auto-lock: up to 8 hours without using the extension', async () => {
+test('auto-lock: time away from the computer, up to 8 hours, time asleep included', async () => {
   const select = options.locator('#auto-lock');
   await expect(select.locator('option')).toHaveText([
     '1 minute',
@@ -354,16 +354,28 @@ test('auto-lock: up to 8 hours without using the extension', async () => {
     '4 hours',
     '8 hours',
   ]);
-  // Minutes until the open vault locks by itself.
-  const left = () =>
-    inExtension(async () => {
-      const alarm = await chrome.alarms.get('haskp-autolock');
-      return alarm ? Math.round((alarm.scheduledTime - Date.now()) / 60_000) : null;
-    });
   await select.selectOption('480');
-  await expect.poll(left).toBe(480);
+  // While the vault is open a sleep check runs every five minutes; using the
+  // extension starts no timer (the computer's idle state does).
+  const check = () =>
+    inExtension(async () => (await chrome.alarms.get('haskp-awake'))?.periodInMinutes ?? null);
+  await expect.poll(check).toBe(5);
+  expect(await engineUnlocked()).toBe(true);
+
+  // The check fires nine hours late: the computer slept longer than the
+  // chosen eight hours, so the vault locks (and the check stops).
+  await inExtension(() =>
+    chrome.alarms.create('haskp-awake', {
+      when: Date.now() - 9 * 60 * 60_000,
+      periodInMinutes: 5,
+    }),
+  );
+  await expect.poll(engineUnlocked).toBe(false);
+  await expect.poll(check).toBe(null);
+
   await select.selectOption('15');
-  await expect.poll(left).toBe(15);
+  await unlockPopup();
+  await expect.poll(check).toBe(5);
 });
 
 test('the popup and the options page pass the accessibility audit (M7)', async () => {

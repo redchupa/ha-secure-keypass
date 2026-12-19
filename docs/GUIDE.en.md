@@ -252,10 +252,10 @@ The panel has Vault settings › **Quick unlock** too. In the panel, though, the
 
 ### Automatic locking
 
-- Extension: settings › **Security** › **Lock after inactivity** (from 1 minute to 8 hours, 15 minutes by default). Each use of the extension starts the count again
+- Extension: settings › **Security** › **Lock after inactivity** (from 1 minute to 8 hours, 15 minutes by default). The vault locks after that long without keyboard or mouse input on this computer, and time asleep counts too. While you use other tabs or programs it stays open, new tabs included
 - Extension: settings › **Security** › **Lock when the computer is locked** (on by default). While it is on, the vault locks whenever the computer's screen locks
 - Closing the browser completely always locks the vault. To open it again with a fingerprint or PIN instead of the master password, register a passkey under [Quick unlock](#quick-unlock-passkey-pin) (a session PIN is cleared when the browser closes)
-- With page integration on, **Unlock** in a login field's menu opens the toolbar popup when the vault is locked
+- With page integration on and the vault locked, clicking a login field opens no menu, so you can type by hand. The grey KeyPass icon at the field's right edge opens the toolbar popup, where you unlock
 - Panel: the gear at the top right (**Settings**) › **Lock after inactivity**, **Lock when the panel is hidden**
 - If you left a computer unlocked somewhere, panel › Settings › **Lock everywhere** locks every panel and extension open with your account
 

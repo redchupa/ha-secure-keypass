@@ -2,13 +2,20 @@
  * MV3 service worker (PLAN.md §4.8): routes messages between the popup /
  * options pages and the offscreen vault engine, signs in to Home Assistant,
  * fills the current tab, keeps the toolbar icon current and locks the vault
- * on a timer (alarms) and when the computer locks (idle). It holds no vault
- * state; Chrome may stop it whenever it is idle.
+ * when its user has been away from the computer for a while and when the
+ * computer locks (idle, alarms). It holds no vault state; Chrome may stop it
+ * whenever it is idle.
  *
  * M4: page integration (content script, login menu, save banner) when tier 2
  * host access is granted, context menu and shortcuts, HTTP authentication.
  */
 import { ACCOUNT_LOOK_KEY, COLOR_SCHEME_KEY, type ColorScheme } from '../shared/appearance';
+import {
+  AWAKE_CHECK_MINUTES,
+  autoLockStep,
+  IDLE_PROBE_SECONDS,
+  type AutoLockEvent,
+} from '../shared/auto-lock';
 import type { AccountLook } from '@haskp/core/theme/custom';
 import { applyLanguage } from '../shared/i18n';
 import {
@@ -73,7 +80,10 @@ void chrome.storage.session
   .setAccessLevel?.({ accessLevel: 'TRUSTED_CONTEXTS' })
   ?.catch(() => undefined);
 
+/** The lock deadline while the user is away from the computer. */
 const AUTOLOCK_ALARM = 'haskp-autolock';
+/** The periodic sleep check while the vault is open. */
+const AWAKE_ALARM = 'haskp-awake';
 const POPUP_URL = chrome.runtime.getURL('popup.html');
 const OPTIONS_URL = chrome.runtime.getURL('options.html');
 /** M5: WebAuthn quick unlock window (the toolbar popup closes when the OS dialog opens). */
@@ -166,10 +176,34 @@ async function saveColorScheme(scheme: ColorScheme): Promise<void> {
 
 // ------------------------------------------------------------- auto-lock
 
-/** Restarts the "lock after N minutes without using the extension" timer. */
-async function touch(): Promise<void> {
-  const { autoLockMinutes } = await loadSettings();
-  await chrome.alarms.create(AUTOLOCK_ALARM, { delayInMinutes: autoLockMinutes });
+// "Lock when away" (shared/auto-lock.ts): time without input on the
+// computer counts, asleep or not, not the time since the extension was last
+// used.
+chrome.idle.setDetectionInterval(IDLE_PROBE_SECONDS);
+
+/** Unlocked: nothing is due until the computer goes idle or sleeps. */
+async function startAutoLock(): Promise<void> {
+  await chrome.alarms.clear(AUTOLOCK_ALARM);
+  await chrome.alarms.create(AWAKE_ALARM, { periodInMinutes: AWAKE_CHECK_MINUTES });
+}
+
+async function stopAutoLock(): Promise<void> {
+  await chrome.alarms.clear(AUTOLOCK_ALARM);
+  await chrome.alarms.clear(AWAKE_ALARM);
+}
+
+async function onAutoLockEvent(event: AutoLockEvent): Promise<void> {
+  const status = await engineStatusIfRunning().catch(() => undefined);
+  if (status === undefined) return; // unknown for now: the next event asks again
+  if (!status?.unlocked) {
+    await stopAutoLock();
+    return;
+  }
+  const armed = await chrome.alarms.get(AUTOLOCK_ALARM);
+  const step = autoLockStep(event, await loadSettings(), armed?.scheduledTime, Date.now());
+  if (step.kind === 'lock') await lockEngine(step.reason);
+  else if (step.kind === 'arm') await chrome.alarms.create(AUTOLOCK_ALARM, { when: step.when });
+  else if (step.kind === 'clear') await chrome.alarms.clear(AUTOLOCK_ALARM);
 }
 
 async function lockEngine(reason: 'idle' | 'screen' | 'manual'): Promise<void> {
@@ -182,7 +216,7 @@ async function lockEngine(reason: 'idle' | 'screen' | 'manual'): Promise<void> {
  * at logout. Unsynced changes stay in the encrypted pending copy.
  */
 async function forgetVault(): Promise<void> {
-  await chrome.alarms.clear(AUTOLOCK_ALARM);
+  await stopAutoLock();
   await clearPin().catch(() => undefined);
   await toEngine({ op: 'forget' }).catch(() => undefined);
   // The account's look belongs to the sign-in (M11 step 4).
@@ -202,7 +236,7 @@ async function saveAccountLook(look: AccountLook): Promise<void> {
 async function afterUnlock(vaultId: string, status: EngineStatus): Promise<EngineStatus> {
   const settings = await loadSettings();
   if (settings.vaultId !== vaultId) await saveSettings({ ...settings, vaultId });
-  await touch();
+  await startAutoLock();
   await refreshBadge(status);
   return status;
 }
@@ -239,15 +273,20 @@ async function unlockWithPin(vaultId: string, pin: string): Promise<EngineStatus
 }
 
 chrome.alarms.onAlarm.addListener((alarm) => {
+  // The deadline exists only while the user is away; coming back clears it.
   if (alarm.name === AUTOLOCK_ALARM) void lockEngine('idle');
+  if (alarm.name === AWAKE_ALARM) {
+    void chrome.idle.queryState(IDLE_PROBE_SECONDS).then((state) =>
+      onAutoLockEvent({
+        kind: 'awake_check',
+        scheduledTime: alarm.scheduledTime,
+        userActive: state === 'active',
+      }),
+    );
+  }
 });
 
-chrome.idle.onStateChanged.addListener((state) => {
-  if (state !== 'locked') return;
-  void loadSettings().then((settings) => {
-    if (settings.lockOnScreenLock) void lockEngine('screen');
-  });
-});
+chrome.idle.onStateChanged.addListener((state) => void onAutoLockEvent({ kind: state }));
 
 // ---------------------------------------------------------------- routing
 
@@ -275,12 +314,6 @@ async function saveSettingsPatch(patch: Partial<ExtensionSettings>): Promise<Ext
     }
   }
   if (next.language !== current.language) await createContextMenus().catch(() => undefined);
-  if (
-    next.autoLockMinutes !== current.autoLockMinutes &&
-    (await chrome.alarms.get(AUTOLOCK_ALARM))
-  ) {
-    await touch();
-  }
   await refreshBadge();
   return next;
 }
@@ -290,16 +323,12 @@ async function handleUi(request: UiRequest): Promise<unknown> {
     case 'state':
       return currentState();
     case 'tab.logins':
-      await touch();
       return tabLogins(chromeTabs, engine, request.tabId);
     case 'tab.fill':
-      await touch();
       return fillTab(chromeTabs, engine, request.tabId, request.entryId, request.mode);
     case 'tab.fill_totp':
-      await touch();
       return fillTabTotp(chromeTabs, engine, request.tabId, request.entryId);
     case 'tab.fill_item':
-      await touch();
       return fillTabItem(chromeTabs, engine, request.tabId, request.entryId, request.allow);
     case 'tab.choose_fields':
       return commandTab(request.tabId, { kind: 'choose_fields' });
@@ -308,7 +337,6 @@ async function handleUi(request: UiRequest): Promise<unknown> {
     case 'vault.groups':
       return toEngine<GroupChoice[]>({ op: 'groups' });
     case 'tab.read':
-      await touch();
       return readTab(chromeTabs, request.tabId);
     case 'vault.list':
       await requireSignedIn();
@@ -379,7 +407,7 @@ async function handleUi(request: UiRequest): Promise<unknown> {
       return toEngine<string[]>({ op: 'key_file_forget', vaultId: request.vaultId });
     case 'vault.lock': {
       const status = await toEngine<EngineStatus>({ op: 'lock', reason: 'manual' });
-      await chrome.alarms.clear(AUTOLOCK_ALARM);
+      await stopAutoLock();
       await refreshBadge(status);
       return status;
     }
@@ -392,20 +420,16 @@ async function handleUi(request: UiRequest): Promise<unknown> {
     case 'vault.discard_pending':
       return toEngine({ op: 'discard_pending', ...vaultOf(request) });
     case 'entry.search':
-      await touch();
       return toEngine<LoginSummary[]>({
         op: 'search',
         query: request.query,
         ...(request.type === undefined ? {} : { type: request.type }),
       });
     case 'entry.detail':
-      await touch();
       return toEngine<LoginDetail>({ op: 'detail', entryId: request.entryId });
     case 'entry.reveal':
-      await touch();
       return toEngine({ op: 'reveal', entryId: request.entryId });
     case 'entry.copy': {
-      await touch();
       const { clipboardClearSeconds } = await loadSettings();
       return toEngine({
         op: 'copy',
@@ -415,10 +439,8 @@ async function handleUi(request: UiRequest): Promise<unknown> {
       });
     }
     case 'entry.reveal_field':
-      await touch();
       return toEngine({ op: 'reveal_field', entryId: request.entryId, field: request.field });
     case 'entry.copy_field': {
-      await touch();
       const { clipboardClearSeconds } = await loadSettings();
       return toEngine({
         op: 'copy_field',
@@ -428,10 +450,8 @@ async function handleUi(request: UiRequest): Promise<unknown> {
       });
     }
     case 'entry.totp':
-      await touch();
       return toEngine({ op: 'totp', entryId: request.entryId });
     case 'entry.copy_totp': {
-      await touch();
       const { clipboardClearSeconds } = await loadSettings();
       return toEngine({
         op: 'copy_totp',
@@ -440,10 +460,8 @@ async function handleUi(request: UiRequest): Promise<unknown> {
       });
     }
     case 'entry.delete':
-      await touch();
       return toEngine({ op: 'delete', entryId: request.entryId });
     case 'entry.add': {
-      await touch();
       const { defaultGroup } = await loadSettings();
       return toEngine({
         op: 'add',
@@ -452,7 +470,6 @@ async function handleUi(request: UiRequest): Promise<unknown> {
       });
     }
     case 'entry.update':
-      await touch();
       return toEngine({ op: 'update', entryId: request.entryId, fields: request.fields });
     case 'entry.same':
       return toEngine({ op: 'same', url: request.url, userName: request.userName });
@@ -498,8 +515,6 @@ async function handlePage(
   sender: chrome.runtime.MessageSender,
 ): Promise<unknown> {
   if (request.kind.startsWith('menu.')) {
-    // The menu sizing itself is not the user doing something (auto-lock).
-    if (request.kind !== 'menu.resize') await touch();
     return handleMenu(request as Extract<PageRequest, { kind: `menu.${string}` }>, sender);
   }
   if (request.kind.startsWith('banner.')) {
@@ -551,7 +566,7 @@ async function handleEngineEvent(event: EngineEvent): Promise<unknown> {
       await saveAccountLook(event.look);
       return { ok: true };
     case 'engine.changed': {
-      if (!event.status.unlocked) await chrome.alarms.clear(AUTOLOCK_ALARM);
+      if (!event.status.unlocked) await stopAutoLock();
       await refreshBadge(event.status);
       // Locking and unlocking change what page icons and menus show.
       const unlocked = event.status.unlocked;
