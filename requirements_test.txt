@@ -1,3 +1,8 @@
 # Test stack. pytest-homeassistant-custom-component pins Home Assistant itself
 # (0.13.375 → homeassistant 2026.10.4) and requires Python 3.14.
 pytest-homeassistant-custom-component==0.13.375
+# Not a new dependency: Home Assistant already installs it. The harness's
+# mock_bluetooth_adapters fixture (runs for every test) patches
+# habluetooth.util.recover_adapter, which habluetooth 10 removed, so keep the
+# version that last passed (CI 2026-12-19).
+habluetooth==9.0.0
