@@ -19,28 +19,36 @@ English: see [the English section](#english) at the end.
 
 ## 1. 통합 설치
 
+HA Secure KeyPass는 HACS 기본 목록에 있어서, 저장소를 따로 추가하지 않고 검색해서 설치합니다.
+
 ### Marketplace(Home Assistant 2026.11 이상)
 
 Home Assistant 2026.11부터 HACS는 설정 › **Marketplace**로 들어왔습니다.
 
-1. [README의 Marketplace 버튼](../README.md#설치하기)을 누르거나, 설정 ›
-   **Marketplace** › 오른쪽 위 ⋮ › **사용자 지정 저장소** › **링크로 추가**를 엽니다. "GitHub 링크로
-   추가" 창의 **GitHub 링크**에 `https://github.com/redchupa/ha-secure-keypass`를 넣고 **추가**를
-   누릅니다. Marketplace를 처음 쓰면 안내 창에서 **위험을 이해하고 동의합니다** › **계속**을 먼저
-   거치고, GitHub를 아직 연결하지 않았으면 **GitHub 연결**도 거칩니다
-2. **HA Secure KeyPass** 화면에서 **설치**를 누르고, 설치가 끝나면 **Home Assistant 다시 시작**을
-   누릅니다
+1. [README의 Marketplace 버튼](../README.md#설치하기)을 누르거나, 설정 › **Marketplace**에서
+   `KeyPass`를 검색해 **HA Secure KeyPass**를 엽니다. Marketplace를 처음 쓰면 안내 창에서
+   **위험을 이해하고 동의합니다** › **계속**을 먼저 거칩니다
+2. **설치**를 누르고, 설치가 끝나면 **Home Assistant 다시 시작**을 누릅니다
 3. 다시 시작한 뒤 같은 화면의 **설정** 버튼을 누르거나, 설정 › 기기 및 서비스 ›
    **통합 구성 요소 추가** › **HA Secure KeyPass**를 고릅니다
 
 ### HACS(Home Assistant 2026.10)
 
-1. HACS › 오른쪽 위 ⋮ › **사용자 지정 저장소**에 `https://github.com/redchupa/ha-secure-keypass`를
-   유형 통합(Integration)으로 추가합니다
-2. **HA Secure KeyPass**를 **다운로드**하고 Home Assistant를 다시 시작합니다
+1. HACS에서 `KeyPass`를 검색해 **HA Secure KeyPass**를 엽니다
+2. **다운로드**하고 Home Assistant를 다시 시작합니다
 3. 설정 › 기기 및 서비스 › **통합 구성 요소 추가** › **HA Secure KeyPass**
 
 Marketplace와 HACS 모두 릴리스의 `ha_secure_keypass.zip`(패널 파일 포함)을 설치합니다.
+
+### 검색에 나오지 않을 때
+
+Marketplace나 HACS가 저장소 목록을 아직 새로 받지 않았으면 검색에 나오지 않을 수 있습니다. 그때는
+저장소를 직접 추가한 뒤 위 단계를 이어 갑니다.
+
+- Marketplace: 오른쪽 위 ⋮ › **사용자 지정 저장소** › **링크로 추가**. "GitHub 링크로 추가" 창의
+  **GitHub 링크**에 `https://github.com/redchupa/ha-secure-keypass`를 넣고 **추가**를 누릅니다.
+  GitHub를 아직 연결하지 않았으면 **GitHub 연결**도 거칩니다
+- HACS: 오른쪽 위 ⋮ › **사용자 지정 저장소**에 같은 주소를 유형 통합(Integration)으로 추가합니다
 
 ### 직접 설치
 
@@ -240,24 +248,27 @@ Firefox 153 or later (a Firefox build, below); for the optional command-line
 tool, Python 3.10 or later and KeePassXC 2.7 or later.
 
 **Integration (Marketplace, Home Assistant 2026.11 or later)**: since
-2026.11, HACS is part of Home Assistant as Settings › **Marketplace**. Use the
-Marketplace button in the
-[README](../README.en.md#install), or open Settings ›
-**Marketplace** › ⋮ › **Custom repositories** › **Add from link**, enter
-`https://github.com/redchupa/ha-secure-keypass` as the **GitHub link** and add
-it. The first time, accept the Marketplace's warning
-(**I understand the risks and agree** › **Continue**) and **Connect GitHub** if
-it isn't connected yet.
-Then **Install** HA Secure KeyPass, select **Restart Home Assistant**, and
-afterwards **Set up** on the same page (or Settings › Devices & services ›
+2026.11, HACS is part of Home Assistant as Settings › **Marketplace**. HA
+Secure KeyPass is in the HACS default list, so there is no repository to add:
+use the Marketplace button in the [README](../README.en.md#install), or search
+for `KeyPass` in Settings › **Marketplace** and open **HA Secure KeyPass**.
+The first time, accept the Marketplace's warning
+(**I understand the risks and agree** › **Continue**).
+Then **Install** it, select **Restart Home Assistant**, and afterwards
+**Set up** on the same page (or Settings › Devices & services ›
 **Add integration** › **HA Secure KeyPass**).
 
-**Integration (HACS, Home Assistant 2026.10)**: HACS › ⋮ › Custom
-repositories › `https://github.com/redchupa/ha-secure-keypass`, type
-Integration. Download **HA Secure KeyPass**, restart, then Settings › Devices
-& services › Add integration › **HA Secure KeyPass**. The Marketplace and HACS
-both install the release's `ha_secure_keypass.zip`, which includes the panel
-files.
+**Integration (HACS, Home Assistant 2026.10)**: search for `KeyPass` in HACS,
+download **HA Secure KeyPass**, restart, then Settings › Devices & services ›
+Add integration › **HA Secure KeyPass**. The Marketplace and HACS both install
+the release's `ha_secure_keypass.zip`, which includes the panel files.
+
+**If the search doesn't find it**: the Marketplace or HACS may not have
+fetched a new repository list yet. Add the repository yourself, then carry on
+as above. In the Marketplace: ⋮ › **Custom repositories** › **Add from link**,
+enter `https://github.com/redchupa/ha-secure-keypass` as the **GitHub link**
+and add it (**Connect GitHub** if it isn't connected yet). In HACS: ⋮ ›
+Custom repositories, the same address, type Integration.
 
 **Manual**: unzip `ha_secure_keypass.zip` from the
 [releases](https://github.com/redchupa/ha-secure-keypass/releases) into

@@ -84,16 +84,15 @@ There are six steps. A Home Assistant administrator does steps 1–2 once; steps
 
 2. A my.home-assistant.io page opens. The first time, it asks for your Home Assistant address (for example `https://your_ha_url`). Enter it and select **Open link**
 3. If you haven't used the Marketplace before, "Before you install from the Marketplace" appears. Read it, tick **I understand the risks and agree** and select **Continue**
-4. At "Add the custom repository redchupa/ha-secure-keypass to the Marketplace?", select **Add**. If you are asked to connect GitHub, connect it with **Connect GitHub**, then select the button in 1 again
-5. On the **HA Secure KeyPass** page, select **Install**. In the install window, check that the latest version is chosen and select **Install**
-6. When "Home Assistant needs a restart to start using HA Secure KeyPass." appears, select **Restart Home Assistant**. It takes one to five minutes, and automations pause meanwhile
+4. On the **HA Secure KeyPass** page, select **Install**. In the install window, check that the latest version is chosen and select **Install**
+5. When "Home Assistant needs a restart to start using HA Secure KeyPass." appears, select **Restart Home Assistant**. It takes one to five minutes, and automations pause meanwhile
 
-**If the button doesn't work, add it by hand**
+**If the button doesn't work, search for it**
 
-- Home Assistant 2026.11 or later: Settings › **Marketplace** › ⋮ (top right) › **Custom repositories** › **Add from link**. In the "Add from a GitHub link" window, enter `https://github.com/redchupa/ha-secure-keypass` as the **GitHub link** and select **Add**. Then find **HA Secure KeyPass** in the Marketplace and do 5–6 above
-- Home Assistant 2026.10 (HACS): HACS › ⋮ (top right) › **Custom repositories**: add the same address with the type Integration. Open **HA Secure KeyPass** in HACS, select **Download**, then restart with Settings › System › the power icon (top right) › **Restart Home Assistant**
+- Home Assistant 2026.11 or later: in Settings › **Marketplace**, search for `KeyPass`, open **HA Secure KeyPass** and do 4–5 above
+- Home Assistant 2026.10 (HACS): in HACS, search for `KeyPass`, open **HA Secure KeyPass** and select **Download**, then restart with Settings › System › the power icon (top right) › **Restart Home Assistant**
 
-To install without the Marketplace or HACS, see **Manual** in [INSTALL](https://github.com/redchupa/ha-secure-keypass/blob/main/docs/INSTALL.md#english).
+If the search doesn't find it, see **If the search doesn't find it** in [INSTALL](https://github.com/redchupa/ha-secure-keypass/blob/main/docs/INSTALL.md#english). To install without the Marketplace or HACS, see **Manual** there.
 
 ### Step 2. Add the integration
 

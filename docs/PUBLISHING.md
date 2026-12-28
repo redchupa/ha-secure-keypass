@@ -73,13 +73,14 @@ SHA256SUMS.txt`)을 적는다.
 ### 릴리스 뒤 확인
 
 - 릴리스에 파일 5개가 붙었는지, `SHA256SUMS.txt`가 맞는지
-- HACS 사용자 지정 저장소로 새 버전이 보이고 설치되는지(패널이 열리는지)
+- Marketplace(2026.10은 HACS)에 새 버전이 보이고 설치되는지(패널이 열리는지)
 - 확장 zip을 풀어 로드하고 로그인·입력이 되는지
 - 문제가 있으면 릴리스를 지우지 말고 `1.0.x`로 고쳐 다시 낸다(이미 받은 사람이 있을 수 있다)
 
 ## HACS 기본 저장소
 
-사용자 지정 저장소 없이 HACS 검색에 나오게 하려면 `hacs/default` 저장소에 풀 리퀘스트를 보낸다.
+사용자 지정 저장소 없이 HACS 검색에 나오도록 `hacs/default` 저장소에 풀 리퀘스트를 보냈고, 2026-12-28
+병합됐다. 아래 요건은 목록에 있는 동안 계속 지킨다.
 
 | 요구 사항 | 상태 |
 |---|---|
@@ -90,9 +91,13 @@ SHA256SUMS.txt`)을 적는다.
 | README | 됨(한국어 본문 + 영어 `README.en.md`) |
 | HACS Action·hassfest 통과(무시한 검사 없음) | 됨(CI) |
 | GitHub 릴리스 1개 이상 | 됨([v1.0.0](https://github.com/redchupa/ha-secure-keypass/releases/tag/v1.0.0)) |
-| `hacs/default`에 PR(`integration` 목록에 `redchupa/ha-secure-keypass`를 알파벳 순서로 추가) | **사용자 승인 후**. HACS의 PR 양식(체크 목록)을 따른다 |
+| `hacs/default`에 PR(`integration` 목록에 `redchupa/ha-secure-keypass`를 알파벳 순서로 추가) | 됨([hacs/default#16249](https://github.com/hacs/default/pull/16249), 2026-12-28 병합) |
 
-검토에는 시간이 걸린다. 그동안 README의 사용자 지정 저장소 안내가 그대로 동작한다.
+경과: 2026-12-12 PR, 2026-12-18 변경 요청(기기 정보에서 후원 정보를 빼라 → v1.2.2에서 제조사를 프로젝트
+이름으로), 2026-12-28 승인·병합. 병합 뒤 사용자의 HACS에 보이기까지 최대 8시간이 걸린다(hacs-bot 안내.
+HACS 공개 데이터 `data-v2.hacs.xyz/integration/repositories.json`에는 병합 3시간쯤 뒤엔 없었고 6시간 뒤엔
+있었다). 목록을 아직 새로 받지 않은 HA를 위해 `docs/INSTALL.md`에 사용자 지정 저장소로 추가하는 방법을
+남겨 두었다.
 
 ## 스토어
 

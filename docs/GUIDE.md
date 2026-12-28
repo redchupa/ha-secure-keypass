@@ -84,16 +84,15 @@ KeyPass 패널은 `https://` 주소에서만 금고를 엽니다. 일반 `http:/
 
 2. my.home-assistant.io 페이지가 열립니다. 처음이면 내 Home Assistant 주소(예: `https://your_ha_url`)를 묻습니다. 주소를 넣고 **Open link**를 누릅니다
 3. Marketplace를 처음 쓰면 "Marketplace에서 설치하기 전에" 안내가 나옵니다. 읽어 보고 **위험을 이해하고 동의합니다**에 체크한 뒤 **계속**을 누릅니다
-4. "사용자 지정 저장소 redchupa/ha-secure-keypass를 Marketplace에 추가할까요?"에서 **추가**를 누릅니다. GitHub를 연결하라는 안내가 나오면 **GitHub 연결**로 연결한 뒤 1번 버튼을 다시 누릅니다
-5. **HA Secure KeyPass** 화면에서 **설치**를 누르고, 설치 창에서 최신 버전을 확인한 뒤 **설치**를 누릅니다
-6. 설치가 끝나고 다시 시작해야 한다는 안내가 나오면 **Home Assistant 다시 시작**을 누릅니다. 1–5분쯤 걸리고, 그동안 자동화가 멈춥니다
+4. **HA Secure KeyPass** 화면에서 **설치**를 누르고, 설치 창에서 최신 버전을 확인한 뒤 **설치**를 누릅니다
+5. 설치가 끝나고 다시 시작해야 한다는 안내가 나오면 **Home Assistant 다시 시작**을 누릅니다. 1–5분쯤 걸리고, 그동안 자동화가 멈춥니다
 
-**버튼이 안 되면 직접 추가**
+**버튼이 안 되면 검색해서**
 
-- Home Assistant 2026.11 이상: 설정 › **Marketplace** › 오른쪽 위 ⋮ › **사용자 지정 저장소** › **링크로 추가**. "GitHub 링크로 추가" 창의 **GitHub 링크**에 `https://github.com/redchupa/ha-secure-keypass`를 넣고 **추가**를 누릅니다. 그다음 Marketplace에서 **HA Secure KeyPass**를 찾아 위 5–6번을 합니다
-- Home Assistant 2026.10(HACS): HACS › 오른쪽 위 ⋮ › **사용자 지정 저장소**에 같은 주소를 유형 통합(Integration)으로 추가합니다. HACS에서 **HA Secure KeyPass**를 열어 **다운로드**를 누르고, 설정 › 시스템 › 오른쪽 위 전원 아이콘 › **Home Assistant 다시 시작**으로 다시 시작합니다
+- Home Assistant 2026.11 이상: 설정 › **Marketplace**에서 `KeyPass`를 검색해 **HA Secure KeyPass**를 열고 위 4–5번을 합니다
+- Home Assistant 2026.10(HACS): HACS에서 `KeyPass`를 검색해 **HA Secure KeyPass**를 열고 **다운로드**를 누른 뒤, 설정 › 시스템 › 오른쪽 위 전원 아이콘 › **Home Assistant 다시 시작**으로 다시 시작합니다
 
-Marketplace나 HACS 없이 설치하려면 [설치 안내 › 직접 설치](https://github.com/redchupa/ha-secure-keypass/blob/main/docs/INSTALL.md#직접-설치)를 보세요.
+검색에 나오지 않으면 [설치 안내 › 검색에 나오지 않을 때](https://github.com/redchupa/ha-secure-keypass/blob/main/docs/INSTALL.md#검색에-나오지-않을-때)를, Marketplace나 HACS 없이 설치하려면 [설치 안내 › 직접 설치](https://github.com/redchupa/ha-secure-keypass/blob/main/docs/INSTALL.md#직접-설치)를 보세요.
 
 ### 2단계. 통합 구성 요소 추가
 
